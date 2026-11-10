@@ -10,6 +10,8 @@
     <string>app.winnow.Winnow</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleIconFile</key>
+    <string>Winnow.icns</string>
     <key>CFBundleName</key>
     <string>Winnow</string>
     <key>CFBundlePackageType</key>

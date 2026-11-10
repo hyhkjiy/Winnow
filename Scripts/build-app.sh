@@ -60,6 +60,7 @@ trap 'exit 143' TERM
 mkdir -p "$staged_app/Contents/MacOS" "$staged_app/Contents/Resources"
 cp "$binary_directory/Winnow" "$staged_app/Contents/MacOS/Winnow"
 cp "$project_root/Resources/Info.plist" "$staged_app/Contents/Info.plist"
+cp "$project_root/Resources/Winnow.icns" "$staged_app/Contents/Resources/Winnow.icns"
 
 codesign \
     --force \
