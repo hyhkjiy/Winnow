@@ -23,11 +23,70 @@ Arrow keys move the selection, and Enter or a mouse click activates the target
 window. Application names, window titles, and Chinese pinyin initials are
 searchable.
 
+Use ↑/↓ to select results and ←/→ to collapse or expand application groups,
+including while a search query is present. Pressing ← on a child collapses its
+group and keeps the selection on that group. Modified arrow keys remain
+available for editing the search text; input-method composition keeps its
+normal key handling.
+
+Press ↑/↓ from the search field to focus the result list. **Ctrl+Q** works in
+both the search field and the list: it closes the selected window or asks the
+selected application group to quit. Ordinary typing, including Q, always goes
+to the search field; Tab also returns to search.
+Moving the pointer over a result selects that window or application group
+without activating it or interrupting search input. Keyboard commands act on
+the hovered selection; a stationary pointer does not override keyboard navigation.
+Closing asks for confirmation by default. Toggle **Confirm Before Closing with Ctrl+Q**
+in the menu-bar dropdown or the Settings window to change this preference.
+The confirmation dialog also offers **Don't ask again**, saved only when you
+confirm the action. The list stays open with its query intact and refreshes after
+the request. When the selected item disappears, selection moves to a neighboring
+result. The panel uses normal window level after a close request so the target
+app can bring its own save prompts in front. Winnow sends normal close/quit
+requests and does not force applications to terminate.
+
 The menu-bar `Debug Windows` submenu remains available as a secondary validation
 path. Plain rows have a confirmed WindowServer identity; `≈` rows have an AX
 reference without a confirmed WindowServer ID. A timed-out application's cached
 windows are explicitly labeled `Last known` in search. Full MRU ordering remains
 a later implementation slice.
+
+## Browser tabs
+
+Chrome and Safari tabs are discovered asynchronously when the search overlay is
+visible. Browse application → window → tab, or search a tab's title or URL to
+jump directly to a result with its browser/window context. Enter or a click
+switches to the existing tab; **Ctrl+Q** requests closing only that tab using the
+same confirmation preference as window closing. Closing the last tab may also
+close its browser window, according to the browser's normal behavior.
+
+On first use, macOS asks whether Winnow may control each running browser. Allow
+this to enable tabs; if denied, window search remains available. Access can be
+changed in System Settings → Privacy & Security → Automation → Winnow. Background
+window refresh does not request browser automation, and browsers are not
+launched merely to enumerate tabs. A browser failure is shown separately from
+window discovery. Titles and URLs stay in memory and are not logged.
+
+Chrome operations resolve the native tab ID again. Safari does not expose an
+equivalent stable tab ID, so operations validate the ordered title/URL snapshot
+before acting; changed or ambiguous targets require refreshing the list. Only
+tabs exposed in current browser windows are in scope: inactive Safari tab groups,
+iCloud tabs, and other browsers are not promised. Browser window script IDs are
+not assumed to equal WindowServer IDs; unmatched browser windows retain their
+own tab groups rather than binding actions to a guessed AX window.
+
+Read-only verification under the signed app's Automation identity:
+
+```sh
+open -n -W .build/app/Winnow.app --args --diagnose-browser-tabs /tmp/winnow-tabs.json
+```
+
+The report contains counts and availability, never titles or URLs. A successful
+empty report does not prove access to a browser that is not running. For manual
+validation, open disposable tabs in each browser, search by both title and URL,
+switch across windows, and close only a disposable tab. Also verify permission
+denial, tab reordering while search is open, duplicate titles/URLs, and closing
+the last tab. Never use an unsaved working tab for a close test.
 
 ## Window service boundaries
 
@@ -80,6 +139,14 @@ attributes Accessibility requests to Winnow instead of the terminal that
 started the command. Use the Winnow menu's Quit command to stop it; `make run`
 returns after the app exits.
 
+Use **Launch at Login** in the menu-bar dropdown to start Winnow automatically
+when you sign in to macOS. A checkmark means it is enabled; a mixed mark means
+macOS approval is still required. The app offers to open Login Items in System
+Settings when approval is needed. Click the item again to disable it, including
+while approval is pending. The menu reads the system status each time it opens.
+Use a signed app bundle at a stable location for this feature, rather than
+running the SwiftPM executable directly.
+
 ## Build an app bundle
 
 ```sh
@@ -89,6 +156,8 @@ open .build/app/Winnow.app
 
 Use `make verify` to build the bundle and validate its Info.plist and signature.
 The underlying script creates `.build/app/Winnow.app` with `LSUIElement=true`.
+The bundle includes `Resources/Winnow.icns`. To regenerate its multi-resolution
+window-search icon, run `swift Scripts/generate-app-icon.swift`, then rebuild.
 The default build requires a valid `Winnow Local Development` code-signing
 identity so the app keeps the same designated requirement across rebuilds. Set
 `WINNOW_CODE_SIGN_IDENTITY` to select another valid identity. The build fails
