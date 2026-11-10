@@ -9,6 +9,11 @@ final class SettingsWindowController: NSWindowController {
   private let screenCapturePermissionClient: ScreenCapturePermissionClient
   private let accessibilityPermissionLabel = NSTextField(labelWithString: "")
   private let screenCapturePermissionLabel = NSTextField(labelWithString: "")
+  private let closeConfirmationCheckbox = NSButton(
+    checkboxWithTitle: "Confirm before closing with Ctrl+Q",
+    target: nil,
+    action: nil
+  )
 
   init(
     permissionClient: AccessibilityPermissionClient,
@@ -18,7 +23,7 @@ final class SettingsWindowController: NSWindowController {
     self.screenCapturePermissionClient = screenCapturePermissionClient
 
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 500, height: 310),
+      contentRect: NSRect(x: 0, y: 0, width: 500, height: 350),
       styleMask: [.titled, .closable],
       backing: .buffered,
       defer: false
@@ -28,6 +33,12 @@ final class SettingsWindowController: NSWindowController {
 
     super.init(window: window)
     configureContent()
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(preferencesDidChange),
+      name: UserDefaults.didChangeNotification,
+      object: nil
+    )
   }
 
   @available(*, unavailable)
@@ -37,6 +48,7 @@ final class SettingsWindowController: NSWindowController {
 
   func show() {
     refreshPermissionStatus()
+    refreshCloseConfirmation()
     window?.center()
     showWindow(nil)
     NSApplication.shared.activate(ignoringOtherApps: true)
@@ -67,6 +79,8 @@ final class SettingsWindowController: NSWindowController {
       action: #selector(requestScreenCapturePermission)
     )
     screenCaptureButton.bezelStyle = .rounded
+    closeConfirmationCheckbox.target = self
+    closeConfirmationCheckbox.action = #selector(toggleCloseConfirmation)
 
     let stack = NSStackView(
       views: [
@@ -76,6 +90,7 @@ final class SettingsWindowController: NSWindowController {
         permissionButton,
         screenCapturePermissionLabel,
         screenCaptureButton,
+        closeConfirmationCheckbox,
       ]
     )
     stack.orientation = .vertical
@@ -95,6 +110,26 @@ final class SettingsWindowController: NSWindowController {
     ])
 
     refreshPermissionStatus()
+    refreshCloseConfirmation()
+  }
+
+  private func refreshCloseConfirmation() {
+    closeConfirmationCheckbox.state =
+      CloseConfirmationPreferences.shared.requiresConfirmation ? .on : .off
+  }
+
+  @objc
+  private nonisolated func preferencesDidChange() {
+    Task { @MainActor [weak self] in
+      self?.refreshCloseConfirmation()
+    }
+  }
+
+  @objc
+  private func toggleCloseConfirmation() {
+    CloseConfirmationPreferences.shared.requiresConfirmation =
+      closeConfirmationCheckbox.state == .on
+    refreshCloseConfirmation()
   }
 
   private func refreshPermissionStatus() {
