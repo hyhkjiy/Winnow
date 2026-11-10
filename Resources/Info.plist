@@ -28,6 +28,8 @@
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Winnow uses screen recording access to discover windows on other Spaces. It does not record or retain screen content.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Winnow uses browser automation to search, switch to, and close tabs in Chrome and Safari.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

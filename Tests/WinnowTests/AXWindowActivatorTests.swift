@@ -5,6 +5,23 @@ import XCTest
 @testable import Winnow
 
 final class AXWindowActivatorTests: XCTestCase {
+  func testSelectsTargetWindowBeforeActivatingApplication() async throws {
+    let client = FakeAXWindowSystemClient()
+    let discovery = StubWindowDiscovery(result: .success([]))
+    let activator = AXWindowActivator(
+      systemClient: client,
+      windowDiscovery: discovery
+    )
+
+    try await activator.activate(window())
+
+    XCTAssertEqual(
+      client.events,
+      ["trust", "unhide:42", "raise", "main", "focused", "activate:42"]
+    )
+    XCTAssertEqual(discovery.callCount, 0)
+  }
+
   func testRestoresAndPreciselyActivatesMinimizedWindowInOrder() async throws {
     let queue = DispatchQueue(label: "AXWindowActivatorTests")
     let queueKey = DispatchSpecificKey<Bool>()
@@ -29,17 +46,17 @@ final class AXWindowActivatorTests: XCTestCase {
         "trust",
         "unhide:42",
         "minimized:false",
-        "activate:42",
         "raise",
         "main",
         "focused",
+        "activate:42",
       ]
     )
     XCTAssertEqual(client.unexpectedQueueCalls, 0)
     XCTAssertEqual(discovery.callCount, 0)
   }
 
-  func testInvalidReferenceRediscoveryOccursOnlyOnce() async throws {
+  func testInvalidReferenceRediscoveryActivatesOnlyAfterSelectingRefreshedWindow() async throws {
     let client = FakeAXWindowSystemClient()
     let staleReference = makeAXReference()
     let refreshedReference = makeAXReference()
@@ -61,14 +78,13 @@ final class AXWindowActivatorTests: XCTestCase {
       [
         "trust",
         "unhide:42",
-        "activate:42",
         "raise",
         "trust",
         "unhide:42",
-        "activate:42",
         "raise",
         "main",
         "focused",
+        "activate:42",
       ]
     )
   }
@@ -117,10 +133,10 @@ final class AXWindowActivatorTests: XCTestCase {
       [
         "trust",
         "unhide:42",
-        "activate:42",
         "raise",
         "main",
         "focused",
+        "activate:42",
       ]
     )
   }
@@ -161,7 +177,6 @@ final class AXWindowActivatorTests: XCTestCase {
       [
         "trust",
         "unhide:42",
-        "activate:42",
         "raise",
         "unhide:42",
         "activate:42",
@@ -197,7 +212,6 @@ final class AXWindowActivatorTests: XCTestCase {
       [
         "trust",
         "unhide:42",
-        "activate:42",
         "raise",
         "unhide:42",
         "activate:42",
@@ -233,10 +247,10 @@ final class AXWindowActivatorTests: XCTestCase {
         "activate:42",
         "trust",
         "unhide:42",
-        "activate:42",
         "raise",
         "main",
         "focused",
+        "activate:42",
       ]
     )
   }
@@ -270,10 +284,10 @@ final class AXWindowActivatorTests: XCTestCase {
         "menu:Project Notes",
         "trust",
         "unhide:42",
-        "activate:42",
         "raise",
         "main",
         "focused",
+        "activate:42",
       ]
     )
   }

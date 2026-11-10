@@ -97,6 +97,112 @@ final class SearchSessionTests: XCTestCase {
     }
   }
 
+  func testRefreshSelectsNextSurvivingNeighborAndPreviousAtEnd() async {
+    let windows = ["Alpha", "Beta", "Charlie", "Delta"].enumerated().map { index, name in
+      window(
+        processIdentifier: pid_t(index), bundleIdentifier: "test.\(name)", applicationName: name,
+        title: name)
+    }
+    await MainActor.run {
+      let session = SearchSession()
+      session.replaceWindows(with: windows)
+      session.selectWindow(id: windows[1].id)
+      session.replaceWindows(with: [windows[3], windows[0], windows[2]])
+      XCTAssertEqual(session.selectedNodeID, .window(windows[2].id))
+
+      session.selectWindow(id: windows[3].id)
+      session.replaceWindows(with: [windows[0], windows[2]])
+      XCTAssertEqual(session.selectedNodeID, .window(windows[2].id))
+      session.replaceWindows(with: [])
+      XCTAssertNil(session.selectedNodeID)
+      XCTAssertEqual(session.contentState, .emptyWindows)
+    }
+  }
+
+  func testRefreshRetainsTargetSelectionWhenWindowIsStillPresent() async {
+    let windows = ["First", "Second"].map {
+      window(
+        processIdentifier: 10, bundleIdentifier: "test.editor", applicationName: "Editor", title: $0
+      )
+    }
+    await MainActor.run {
+      let session = SearchSession()
+      session.replaceWindows(with: windows)
+      session.selectWindow(id: windows[1].id)
+      session.replaceWindows(with: Array(windows.reversed()))
+      XCTAssertEqual(session.selectedNodeID, .window(windows[1].id))
+      XCTAssertEqual(session.selectedWindow, windows[1])
+      XCTAssertEqual(session.allWindows.count, 2)
+    }
+  }
+
+  func testRefreshPreservesSurvivingWindowWhenGroupBecomesSingleton() async throws {
+    let anchor = window(
+      processIdentifier: 1, bundleIdentifier: "test.anchor", applicationName: "Anchor",
+      title: "Anchor")
+    let windows = ["First", "Second"].map {
+      window(
+        processIdentifier: 10, bundleIdentifier: "test.editor", applicationName: "Editor", title: $0
+      )
+    }
+    try await MainActor.run {
+      let session = SearchSession()
+      session.replaceWindows(with: [anchor] + windows)
+      session.selectWindow(id: windows[1].id)
+      session.replaceWindows(with: [anchor, windows[1]])
+      XCTAssertEqual(session.selectedNodeID, .window(windows[1].id))
+      XCTAssertNil(session.parentApplication(of: .window(windows[1].id)))
+
+      session.replaceWindows(with: [anchor] + windows)
+      let application = try XCTUnwrap(session.parentApplication(of: .window(windows[0].id)))
+      session.selectNode(id: application.id)
+      session.setApplicationExpanded(nodeID: application.id, expanded: false)
+      session.replaceWindows(with: [anchor, windows[1]])
+      XCTAssertEqual(
+        session.selectedNodeID, .window(windows[1].id),
+        "A selected application must follow its surviving child even when its group was collapsed")
+    }
+  }
+
+  func testRefreshSkipsVanishedApplicationChildrenWhenChoosingNextApplication() async throws {
+    let anchor = window(
+      processIdentifier: 1, bundleIdentifier: "test.anchor", applicationName: "Anchor",
+      title: "Anchor")
+    let editor = ["First", "Second"].map {
+      window(
+        processIdentifier: 10, bundleIdentifier: "test.editor", applicationName: "Editor", title: $0
+      )
+    }
+    let next = ["First", "Second"].map {
+      window(
+        processIdentifier: 20, bundleIdentifier: "test.next", applicationName: "Next", title: $0)
+    }
+    try await MainActor.run {
+      let session = SearchSession()
+      session.replaceWindows(with: [anchor] + editor + next)
+      let editorGroup = try XCTUnwrap(session.parentApplication(of: .window(editor[0].id)))
+      let nextGroup = try XCTUnwrap(session.parentApplication(of: .window(next[0].id)))
+      session.selectNode(id: editorGroup.id)
+      session.replaceWindows(with: [anchor] + next)
+      XCTAssertEqual(session.selectedNodeID, nextGroup.id)
+    }
+  }
+
+  func testQueryChangesKeepFirstMatchFallbackInsteadOfRefreshNeighborSelection() async {
+    let windows = ["Alpha match", "Beta", "Charlie match"].enumerated().map { index, name in
+      window(
+        processIdentifier: pid_t(index), bundleIdentifier: "test.\(index)", applicationName: name,
+        title: name)
+    }
+    await MainActor.run {
+      let session = SearchSession()
+      session.replaceWindows(with: windows)
+      session.selectWindow(id: windows[1].id)
+      session.updateQuery("match")
+      XCTAssertEqual(session.selectedNodeID, .window(windows[0].id))
+    }
+  }
+
   func testLoadingAndEmptyWindowStatesAreDistinct() async {
     await MainActor.run {
       let session = SearchSession()
@@ -346,6 +452,35 @@ final class SearchSessionTests: XCTestCase {
       )
       XCTAssertEqual(changeCount, 1)
       withExtendedLifetime(cancellable) {}
+    }
+  }
+
+  func testHierarchyArrowsCollapseChildParentAndKeepParentSelected() async throws {
+    try await MainActor.run {
+      let session = SearchSession()
+      session.replaceWindows(with: [
+        window(
+          processIdentifier: 10, bundleIdentifier: "test.app", applicationName: "Editor",
+          title: "First"),
+        window(
+          processIdentifier: 10, bundleIdentifier: "test.app", applicationName: "Editor",
+          title: "Second"),
+      ])
+      let parent = try XCTUnwrap(session.entries.first)
+      session.selectNode(id: parent.children[1].id)
+
+      session.navigateHierarchy(direction: -1)
+
+      XCTAssertFalse(session.isExpanded(parent))
+      XCTAssertEqual(session.selectedNodeID, parent.id)
+      XCTAssertEqual(session.visibleNodes.map(\.id), [parent.id])
+      session.navigateHierarchy(direction: 1)
+      XCTAssertTrue(session.isExpanded(parent))
+      XCTAssertEqual(session.selectedNodeID, parent.id)
+      session.navigateHierarchy(direction: -1)
+      session.navigateHierarchy(direction: -1)
+      XCTAssertFalse(session.isExpanded(parent))
+      XCTAssertEqual(session.selectedNodeID, parent.id)
     }
   }
 

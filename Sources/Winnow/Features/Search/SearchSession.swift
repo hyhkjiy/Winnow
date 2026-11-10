@@ -22,18 +22,23 @@ enum WindowSearchContentState: Equatable {
 enum WindowSearchNodeID: Hashable {
   case application(String)
   case window(UUID)
+  case browserWindow(String)
+  case tab(String)
 }
 
 final class WindowSearchNode: NSObject {
   enum Kind {
     case application
     case window
+    case tab
   }
 
   let id: WindowSearchNodeID
   let kind: Kind
   let displayTitle: String
   let window: WindowItem?
+  let tab: BrowserTab?
+  let breadcrumb: String?
   let children: [WindowSearchNode]
 
   init(
@@ -41,12 +46,16 @@ final class WindowSearchNode: NSObject {
     kind: Kind,
     displayTitle: String,
     window: WindowItem? = nil,
+    tab: BrowserTab? = nil,
+    breadcrumb: String? = nil,
     children: [WindowSearchNode] = []
   ) {
     self.id = id
     self.kind = kind
     self.displayTitle = displayTitle
     self.window = window
+    self.tab = tab
+    self.breadcrumb = breadcrumb
     self.children = children
   }
 
@@ -54,8 +63,15 @@ final class WindowSearchNode: NSObject {
     kind == .application
   }
 
+  var isExpandable: Bool { !children.isEmpty }
+
+  var descendants: [WindowSearchNode] {
+    children.flatMap { [$0] + $0.descendants }
+  }
+
   var activationWindow: WindowItem? {
-    window ?? children.first?.window
+    guard kind != .tab else { return nil }
+    return window ?? children.compactMap(\.activationWindow).first
   }
 }
 
@@ -112,6 +128,8 @@ final class WindowSearchTransliterationCache {
 final class SearchSession: ObservableObject {
   @Published private(set) var query = ""
   @Published private(set) var allWindows: [WindowItem] = []
+  @Published private(set) var allTabs: [BrowserTab] = []
+  @Published private(set) var unavailableBrowsers: [String] = []
   @Published private(set) var unavailableApplicationCount = 0
   @Published private(set) var phase: WindowSearchPhase = .idle
   @Published private(set) var entries: [WindowSearchNode] = []
@@ -134,24 +152,14 @@ final class SearchSession: ObservableObject {
   }
 
   var visibleNodes: [WindowSearchNode] {
-    entries.flatMap { entry in
-      guard
-        entry.isApplication,
-        !collapsedApplicationIDs.contains(entry.id)
-      else {
-        return [entry]
-      }
-      return [entry] + entry.children
+    func flatten(_ node: WindowSearchNode) -> [WindowSearchNode] {
+      [node] + (isExpanded(node) ? node.children.flatMap(flatten) : [])
     }
+    return entries.flatMap(flatten)
   }
 
   var visibleWindows: [WindowItem] {
-    entries.flatMap { entry in
-      if let window = entry.window {
-        return [window]
-      }
-      return entry.children.compactMap(\.window)
-    }
+    allNodes.compactMap(\.window)
   }
 
   var selectedNode: WindowSearchNode? {
@@ -180,16 +188,16 @@ final class SearchSession: ObservableObject {
     case .failed:
       return .failed
     case .loaded:
-      if allWindows.isEmpty {
+      if allWindows.isEmpty && allTabs.isEmpty {
         if unavailableApplicationCount > 0 { return .failed }
         return .emptyWindows
       }
-      return visibleWindows.isEmpty ? .noMatches : .results
+      return entries.isEmpty ? .noMatches : .results
     }
   }
 
   func beginLoading(preservingResults: Bool = false) {
-    if preservingResults, phase == .loaded, !allWindows.isEmpty {
+    if preservingResults, phase == .loaded, !entries.isEmpty {
       return
     }
     phase = .loading
@@ -200,16 +208,26 @@ final class SearchSession: ObservableObject {
   }
 
   func replaceWindows(with windows: [WindowItem], unavailableApplicationCount: Int = 0) {
+    let previousVisibleNodes = visibleNodes
     self.unavailableApplicationCount = unavailableApplicationCount
     allWindows = windows
     phase = .loaded
-    rebuildEntries()
+    rebuildEntries(previousVisibleNodes: previousVisibleNodes)
+  }
+
+  func replaceTabs(with tabs: [BrowserTab], unavailableBrowsers: [String] = []) {
+    let previousVisibleNodes = visibleNodes
+    allTabs = tabs
+    self.unavailableBrowsers = unavailableBrowsers
+    rebuildEntries(previousVisibleNodes: previousVisibleNodes)
   }
 
   func requireAccessibilityPermission() {
     unavailableApplicationCount = 0
     phase = .accessibilityPermissionRequired
     allWindows = []
+    allTabs = []
+    unavailableBrowsers = []
     entries = []
     selectedNodeID = nil
     collapsedApplicationIDs = []
@@ -219,6 +237,8 @@ final class SearchSession: ObservableObject {
     unavailableApplicationCount = 0
     phase = .failed
     allWindows = []
+    allTabs = []
+    unavailableBrowsers = []
     entries = []
     selectedNodeID = nil
     collapsedApplicationIDs = []
@@ -283,50 +303,53 @@ final class SearchSession: ObservableObject {
     self.selectedNodeID = nodes[nextIndex].id
   }
 
-  func isExpanded(_ applicationNode: WindowSearchNode) -> Bool {
-    applicationNode.isApplication
-      && !collapsedApplicationIDs.contains(applicationNode.id)
+  func isExpanded(_ node: WindowSearchNode) -> Bool {
+    node.isExpandable && !collapsedApplicationIDs.contains(node.id)
   }
 
-  func setApplicationExpanded(
-    nodeID: WindowSearchNodeID,
-    expanded: Bool
-  ) {
-    guard
-      let applicationNode = entries.first(where: {
-        $0.id == nodeID && $0.isApplication
-      })
-    else {
-      return
+  func navigateHierarchy(direction: Int) {
+    guard direction != 0, let selectedNode else { return }
+    if direction > 0, selectedNode.isExpandable {
+      setExpanded(nodeID: selectedNode.id, expanded: true)
+    } else if direction < 0 {
+      if isExpanded(selectedNode) {
+        setExpanded(nodeID: selectedNode.id, expanded: false)
+      } else if let parent = parentNode(of: selectedNode.id) {
+        setExpanded(nodeID: parent.id, expanded: false)
+      }
     }
+  }
 
+  // Retained for existing callers; expansion now applies to every hierarchy level.
+  func setApplicationExpanded(nodeID: WindowSearchNodeID, expanded: Bool) {
+    setExpanded(nodeID: nodeID, expanded: expanded)
+  }
+
+  func setExpanded(nodeID: WindowSearchNodeID, expanded: Bool) {
+    guard let node = allNodes.first(where: { $0.id == nodeID }), node.isExpandable else { return }
     if expanded {
-      guard collapsedApplicationIDs.contains(nodeID) else {
-        return
-      }
-      collapsedApplicationIDs =
-        collapsedApplicationIDs.subtracting([nodeID])
+      guard collapsedApplicationIDs.contains(nodeID) else { return }
+      collapsedApplicationIDs = collapsedApplicationIDs.subtracting([nodeID])
     } else {
-      guard !collapsedApplicationIDs.contains(nodeID) else {
-        return
-      }
-      collapsedApplicationIDs =
-        collapsedApplicationIDs.union([nodeID])
-      if applicationNode.children.contains(where: {
-        $0.id == selectedNodeID
-      }) {
-        selectedNodeID = applicationNode.id
+      guard !collapsedApplicationIDs.contains(nodeID) else { return }
+      collapsedApplicationIDs = collapsedApplicationIDs.union([nodeID])
+      if node.descendants.contains(where: { $0.id == selectedNodeID }) {
+        selectedNodeID = node.id
       }
     }
   }
 
-  func parentApplication(
-    of nodeID: WindowSearchNodeID
-  ) -> WindowSearchNode? {
-    entries.first { entry in
-      entry.isApplication
-        && entry.children.contains(where: { $0.id == nodeID })
+  func parentNode(of nodeID: WindowSearchNodeID) -> WindowSearchNode? {
+    allNodes.first { $0.children.contains(where: { $0.id == nodeID }) }
+  }
+
+  func parentApplication(of nodeID: WindowSearchNodeID) -> WindowSearchNode? {
+    var node = parentNode(of: nodeID)
+    while let current = node {
+      if current.isApplication { return current }
+      node = parentNode(of: current.id)
     }
+    return nil
   }
 
   func reset() {
@@ -334,43 +357,19 @@ final class SearchSession: ObservableObject {
     query = ""
     phase = .idle
     allWindows = []
+    allTabs = []
+    unavailableBrowsers = []
     entries = []
     selectedNodeID = nil
     collapsedApplicationIDs = []
   }
 
-  private func rebuildEntries() {
-    entries = WindowMenuGrouping.entries(for: filteredWindows).map { entry in
-      switch entry {
-      case .window(let displayTitle, let window):
-        return WindowSearchNode(
-          id: .window(window.id),
-          kind: .window,
-          displayTitle: displayTitle,
-          window: window
-        )
-      case .application(let group):
-        let applicationID = WindowSearchNodeID.application(
-          Self.applicationIdentifier(for: group)
-        )
-        return WindowSearchNode(
-          id: applicationID,
-          kind: .application,
-          displayTitle: "\(group.applicationName) (\(group.windows.count))",
-          children: group.windows.map { window in
-            WindowSearchNode(
-              id: .window(window.id),
-              kind: .window,
-              displayTitle: window.title,
-              window: window
-            )
-          }
-        )
-      }
-    }
+  private func rebuildEntries(previousVisibleNodes: [WindowSearchNode]? = nil) {
+    let previousSelection = selectedNode
+    entries = makeEntries()
 
     let applicationIdentifiers = Set(
-      entries.filter(\.isApplication).map(\.id)
+      allNodes.filter(\.isExpandable).map(\.id)
     )
     let retainedCollapsedApplicationIDs =
       collapsedApplicationIDs.intersection(applicationIdentifiers)
@@ -384,11 +383,144 @@ final class SearchSession: ObservableObject {
     {
       return
     }
+    if let previousVisibleNodes, let previousSelection,
+      let selectedIndex = previousVisibleNodes.firstIndex(where: { $0.id == previousSelection.id })
+    {
+      let candidates =
+        previousSelection.descendants
+        + Array(previousVisibleNodes.dropFirst(selectedIndex + 1))
+        + Array(previousVisibleNodes.prefix(selectedIndex).reversed())
+      if let survivor = candidates.first(where: { visibleIdentifiers.contains($0.id) }) {
+        selectedNodeID = survivor.id
+        return
+      }
+    }
     selectedNodeID = visibleNodes.first?.id
   }
 
   private var allNodes: [WindowSearchNode] {
-    entries.flatMap { [$0] + $0.children }
+    entries.flatMap { [$0] + $0.descendants }
+  }
+
+  private func makeEntries() -> [WindowSearchNode] {
+    let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let isSearching = !normalizedQuery.isEmpty
+    let tabsByBrowser = Dictionary(grouping: allTabs, by: \.browserBundleIdentifier)
+    var consumedBrowsers = Set<String>()
+    var nodes = WindowMenuGrouping.groups(for: filteredWindows).map { group in
+      let browserID = group.windows.first?.applicationBundleIdentifier
+      if !isSearching, let browserID, let tabs = tabsByBrowser[browserID] {
+        consumedBrowsers.insert(browserID)
+        return browserApplicationNode(
+          browserID: browserID, name: group.applicationName,
+          windows: group.windows, tabs: tabs)
+      }
+      if group.windows.count == 1, let window = group.windows.first {
+        let title =
+          window.applicationName.localizedCaseInsensitiveCompare(window.title) == .orderedSame
+          ? window.applicationName : "\(window.applicationName) — \(window.title)"
+        return WindowSearchNode(
+          id: .window(window.id), kind: .window, displayTitle: title, window: window)
+      }
+      return WindowSearchNode(
+        id: .application(Self.applicationIdentifier(for: group)), kind: .application,
+        displayTitle: "\(group.applicationName) (\(group.windows.count))",
+        children: group.windows.map { windowNode($0) })
+    }
+    if isSearching {
+      nodes += allTabs.filter { tab in
+        WindowFilter.matches(
+          tab.title, query: normalizedQuery, lowercaseQuery: normalizedQuery.lowercased(),
+          transliterationCache: transliterationCache)
+          || tab.url.localizedCaseInsensitiveContains(
+            normalizedQuery)
+      }.map { tabNode($0, showsBreadcrumb: true) }
+    } else {
+      for browserID in tabsByBrowser.keys.sorted() where !consumedBrowsers.contains(browserID) {
+        guard let tabs = tabsByBrowser[browserID], let first = tabs.first else { continue }
+        nodes.append(
+          browserApplicationNode(
+            browserID: browserID, name: first.browserName,
+            windows: [], tabs: tabs))
+      }
+    }
+    return nodes
+  }
+
+  private func windowNode(_ window: WindowItem, tabs: [BrowserTab] = []) -> WindowSearchNode {
+    WindowSearchNode(
+      id: .window(window.id), kind: .window, displayTitle: window.title,
+      window: window, children: tabs.sorted { $0.index < $1.index }.map { tabNode($0) })
+  }
+
+  private func tabNode(_ tab: BrowserTab, showsBreadcrumb: Bool = false) -> WindowSearchNode {
+    WindowSearchNode(
+      id: .tab(tab.id), kind: .tab,
+      displayTitle: tab.title.isEmpty ? tab.url : tab.title, tab: tab,
+      breadcrumb: showsBreadcrumb ? "\(tab.browserName) › \(tab.windowTitle)" : nil)
+  }
+
+  private func browserApplicationNode(
+    browserID: String, name: String,
+    windows: [WindowItem], tabs: [BrowserTab]
+  ) -> WindowSearchNode {
+    let groups = Dictionary(grouping: tabs, by: \.windowIdentifier)
+    var assigned: [UUID: [BrowserTab]] = [:]
+    var unmatched: [WindowSearchNode] = []
+    for identifier in groups.keys.sorted() {
+      guard let group = groups[identifier], let first = group.first else { continue }
+      // Scripting IDs and WindowServer IDs belong to different identity domains. Only a
+      // unique title-and-frame match can attach tabs to an independently discovered window.
+      let candidates = windows.filter { window in
+        Self.browserWindowMatches(window, tab: first)
+      }
+      if candidates.count == 1, let candidate = candidates.first,
+        assigned[candidate.id] == nil
+      {
+        // Every scripting window matching the AX candidate must be considered: two
+        // frames can each be close to the candidate without being close to each other.
+        let competingGroups = groups.values.filter { other in
+          guard let other = other.first else { return false }
+          return Self.browserWindowMatches(candidate, tab: other)
+        }
+        if competingGroups.count == 1 {
+          assigned[candidate.id] = group
+          continue
+        }
+      }
+      unmatched.append(
+        WindowSearchNode(
+          id: .browserWindow("\(browserID):\(identifier)"),
+          kind: .window,
+          displayTitle: first.windowTitle.isEmpty ? "Browser window" : first.windowTitle,
+          children: group.sorted { $0.index < $1.index }.map { tabNode($0) }))
+    }
+    return WindowSearchNode(
+      id: .application("bundle:\(browserID)|name:\(name)"),
+      kind: .application, displayTitle: name,
+      children: windows.map { windowNode($0, tabs: assigned[$0.id] ?? []) } + unmatched)
+  }
+
+  private static func browserWindowMatches(_ window: WindowItem, tab: BrowserTab) -> Bool {
+    guard window.applicationBundleIdentifier == tab.browserBundleIdentifier,
+      tab.processIdentifier == nil || tab.processIdentifier == window.processIdentifier,
+      framesMatch(window.frame, tab.windowFrame)
+    else { return false }
+    if window.title == tab.windowTitle { return true }
+    // Chrome's AX title includes the browser/profile decoration, while its scripting
+    // window name is the page title. Preserve the full page title: it may itself
+    // contain " - Google Chrome". Never apply this normalization to other browsers.
+    guard tab.browserBundleIdentifier == "com.google.Chrome", !tab.windowTitle.isEmpty else {
+      return false
+    }
+    let decoratedTitle = tab.windowTitle + " - Google Chrome"
+    return window.title == decoratedTitle || window.title.hasPrefix(decoratedTitle + " - ")
+  }
+
+  private static func framesMatch(_ lhs: CGRect?, _ rhs: CGRect?) -> Bool {
+    guard let lhs, let rhs else { return false }
+    return abs(lhs.minX - rhs.minX) <= 4 && abs(lhs.minY - rhs.minY) <= 4
+      && abs(lhs.width - rhs.width) <= 4 && abs(lhs.height - rhs.height) <= 4
   }
 
   private static func applicationIdentifier(
@@ -443,7 +575,7 @@ enum WindowFilter {
     }
   }
 
-  private static func matches(
+  static func matches(
     _ value: String,
     query: String,
     lowercaseQuery: String,

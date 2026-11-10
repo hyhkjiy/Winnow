@@ -147,14 +147,6 @@ final class AXWindowActivator: WindowActivating, @unchecked Sendable {
         }
       }
 
-      guard
-        systemClient.activateApplication(
-          processIdentifier: window.processIdentifier
-        )
-      else {
-        throw WindowServiceError.applicationUnavailable
-      }
-
       try Self.performAXStep(
         processIdentifier: window.processIdentifier
       ) {
@@ -169,6 +161,16 @@ final class AXWindowActivator: WindowActivating, @unchecked Sendable {
         processIdentifier: window.processIdentifier
       ) {
         try systemClient.setWindowFocused(reference)
+      }
+
+      // App activation brings its main/key window forward. Select the target
+      // first so activation does not request a competing switch to another Space.
+      guard
+        systemClient.activateApplication(
+          processIdentifier: window.processIdentifier
+        )
+      else {
+        throw WindowServiceError.applicationUnavailable
       }
     }
   }

@@ -10,10 +10,16 @@ final class OverlayCoordinator {
   private let session: SearchSession
   private let onDiscoverWindows: () async throws -> WindowDiscoveryReport
   private let onActivateWindow: (WindowItem) async -> Void
+  private let onDiscoverTabs: () async -> BrowserTabDiscoveryReport
+  private let onActivateTab: (BrowserTab) async throws -> Void
   private let onRequestAccessibility: () -> Void
+  private let closeCommandController: CloseCommandController
   private var panels: [CGDirectDisplayID: PanelEntry] = [:]
   private var screenObserver: NSObjectProtocol?
   private var discoveryTask: Task<Void, Never>?
+  private var tabDiscoveryTask: Task<Void, Never>?
+  private var tabRefreshPending = false
+  private var presentationGeneration = UUID()
   private var refreshDebounceTask: Task<Void, Never>?
   private var refreshPending = false
   private(set) var cachedWindows: [WindowItem] = []
@@ -49,6 +55,11 @@ final class OverlayCoordinator {
     onDiscoverWindows: @escaping () async throws -> WindowDiscoveryReport,
     onActivateWindow: @escaping (WindowItem) async -> Void,
     onRequestAccessibility: @escaping () -> Void,
+    closeCommandController: CloseCommandController? = nil,
+    onDiscoverTabs: @escaping () async -> BrowserTabDiscoveryReport = {
+      BrowserTabDiscoveryReport(tabs: [], unavailableBrowsers: [])
+    },
+    onActivateTab: @escaping (BrowserTab) async throws -> Void = { _ in },
     hiddenRefreshMinimumInterval: TimeInterval = 2,
     visibleRefreshDebounceInterval: TimeInterval = 0.15,
     uptime: @escaping () -> TimeInterval = {
@@ -58,7 +69,10 @@ final class OverlayCoordinator {
     self.session = session
     self.onDiscoverWindows = onDiscoverWindows
     self.onActivateWindow = onActivateWindow
+    self.onDiscoverTabs = onDiscoverTabs
+    self.onActivateTab = onActivateTab
     self.onRequestAccessibility = onRequestAccessibility
+    self.closeCommandController = closeCommandController ?? .live()
     self.hiddenRefreshMinimumInterval = hiddenRefreshMinimumInterval
     self.visibleRefreshDebounceInterval = visibleRefreshDebounceInterval
     self.uptime = uptime
@@ -78,6 +92,7 @@ final class OverlayCoordinator {
 
   deinit {
     discoveryTask?.cancel()
+    tabDiscoveryTask?.cancel()
     refreshDebounceTask?.cancel()
     if let screenObserver {
       NotificationCenter.default.removeObserver(screenObserver)
@@ -85,12 +100,14 @@ final class OverlayCoordinator {
   }
 
   func toggle() {
+    guard !closeCommandController.isHandlingClose else { return }
     isVisible ? hide() : show()
   }
 
   func show() {
     let shouldDiscoverWindows = !isVisible
     if shouldDiscoverWindows {
+      presentationGeneration = UUID()
       refreshDebounceTask?.cancel()
       refreshDebounceTask = nil
     }
@@ -120,6 +137,8 @@ final class OverlayCoordinator {
   }
 
   func hide() {
+    presentationGeneration = UUID()
+    tabRefreshPending = false
     refreshDebounceTask?.cancel()
     refreshDebounceTask = nil
     hidePanels(resetSession: true)
@@ -150,6 +169,7 @@ final class OverlayCoordinator {
   }
 
   func refreshWindows() {
+    refreshTabs()
     guard discoveryTask == nil else {
       refreshPending = true
       return
@@ -194,6 +214,29 @@ final class OverlayCoordinator {
         } else {
           session.failDiscovery()
         }
+      }
+    }
+  }
+
+  /// Browser automation is requested only while the user is viewing search.
+  /// Window discovery publishes independently, even if a browser is slow or denied.
+  func refreshTabs() {
+    guard isVisible else { return }
+    guard tabDiscoveryTask == nil else {
+      tabRefreshPending = true
+      return
+    }
+    let generation = presentationGeneration
+    tabDiscoveryTask = Task { [weak self] in
+      guard let self else { return }
+      let report = await onDiscoverTabs()
+      tabDiscoveryTask = nil
+      if !Task.isCancelled, isVisible, generation == presentationGeneration {
+        session.replaceTabs(with: report.tabs, unavailableBrowsers: report.unavailableBrowsers)
+      }
+      if tabRefreshPending {
+        tabRefreshPending = false
+        refreshTabs()
       }
     }
   }
@@ -243,11 +286,22 @@ final class OverlayCoordinator {
     panel.hidesOnDeactivate = false
 
     let controller = SearchPanelViewController(session: session)
+    panel.onCloseShortcut = { [weak controller] event in
+      controller?.handleCloseShortcut(event) ?? false
+    }
     controller.onRequestPrimary = { [weak self] in
       self?.promotePrimary(displayID: screen.displayID)
     }
     controller.onActivateWindow = { [weak self] window in
       self?.activate(window)
+    }
+    controller.onActivateTab = { [weak self] tab in
+      self?.activate(tab)
+    }
+    controller.onCloseSelection = { [weak self] node in
+      Task {
+        await self?.closeSelection(node)
+      }
     }
     controller.onRetryDiscovery = { [weak self] in
       self?.refreshWindows()
@@ -288,6 +342,34 @@ final class OverlayCoordinator {
     Task {
       await onActivateWindow(window)
     }
+  }
+
+  private func activate(_ tab: BrowserTab) {
+    hide()
+    Task {
+      do {
+        try await onActivateTab(tab)
+      } catch {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Could Not Open Tab"
+        alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: "OK")
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        alert.runModal()
+      }
+    }
+  }
+
+  func closeSelection(_ node: WindowSearchNode) async {
+    guard isVisible, let target = CloseCommandTarget(node: node) else { return }
+    await closeCommandController.close(target) {
+      // Keep the list open, but let the target app bring save prompts in front.
+      for entry in self.panels.values {
+        entry.panel.level = .normal
+      }
+    }
+    requestRefresh()
   }
 
   private func promotePrimary(displayID: CGDirectDisplayID) {

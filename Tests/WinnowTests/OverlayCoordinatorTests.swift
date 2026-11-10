@@ -5,6 +5,62 @@ import XCTest
 
 final class OverlayCoordinatorTests: XCTestCase {
   @MainActor
+  func testCloseKeepsOverlayAndQueryOpenAndRefreshesToNeighbor() async throws {
+    guard !NSScreen.screens.isEmpty else { throw XCTSkip("A display is required") }
+    let suite = "OverlayCloseTests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let preferences = CloseConfirmationPreferences(defaults: defaults)
+    preferences.requiresConfirmation = false
+    let windows = ["Alpha", "Beta", "Gamma"].enumerated().map { index, name in
+      WindowItem(processIdentifier: pid_t(index + 10), applicationName: name, title: "Document")
+    }
+    let initialScan = expectation(description: "initial scan")
+    let closingScan = expectation(description: "refresh after close")
+    var didClose = false
+    var scans = 0
+    let session = SearchSession()
+    let closer = CloseCommandController(
+      preferences: preferences,
+      confirm: { _ in
+        XCTFail("Confirmation is disabled")
+        return .init(confirmed: false, suppressFutureConfirmation: false)
+      },
+      perform: { target in
+        XCTAssertEqual(target, .window(windows[1]))
+        didClose = true
+      }, reportError: { _ in XCTFail("Closing should succeed") })
+    let coordinator = OverlayCoordinator(
+      session: session,
+      onDiscoverWindows: {
+        scans += 1
+        if scans == 1 { initialScan.fulfill() }
+        if scans == 2 { closingScan.fulfill() }
+        return WindowDiscoveryReport(
+          windows: didClose ? [windows[0], windows[2]] : windows,
+          unavailableApplicationCount: 0)
+      },
+      onActivateWindow: { _ in XCTFail("Closing must not activate another window") },
+      onRequestAccessibility: {}, closeCommandController: closer)
+    defer { coordinator.hide() }
+    coordinator.show()
+    await fulfillment(of: [initialScan], timeout: 2)
+    session.updateQuery("Document")
+    session.selectWindow(id: windows[1].id)
+
+    await coordinator.closeSelection(try XCTUnwrap(session.selectedNode))
+
+    XCTAssertTrue(didClose)
+    XCTAssertTrue(coordinator.isVisible, "Closing a result must keep the search panel open")
+    XCTAssertEqual(session.query, "Document")
+    await fulfillment(of: [closingScan], timeout: 2)
+    XCTAssertEqual(session.allWindows, [windows[0], windows[2]])
+    XCTAssertEqual(session.selectedWindowID, windows[2].id)
+    XCTAssertTrue(coordinator.isVisible)
+    XCTAssertEqual(session.query, "Document")
+  }
+
+  @MainActor
   func testHiddenRefreshWarmsCacheWithoutOpeningPanels() async {
     let fetched = expectation(description: "discovery")
     let item = WindowItem(processIdentifier: 10, applicationName: "Test", title: "Document")
@@ -83,6 +139,56 @@ final class OverlayCoordinatorTests: XCTestCase {
 
     XCTAssertEqual(calls, 1)
     XCTAssertFalse(coordinator.isVisible)
+  }
+
+  @MainActor
+  func testHiddenRefreshNeverRequestsBrowserAutomation() async {
+    let fetched = expectation(description: "windows discovered")
+    let coordinator = OverlayCoordinator(
+      session: SearchSession(),
+      onDiscoverWindows: {
+        fetched.fulfill()
+        return WindowDiscoveryReport(windows: [], unavailableApplicationCount: 0)
+      },
+      onActivateWindow: { _ in }, onRequestAccessibility: {},
+      onDiscoverTabs: {
+        XCTFail("Background refresh must not prompt for browser automation")
+        return BrowserTabDiscoveryReport()
+      })
+    coordinator.refreshWindows()
+    coordinator.refreshTabs()
+    await fulfillment(of: [fetched], timeout: 1)
+  }
+
+  @MainActor
+  func testSlowBrowserDoesNotDelayWindowsAndHiddenCompletionDoesNotRestoreResults() async throws {
+    guard !NSScreen.screens.isEmpty else { throw XCTSkip("A display is required") }
+    let window = WindowItem(processIdentifier: 42, applicationName: "Editor", title: "Document")
+    let session = SearchSession()
+    let started = expectation(description: "browser discovery started")
+    var completion: CheckedContinuation<BrowserTabDiscoveryReport, Never>?
+    let coordinator = OverlayCoordinator(
+      session: session,
+      onDiscoverWindows: {
+        WindowDiscoveryReport(windows: [window], unavailableApplicationCount: 0)
+      },
+      onActivateWindow: { _ in }, onRequestAccessibility: {},
+      onDiscoverTabs: {
+        await withCheckedContinuation {
+          completion = $0
+          started.fulfill()
+        }
+      })
+    coordinator.show()
+    await fulfillment(of: [started], timeout: 1)
+    await Task.yield()
+    XCTAssertEqual(session.allWindows, [window])
+    XCTAssertEqual(session.contentState, .results)
+    coordinator.hide()
+    completion?.resume(returning: BrowserTabDiscoveryReport(unavailableBrowsers: ["Safari"]))
+    await Task.yield()
+    XCTAssertEqual(session.phase, .idle)
+    XCTAssertTrue(session.allWindows.isEmpty)
   }
 
   func testPanelFrameIsFullSizedAndTopCentered() async {

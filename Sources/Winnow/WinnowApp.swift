@@ -23,6 +23,24 @@ enum WinnowApp {
       application.run()
       return
     }
+    if let option = CommandLine.arguments.firstIndex(of: "--diagnose-browser-tabs"),
+      CommandLine.arguments.indices.contains(option + 1)
+    {
+      application.setActivationPolicy(.prohibited)
+      Task { @MainActor in
+        do {
+          let succeeded = try await BrowserTabDiagnostics.writeReport(
+            to: URL(fileURLWithPath: CommandLine.arguments[option + 1])
+          )
+          exit(succeeded ? EXIT_SUCCESS : EXIT_FAILURE)
+        } catch {
+          PrivacyLogger.app.error("Could not write browser tab diagnostic report")
+          exit(EXIT_FAILURE)
+        }
+      }
+      application.run()
+      return
+    }
     let delegate = AppDelegate()
 
     application.setActivationPolicy(.accessory)

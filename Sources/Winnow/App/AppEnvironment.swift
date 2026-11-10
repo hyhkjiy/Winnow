@@ -54,6 +54,7 @@ final class AppEnvironment {
       systemClient: accessibilityClient,
       windowDiscovery: windowDiscovery
     )
+    let browserTabs = AppleScriptBrowserTabClient()
     let overlayCoordinator = OverlayCoordinator(
       session: searchSession,
       onDiscoverWindows: {
@@ -71,7 +72,10 @@ final class AppEnvironment {
       },
       onRequestAccessibility: {
         permissionClient.requestAccess()
-      }
+      },
+      closeCommandController: .live(browserTabs: browserTabs),
+      onDiscoverTabs: { await browserTabs.discoverTabs() },
+      onActivateTab: { try await browserTabs.activate($0) }
     )
 
     return AppEnvironment(

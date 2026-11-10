@@ -77,6 +77,21 @@ final class SearchPanelViewControllerTests: XCTestCase {
             count.convert(count.bounds, to: outline).maxX,
             scroll.contentView.bounds.maxX)
           XCTAssertEqual(scroll.contentView.bounds.minX, 0)
+          let child = try XCTUnwrap(group.children.first)
+          let childRow = outline.row(forItem: child)
+          outline.scrollRowToVisible(childRow)
+          // Native table sizing can briefly outgrow the viewport while it is resized.
+          outline.setFrameSize(
+            NSSize(width: outline.frame.width + 200, height: outline.frame.height))
+          outline.scrollToVisible(
+            NSRect(x: 200, y: outline.rect(ofRow: childRow).minY, width: 600, height: 42))
+          XCTAssertEqual(scroll.contentView.bounds.minX, 0)
+          XCTAssertEqual(
+            scroll.contentView.constrainBoundsRect(
+              scroll.contentView.bounds.offsetBy(dx: 100, dy: 0)
+            ).minX,
+            0)
+          scroll.tile()
         }
       }
       panel.contentViewController = nil
@@ -143,7 +158,7 @@ final class SearchPanelViewControllerTests: XCTestCase {
     }
   }
 
-  func testFieldEditorPreservesTextEditingAndHandlesNavigationAndEscape() async {
+  func testFieldEditorHandlesHierarchyWithQueryAndPreservesModifiedTextEditing() async {
     await MainActor.run {
       let session = SearchSession()
       session.replaceWindows(with: [
@@ -156,14 +171,36 @@ final class SearchPanelViewControllerTests: XCTestCase {
       let search = controller.view.subviews.compactMap { $0 as? NSSearchField }.first!
       search.stringValue = "edit"
       let editor = NSTextView()
-      XCTAssertFalse(
+      let parent = session.entries[0]
+      session.selectNode(id: parent.children[0].id)
+      XCTAssertTrue(
         controller.control(
           search, textView: editor,
           doCommandBy: #selector(NSResponder.moveLeft(_:))))
-      XCTAssertFalse(
+      XCTAssertFalse(session.isExpanded(parent))
+      XCTAssertEqual(session.selectedNodeID, parent.id)
+      XCTAssertTrue(
         controller.control(
           search, textView: editor,
           doCommandBy: #selector(NSResponder.moveRight(_:))))
+      XCTAssertTrue(session.isExpanded(parent))
+      XCTAssertEqual(session.selectedNodeID, parent.id)
+      for command in [
+        #selector(NSResponder.moveWordLeft(_:)),
+        #selector(NSResponder.moveWordRight(_:)),
+        #selector(NSResponder.moveLeftAndModifySelection(_:)),
+        #selector(NSResponder.moveRightAndModifySelection(_:)),
+      ] {
+        XCTAssertFalse(controller.control(search, textView: editor, doCommandBy: command))
+      }
+      editor.setMarkedText(
+        "拼", selectedRange: NSRange(location: 1, length: 0),
+        replacementRange: NSRange(location: NSNotFound, length: 0))
+      XCTAssertFalse(
+        controller.control(
+          search, textView: editor, doCommandBy: #selector(NSResponder.moveLeft(_:))))
+      XCTAssertTrue(session.isExpanded(parent))
+      editor.unmarkText()
       let selected = session.selectedNodeID
       XCTAssertTrue(
         controller.control(
@@ -178,5 +215,364 @@ final class SearchPanelViewControllerTests: XCTestCase {
           doCommandBy: #selector(NSResponder.cancelOperation(_:))))
       XCTAssertTrue(cancelled)
     }
+  }
+
+  @MainActor
+  func testSelectionDoesNotReloadOutlineAndNativeDisclosureSurvivesRendering() async throws {
+    let session = SearchSession()
+    session.replaceWindows(with: [
+      WindowItem(processIdentifier: 0, applicationName: "Editor", title: "First"),
+      WindowItem(processIdentifier: 0, applicationName: "Editor", title: "Second"),
+    ])
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    defer { panel.contentViewController = nil }
+    controller.view.layoutSubtreeIfNeeded()
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    let dataSource = CountingOutlineDataSource(controller: controller)
+    outline.dataSource = dataSource
+    await drainScheduledRendering()
+    var requestedHeights: [CGFloat] = []
+    controller.onPreferredHeightChange = { requestedHeights.append($0) }
+    let requestsBeforeSelection = dataSource.rootChildRequests
+    let parent = try XCTUnwrap(session.entries.first)
+    session.selectNode(id: parent.children[1].id)
+    await drainScheduledRendering()
+    XCTAssertEqual(outline.selectedRow, outline.row(forItem: parent.children[1]))
+    XCTAssertEqual(
+      dataSource.rootChildRequests, requestsBeforeSelection,
+      "Changing selection must not reload result data")
+    XCTAssertTrue(requestedHeights.isEmpty, "Changing selection must not resize the panel")
+
+    for _ in 0..<3 {
+      outline.collapseItem(parent)
+      XCTAssertFalse(session.isExpanded(parent))
+      XCTAssertEqual(session.selectedNodeID, parent.id)
+      await drainScheduledRendering()
+      XCTAssertFalse(outline.isItemExpanded(parent))
+      XCTAssertEqual(outline.selectedRow, outline.row(forItem: parent))
+      outline.expandItem(parent)
+      XCTAssertTrue(session.isExpanded(parent))
+      await drainScheduledRendering()
+      XCTAssertTrue(outline.isItemExpanded(parent))
+      XCTAssertEqual(session.selectedNodeID, parent.id)
+    }
+  }
+
+  @MainActor
+  func testControlQClosesFromSearchAndListWhilePlainQRemainsText() async throws {
+    let session = SearchSession()
+    session.replaceWindows(with: [
+      WindowItem(processIdentifier: 0, applicationName: "Editor", title: "Quick First"),
+      WindowItem(processIdentifier: 0, applicationName: "Editor", title: "Quick Second"),
+    ])
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.onCloseShortcut = { [weak controller] in controller?.handleCloseShortcut($0) ?? false }
+    panel.contentViewController = controller
+    defer {
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    controller.setPrimary(true)
+    controller.view.layoutSubtreeIfNeeded()
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    var closed: [WindowSearchNode] = []
+    controller.onCloseSelection = { closed.append($0) }
+    XCTAssertTrue(panel.makeFirstResponder(search))
+    let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+    editor.keyDown(with: try keyEvent("q", code: 12, in: panel))
+    XCTAssertEqual(search.stringValue, "q")
+    XCTAssertTrue(closed.isEmpty)
+    await drainScheduledRendering()
+    let application = try XCTUnwrap(session.selectedNode)
+
+    // Control-Q can arrive as the translated control character before native text editing.
+    let translatedShortcut = try keyEvent("\u{11}", code: 12, modifiers: .control, in: panel)
+    panel.sendEvent(translatedShortcut)
+    XCTAssertEqual(closed.count, 1)
+    XCTAssertTrue(closed[0] === application)
+    XCTAssertTrue(panel.firstResponder === editor)
+    XCTAssertEqual(search.stringValue, "q", "The close command must not alter query text")
+    XCTAssertTrue(
+      panel.performKeyEquivalent(with: try keyEvent("q", code: 12, modifiers: .control, in: panel)))
+    XCTAssertEqual(closed.count, 2, "Key-equivalent dispatch must invoke the callback once")
+
+    editor.keyDown(with: try keyEvent("\u{F701}", code: 125, in: panel))
+    XCTAssertTrue(panel.firstResponder === outline)
+    let selected = try XCTUnwrap(session.selectedNode)
+    XCTAssertFalse(selected.isApplication)
+    outline.keyDown(with: try keyEvent("q", code: 12, modifiers: .control, in: panel))
+    XCTAssertEqual(closed.count, 3)
+    XCTAssertTrue(closed[2] === selected)
+    XCTAssertTrue(
+      controller.view.subviews.compactMap { $0 as? NSTextField }
+        .contains { $0.stringValue.contains("Ctrl+Q Close window") })
+
+    for modifiers: NSEvent.ModifierFlags in [
+      .command, .option, .shift, [.control, .command], [.control, .option], [.control, .shift],
+    ] {
+      XCTAssertTrue(panel.makeFirstResponder(outline))
+      outline.keyDown(with: try keyEvent("q", code: 12, modifiers: modifiers, in: panel))
+      session.updateQuery("q")
+    }
+    XCTAssertEqual(closed.count, 3, "Only the exact Control modifier may close a selection")
+    XCTAssertTrue(panel.makeFirstResponder(outline))
+    outline.keyDown(
+      with: try keyEvent("q", code: 12, modifiers: .control, repeatKey: true, in: panel))
+    XCTAssertEqual(closed.count, 3)
+    outline.keyDown(with: try keyEvent("Q", code: 12, modifiers: [.control, .capsLock], in: panel))
+    XCTAssertEqual(closed.count, 4)
+
+    controller.setPrimary(false)
+    panel.sendEvent(translatedShortcut)
+    XCTAssertEqual(closed.count, 4)
+    controller.setPrimary(true)
+    XCTAssertTrue(panel.makeFirstResponder(outline))
+    outline.keyDown(with: try keyEvent("q", code: 12, in: panel))
+    XCTAssertTrue(panel.firstResponder === search.currentEditor())
+    XCTAssertTrue(search.stringValue.contains("q"), "Plain Q on the list resumes text editing")
+    XCTAssertEqual(closed.count, 4)
+    XCTAssertTrue(panel.makeFirstResponder(outline))
+    outline.keyDown(with: try keyEvent("\t", code: 48, in: panel))
+    XCTAssertTrue(panel.firstResponder === search.currentEditor())
+
+    let unrelatedEditor = NSTextView(frame: .zero)
+    controller.view.addSubview(unrelatedEditor)
+    XCTAssertTrue(panel.makeFirstResponder(unrelatedEditor))
+    XCTAssertFalse(controller.handleCloseShortcut(translatedShortcut))
+    let otherPanel = SearchPanel(
+      contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+    XCTAssertFalse(
+      controller.handleCloseShortcut(
+        try keyEvent("q", code: 12, modifiers: .control, in: otherPanel)))
+    XCTAssertEqual(closed.count, 4)
+  }
+
+  @MainActor
+  func testComposingSearchTextDoesNotTransferFocusToList() throws {
+    let session = SearchSession()
+    session.replaceWindows(with: [
+      WindowItem(processIdentifier: 0, applicationName: "Editor", title: "First")
+    ])
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    defer {
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    controller.setPrimary(true)
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    XCTAssertTrue(panel.makeFirstResponder(search))
+    let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+    editor.setMarkedText(
+      "拼", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertFalse(
+      controller.control(
+        search, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))))
+    XCTAssertTrue(panel.firstResponder === editor)
+  }
+
+  @MainActor
+  func testHoverSelectsApplicationAndWindowWithoutActivationOrStealingSearchEditing() async throws {
+    let session = SearchSession()
+    let windows = ["First", "Second"].map {
+      WindowItem(processIdentifier: 0, applicationName: "Editor", title: $0)
+    }
+    session.replaceWindows(with: windows)
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: -10_000, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.setContentSize(NSSize(width: 640, height: 300))
+    panel.onCloseShortcut = { [weak controller] in controller?.handleCloseShortcut($0) ?? false }
+    defer {
+      panel.orderOut(nil)
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    controller.setPrimary(true)
+    panel.orderFront(nil)
+    controller.view.layoutSubtreeIfNeeded()
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    outline.updateTrackingAreas()
+    XCTAssertTrue(
+      outline.trackingAreas.contains {
+        $0.options.contains([.mouseMoved, .activeAlways, .inVisibleRect])
+      })
+    XCTAssertTrue(panel.makeFirstResponder(search))
+    let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+    var activated = false
+    var closed: WindowSearchNode?
+    controller.onActivateWindow = { _ in activated = true }
+    controller.onCloseSelection = { closed = $0 }
+    let application = try XCTUnwrap(session.entries.first)
+    session.selectNode(id: application.children[0].id)
+    outline.mouseMoved(
+      with: try hoverEvent(
+        at: NSPoint(x: 100, y: outline.rect(ofRow: 0).midY), outline: outline, panel: panel))
+    XCTAssertEqual(session.selectedNodeID, application.id)
+    let childRow = outline.row(forItem: application.children[1])
+    let childPoint = NSPoint(x: 100, y: outline.rect(ofRow: childRow).midY)
+    let childEvent = try hoverEvent(at: childPoint, outline: outline, panel: panel)
+    outline.mouseMoved(with: childEvent)
+    XCTAssertEqual(session.selectedNodeID, application.children[1].id)
+    XCTAssertTrue(panel.firstResponder === editor)
+    panel.sendEvent(try keyEvent("q", code: 12, modifiers: .control, in: panel))
+    XCTAssertTrue(closed === application.children[1])
+    XCTAssertFalse(activated)
+
+    let blankPoint = outline.convert(
+      NSPoint(x: 100, y: scroll.contentView.bounds.maxY - 2), from: scroll.contentView)
+    XCTAssertEqual(outline.row(at: blankPoint), -1)
+    outline.mouseMoved(with: try hoverEvent(at: blankPoint, outline: outline, panel: panel))
+    XCTAssertEqual(session.selectedNodeID, application.children[1].id)
+    // Record the child location, then navigate with the keyboard while the pointer stays there.
+    outline.mouseMoved(with: childEvent)
+    outline.keyDown(with: try keyEvent("\u{F701}", code: 125, in: panel))
+    XCTAssertEqual(session.selectedNodeID, application.id)
+    await drainScheduledRendering()
+    outline.updateTrackingAreas()
+    session.replaceWindows(with: windows)
+    await drainScheduledRendering()
+    outline.mouseMoved(with: childEvent)
+    XCTAssertEqual(
+      session.selectedNodeID, application.id,
+      "A stationary pointer must not override keyboard selection after layout or refresh")
+    outline.mouseMoved(
+      with: try hoverEvent(
+        at: NSPoint(x: childPoint.x + 1, y: childPoint.y), outline: outline, panel: panel))
+    XCTAssertEqual(session.selectedNodeID, application.children[1].id)
+    XCTAssertFalse(activated)
+  }
+
+  @MainActor
+  func testSecondaryHoverPromotesBeforeSelectingAndDoesNotRevealPartialRow() async throws {
+    let session = SearchSession()
+    session.replaceWindows(
+      with: (0..<30).map {
+        WindowItem(
+          processIdentifier: pid_t($0 / 3), applicationName: "App \($0 / 3)", title: "Window \($0)")
+      })
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: -10_000, y: 0, width: 640, height: 250),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.setContentSize(NSSize(width: 640, height: 250))
+    defer {
+      panel.orderOut(nil)
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    panel.orderFront(nil)
+    controller.view.layoutSubtreeIfNeeded()
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    let targetRow = 12
+    let rowRect = outline.rect(ofRow: targetRow)
+    scroll.contentView.scroll(
+      to: NSPoint(
+        x: 0, y: rowRect.maxY - scroll.contentView.bounds.height - 8))
+    let boundsBeforeHover = scroll.contentView.bounds
+    let point = NSPoint(x: 100, y: boundsBeforeHover.maxY - 2)
+    let hoveredRow = outline.row(at: point)
+    let hoveredNode = try XCTUnwrap(outline.item(atRow: hoveredRow) as? WindowSearchNode)
+    XCTAssertGreaterThan(outline.rect(ofRow: hoveredRow).maxY, boundsBeforeHover.maxY)
+    let previousSelection = session.selectedNodeID
+    var promotions = 0
+    controller.onRequestPrimary = {
+      promotions += 1
+      XCTAssertEqual(session.selectedNodeID, previousSelection)
+      controller.setPrimary(true)
+      panel.makeFirstResponder(search)
+    }
+    outline.mouseMoved(with: try hoverEvent(at: point, outline: outline, panel: panel))
+    XCTAssertEqual(promotions, 1)
+    XCTAssertEqual(session.selectedNodeID, hoveredNode.id)
+    XCTAssertTrue(panel.firstResponder === search.currentEditor())
+    await drainScheduledRendering()
+    XCTAssertEqual(
+      scroll.contentView.bounds, boundsBeforeHover,
+      "Hovering a partially visible row must not scroll it into view")
+
+    outline.keyDown(with: try keyEvent("\u{F701}", code: 125, in: panel))
+    await drainScheduledRendering()
+    let selectedRow = outline.selectedRow
+    XCTAssertTrue(
+      scroll.contentView.bounds.contains(outline.rect(ofRow: selectedRow)),
+      "Keyboard navigation must reveal row \(outline.rect(ofRow: selectedRow)) in \(scroll.contentView.bounds)"
+    )
+    XCTAssertEqual(promotions, 1)
+  }
+
+  @MainActor
+  private func hoverEvent(at point: NSPoint, outline: NSOutlineView, panel: NSPanel) throws
+    -> NSEvent
+  {
+    try XCTUnwrap(
+      NSEvent.mouseEvent(
+        with: .mouseMoved, location: outline.convert(point, to: nil), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+        context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+  }
+
+  @MainActor
+  private func keyEvent(
+    _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [],
+    repeatKey: Bool = false, in panel: NSPanel
+  ) throws -> NSEvent {
+    try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: modifiers,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+        context: nil, characters: characters, charactersIgnoringModifiers: characters,
+        isARepeat: repeatKey, keyCode: code))
+  }
+
+  @MainActor
+  private func drainScheduledRendering() async {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+  }
+}
+
+@MainActor
+private final class CountingOutlineDataSource: NSObject, NSOutlineViewDataSource {
+  let controller: SearchPanelViewController
+  private(set) var rootChildRequests = 0
+
+  init(controller: SearchPanelViewController) {
+    self.controller = controller
+  }
+
+  func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+    if item == nil { rootChildRequests += 1 }
+    return controller.outlineView(outlineView, numberOfChildrenOfItem: item)
+  }
+
+  func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+    controller.outlineView(outlineView, child: index, ofItem: item)
+  }
+
+  func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+    controller.outlineView(outlineView, isItemExpandable: item)
   }
 }

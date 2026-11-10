@@ -17,13 +17,15 @@ private final class WindowSearchField: NSSearchField {
   var onMoveSelection: ((Int) -> Void)?
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
+  var onCloseShortcut: ((NSEvent) -> Bool)?
   var onCancel: (() -> Void)?
 
   override func keyDown(with event: NSEvent) {
+    if onCloseShortcut?(event) == true { return }
     switch event.keyCode {
-    case 123:
+    case 123 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
       onNavigateHierarchy?(-1)
-    case 124:
+    case 124 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
       onNavigateHierarchy?(1)
     case 125:
       onMoveSelection?(1)
@@ -39,6 +41,7 @@ private final class WindowSearchField: NSSearchField {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if onCloseShortcut?(event) == true { return true }
     let modifiers = event.modifierFlags.intersection(
       .deviceIndependentFlagsMask
     )
@@ -54,13 +57,65 @@ private final class WindowSearchField: NSSearchField {
 }
 
 private final class WindowResultsOutlineView: NSOutlineView {
+  var acceptsKeyboardInput: (() -> Bool)?
   var onMoveSelection: ((Int) -> Void)?
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
+  var onCloseShortcut: ((NSEvent) -> Bool)?
+  var onReturnToSearch: ((NSEvent?) -> Void)?
+  var onFocusChange: ((Bool) -> Void)?
+  var onHoverNode: ((WindowSearchNode) -> Void)?
   var onCancel: (() -> Void)?
+  private var hoverTrackingArea: NSTrackingArea?
+  private var lastPointerLocation: NSPoint?
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    window?.acceptsMouseMovedEvents = true
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+    let area = NSTrackingArea(
+      rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil
+    )
+    addTrackingArea(area)
+    hoverTrackingArea = area
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    guard let window, window.isVisible, !isHiddenOrHasHiddenAncestor,
+      event.windowNumber == window.windowNumber
+    else { return }
+    let pointerLocation = window.convertPoint(toScreen: event.locationInWindow)
+    guard pointerLocation != lastPointerLocation else { return }
+    lastPointerLocation = pointerLocation
+    let point = convert(event.locationInWindow, from: nil)
+    guard visibleRect.contains(point) else { return }
+    let row = row(at: point)
+    guard row >= 0, let node = item(atRow: row) as? WindowSearchNode else { return }
+    onHoverNode?(node)
+  }
+
+  override func becomeFirstResponder() -> Bool {
+    let accepted = super.becomeFirstResponder()
+    if accepted { onFocusChange?(true) }
+    return accepted
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let accepted = super.resignFirstResponder()
+    if accepted { onFocusChange?(false) }
+    return accepted
+  }
 
   override func keyDown(with event: NSEvent) {
+    guard acceptsKeyboardInput?() == true else { return }
+    if onCloseShortcut?(event) == true { return }
     switch event.keyCode {
+    case 48:
+      onReturnToSearch?(nil)
     case 123:
       onNavigateHierarchy?(-1)
     case 124:
@@ -74,7 +129,11 @@ private final class WindowResultsOutlineView: NSOutlineView {
     case 53:
       onCancel?()
     default:
-      super.keyDown(with: event)
+      if event.modifierFlags.intersection([.command, .control]).isEmpty {
+        onReturnToSearch?(event)
+      } else {
+        super.keyDown(with: event)
+      }
     }
   }
 }
@@ -94,7 +153,21 @@ private final class WindowResultsScrollView: NSScrollView {
   }
 }
 
+private final class WindowResultsClipView: NSClipView {
+  override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+    var bounds = super.constrainBoundsRect(proposedBounds)
+    bounds.origin.x = 0
+    return bounds
+  }
+}
+
 private final class SearchSurfaceView: NSView {
+  var onCloseShortcut: ((NSEvent) -> Bool)?
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    onCloseShortcut?(event) == true || super.performKeyEquivalent(with: event)
+  }
+
   override var wantsUpdateLayer: Bool { true }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -176,6 +249,8 @@ final class SearchPanelViewController: NSViewController,
 {
   var onRequestPrimary: (() -> Void)?
   var onActivateWindow: ((WindowItem) -> Void)?
+  var onActivateTab: ((BrowserTab) -> Void)?
+  var onCloseSelection: ((WindowSearchNode) -> Void)?
   var onRetryDiscovery: (() -> Void)?
   var onRequestAccessibility: (() -> Void)?
   var onCancel: (() -> Void)?
@@ -195,6 +270,11 @@ final class SearchPanelViewController: NSViewController,
   private var cancellables = Set<AnyCancellable>()
   private var resultsBottomConstraint: NSLayoutConstraint?
   private var renderScheduled = false
+  private var renderedEntries: [WindowSearchNode] = []
+  private var isSynchronizingOutline = false
+  private var preferredHeight: CGFloat?
+  private var resultsHaveFocus = false
+  private var hoveredSelectionID: WindowSearchNodeID?
   private(set) var isPrimary = false
 
   init(session: SearchSession) {
@@ -209,6 +289,9 @@ final class SearchPanelViewController: NSViewController,
 
   override func loadView() {
     let rootView = SearchSurfaceView()
+    rootView.onCloseShortcut = { [weak self] event in
+      self?.handleCloseShortcut(event) == true
+    }
     rootView.wantsLayer = true
     rootView.layer?.cornerRadius = 16
     rootView.layer?.masksToBounds = true
@@ -310,6 +393,7 @@ final class SearchPanelViewController: NSViewController,
     self.isPrimary = isPrimary
     searchField.isEnabled = isPrimary
     searchField.alphaValue = isPrimary ? 1 : 0.72
+    updateShortcutHint()
   }
 
   func focusSearchField() {
@@ -326,25 +410,26 @@ final class SearchPanelViewController: NSViewController,
     guard isPrimary else {
       return
     }
+    hoveredSelectionID = nil
     session.updateQuery(searchField.stringValue)
   }
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector)
     -> Bool
   {
-    guard isPrimary else { return false }
+    guard isPrimary, !textView.hasMarkedText() else { return false }
     switch commandSelector {
     case #selector(NSResponder.moveDown(_:)):
-      session.moveSelection(by: 1)
+      moveSelection(by: 1)
     case #selector(NSResponder.moveUp(_:)):
-      session.moveSelection(by: -1)
+      moveSelection(by: -1)
     case #selector(NSResponder.insertNewline(_:)):
       activateSelectedWindow()
     case #selector(NSResponder.cancelOperation(_:)):
       onCancel?()
-    case #selector(NSResponder.moveLeft(_:)) where searchField.stringValue.isEmpty:
+    case #selector(NSResponder.moveLeft(_:)):
       navigateHierarchy(direction: -1)
-    case #selector(NSResponder.moveRight(_:)) where searchField.stringValue.isEmpty:
+    case #selector(NSResponder.moveRight(_:)):
       navigateHierarchy(direction: 1)
     default:
       return false
@@ -380,7 +465,7 @@ final class SearchPanelViewController: NSViewController,
     _ outlineView: NSOutlineView,
     isItemExpandable item: Any
   ) -> Bool {
-    (item as? WindowSearchNode)?.isApplication == true
+    (item as? WindowSearchNode)?.isExpandable == true
   }
 
   func outlineView(
@@ -394,22 +479,29 @@ final class SearchPanelViewController: NSViewController,
     _ outlineView: NSOutlineView,
     shouldExpandItem item: Any
   ) -> Bool {
-    guard let node = item as? WindowSearchNode else {
-      return false
-    }
-    session.setApplicationExpanded(nodeID: node.id, expanded: true)
-    return true
+    (item as? WindowSearchNode)?.isExpandable == true
   }
 
   func outlineView(
     _ outlineView: NSOutlineView,
     shouldCollapseItem item: Any
   ) -> Bool {
-    guard let node = item as? WindowSearchNode else {
-      return false
-    }
-    session.setApplicationExpanded(nodeID: node.id, expanded: false)
-    return true
+    (item as? WindowSearchNode)?.isExpandable == true
+  }
+
+  func outlineViewItemDidExpand(_ notification: Notification) {
+    recordExpansion(notification, expanded: true)
+  }
+
+  func outlineViewItemDidCollapse(_ notification: Notification) {
+    recordExpansion(notification, expanded: false)
+  }
+
+  private func recordExpansion(_ notification: Notification, expanded: Bool) {
+    guard !isSynchronizingOutline,
+      let node = notification.userInfo?["NSObject"] as? WindowSearchNode
+    else { return }
+    session.setApplicationExpanded(nodeID: node.id, expanded: expanded)
   }
 
   func outlineView(
@@ -426,7 +518,7 @@ final class SearchPanelViewController: NSViewController,
       outlineView.makeView(withIdentifier: identifier, owner: self) as? SearchResultCell
       ?? SearchResultCell(frame: .zero)
     cell.identifier = identifier
-    let window = node.window ?? node.children.first?.window
+    let window = node.activationWindow
     let isChild = session.parentApplication(of: node.id) != nil
     cell.titleLabel.stringValue =
       node.isApplication
@@ -437,6 +529,10 @@ final class SearchPanelViewController: NSViewController,
       weight: node.isApplication ? .semibold : .medium)
     cell.titleLabel.textColor = node.isApplication ? .secondaryLabelColor : .labelColor
     var details: [String] = []
+    if let tab = node.tab {
+      if let breadcrumb = node.breadcrumb { details.append(breadcrumb) }
+      details.append(tab.url)
+    }
     if !node.isApplication, !isChild, let window,
       cell.titleLabel.stringValue != window.applicationName
     {
@@ -450,11 +546,22 @@ final class SearchPanelViewController: NSViewController,
     }
     cell.detailLabel.stringValue = details.joined(separator: " · ")
     cell.detailLabel.isHidden = details.isEmpty
-    cell.countLabel.stringValue = node.isApplication ? "\(node.children.count) windows" : ""
+    cell.countLabel.stringValue =
+      node.isApplication
+      ? "\(node.children.count) windows"
+      : (node.isExpandable ? "\(node.children.count) tabs" : "")
     cell.icon.image =
       window.flatMap { applicationIcon(for: $0) }
-      ?? NSImage(systemSymbolName: "macwindow", accessibilityDescription: "Window")
-    cell.toolTip = node.window.map { "\($0.applicationName) — \($0.title)" }
+      ?? (node.tab ?? node.descendants.compactMap(\.tab).first).flatMap { tab in
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: tab.browserBundleIdentifier)
+          .map { NSWorkspace.shared.icon(forFile: $0.path) }
+      }
+      ?? NSImage(
+        systemSymbolName: node.tab == nil ? "macwindow" : "globe",
+        accessibilityDescription: node.tab == nil ? "Window" : "Tab")
+    cell.toolTip =
+      node.tab.map { "\($0.browserName) — \($0.title)\n\($0.url)" }
+      ?? node.window.map { "\($0.applicationName) — \($0.title)" }
     if let window = node.window, case .stale = window.discoveryFreshness {
       cell.toolTip =
         (cell.toolTip ?? "")
@@ -464,6 +571,8 @@ final class SearchPanelViewController: NSViewController,
   }
 
   func outlineViewSelectionDidChange(_ notification: Notification) {
+    guard !isSynchronizingOutline else { return }
+    hoveredSelectionID = nil
     let row = outlineView.selectedRow
     guard
       row >= 0,
@@ -476,22 +585,25 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func configureSearchField() {
-    searchField.placeholderString = "Search windows"
+    searchField.placeholderString = "Search windows and tabs"
     searchField.delegate = self
     searchField.font = .systemFont(ofSize: 18)
     searchField.isBezeled = true
     searchField.drawsBackground = false
     searchField.focusRingType = .none
-    searchField.setAccessibilityLabel("Search windows")
+    searchField.setAccessibilityLabel("Search windows and tabs")
     searchField.translatesAutoresizingMaskIntoConstraints = false
     searchField.onMoveSelection = { [weak self] offset in
-      self?.session.moveSelection(by: offset)
+      self?.moveSelection(by: offset)
     }
     searchField.onNavigateHierarchy = { [weak self] direction in
       self?.navigateHierarchy(direction: direction)
     }
     searchField.onConfirmSelection = { [weak self] in
       self?.activateSelectedWindow()
+    }
+    searchField.onCloseShortcut = { [weak self] event in
+      self?.handleCloseShortcut(event) == true
     }
     searchField.onCancel = { [weak self] in
       self?.onCancel?()
@@ -520,8 +632,11 @@ final class SearchPanelViewController: NSViewController,
     outlineView.rowHeight = 46
     outlineView.target = self
     outlineView.action = #selector(activateClickedRow)
+    outlineView.acceptsKeyboardInput = { [weak self] in
+      self?.isPrimary == true
+    }
     outlineView.onMoveSelection = { [weak self] offset in
-      self?.session.moveSelection(by: offset)
+      self?.moveSelection(by: offset)
     }
     outlineView.onNavigateHierarchy = { [weak self] direction in
       self?.navigateHierarchy(direction: direction)
@@ -529,10 +644,28 @@ final class SearchPanelViewController: NSViewController,
     outlineView.onConfirmSelection = { [weak self] in
       self?.activateSelectedWindow()
     }
+    outlineView.onCloseShortcut = { [weak self] event in
+      self?.handleCloseShortcut(event) == true
+    }
+    outlineView.onReturnToSearch = { [weak self] event in
+      guard let self, self.isPrimary else { return }
+      self.makeSearchFieldFirstResponder()
+      if let event, let editor = self.searchField.currentEditor() as? NSTextView {
+        editor.keyDown(with: event)
+      }
+    }
+    outlineView.onFocusChange = { [weak self] focused in
+      self?.resultsHaveFocus = focused
+      self?.updateShortcutHint()
+    }
+    outlineView.onHoverNode = { [weak self] node in
+      self?.selectHoveredNode(node)
+    }
     outlineView.onCancel = { [weak self] in
       self?.onCancel?()
     }
 
+    scrollView.contentView = WindowResultsClipView()
     scrollView.documentView = outlineView
     scrollView.drawsBackground = false
     scrollView.hasVerticalScroller = true
@@ -609,30 +742,61 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func render() {
-    outlineView.reloadData()
-    for entry in session.entries where entry.isApplication {
-      if session.isExpanded(entry) {
-        outlineView.expandItem(entry)
-      } else {
-        outlineView.collapseItem(entry)
+    isSynchronizingOutline = true
+    if renderedEntries != session.entries {
+      renderedEntries = session.entries
+      outlineView.reloadData()
+    }
+    func synchronizeExpansion(_ nodes: [WindowSearchNode]) {
+      for node in nodes where node.isExpandable {
+        if session.isExpanded(node) {
+          if !outlineView.isItemExpanded(node) { outlineView.expandItem(node) }
+          synchronizeExpansion(node.children)
+        } else if outlineView.isItemExpanded(node) {
+          outlineView.collapseItem(node)
+        }
       }
     }
+    synchronizeExpansion(session.entries)
     synchronizeSelection()
+    isSynchronizingOutline = false
     updateShortcutHint()
     let resultHeight = (0..<outlineView.numberOfRows).reduce(CGFloat(0)) { height, row in
       guard let item = outlineView.item(atRow: row) else { return height }
       return height + self.outlineView(outlineView, heightOfRowByItem: item) + 2
     }
-    let footerHeight: CGFloat = session.unavailableApplicationCount == 0 ? 38 : 58
+    let hasDiscoveryWarning =
+      session.unavailableApplicationCount > 0 || !session.unavailableBrowsers.isEmpty
+    let footerHeight: CGFloat = hasDiscoveryWarning ? 58 : 38
     resultsBottomConstraint?.constant = -footerHeight
-    onPreferredHeightChange?(
+    let height =
       session.contentState == .results
-        ? max(180, resultHeight + 72 + footerHeight) : 240)
+      ? max(180, resultHeight + 72 + footerHeight) : 240
+    if preferredHeight != height {
+      preferredHeight = height
+      onPreferredHeightChange?(height)
+    }
 
     let contentState = session.contentState
-    freshnessLabel.stringValue =
-      "\(session.unavailableApplicationCount) app(s) could not be refreshed. Results may be incomplete."
-    freshnessLabel.isHidden = session.unavailableApplicationCount == 0
+    var discoveryWarnings: [String] = []
+    if session.unavailableApplicationCount > 0 {
+      discoveryWarnings.append(
+        "\(session.unavailableApplicationCount) app(s) could not be refreshed.")
+    }
+    if !session.unavailableBrowsers.isEmpty {
+      discoveryWarnings.append(
+        "Tabs unavailable: \(session.unavailableBrowsers.joined(separator: ", ")).")
+    }
+    freshnessLabel.stringValue = discoveryWarnings.joined(separator: " ")
+    freshnessLabel.toolTip = freshnessLabel.stringValue
+    if !session.unavailableBrowsers.isEmpty {
+      freshnessLabel.toolTip =
+        freshnessLabel.stringValue
+        + "\nReopen search to retry. Check System Settings > Privacy & Security > Automation "
+        + "if browser access is not enabled. Browser tabs can also be unavailable when a browser does not respond."
+    }
+    freshnessLabel.lineBreakMode = .byTruncatingTail
+    freshnessLabel.isHidden = !hasDiscoveryWarning
     let showsResults = contentState == .results
     scrollView.isHidden = !showsResults
     statusContainer.isHidden = showsResults
@@ -651,9 +815,9 @@ final class SearchPanelViewController: NSViewController,
     case .results:
       break
     case .emptyWindows:
-      statusLabel.stringValue = "No switchable windows found"
+      statusLabel.stringValue = "No switchable windows or tabs found"
     case .noMatches:
-      statusLabel.stringValue = "No matching windows"
+      statusLabel.stringValue = "No matching windows or tabs"
     case .accessibilityPermissionRequired:
       statusLabel.stringValue =
         "Accessibility permission is required to find windows."
@@ -682,7 +846,9 @@ final class SearchPanelViewController: NSViewController,
       if outlineView.selectedRow != row {
         outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
       }
-      outlineView.scrollRowToVisible(row)
+      if selectedNodeID != hoveredSelectionID {
+        outlineView.scrollRowToVisible(row)
+      }
       return
     }
   }
@@ -711,18 +877,47 @@ final class SearchPanelViewController: NSViewController,
 
   private func updateShortcutHint() {
     shortcutLabel.isHidden = session.contentState != .results
-    if let node = session.selectedNode, node.isApplication {
+    let node = session.selectedNode
+    let closeAction: String
+    if node.flatMap({ CloseCommandTarget(node: $0) }) == nil {
+      closeAction = ""
+    } else if node?.tab != nil {
+      closeAction = "Ctrl+Q Close tab"
+    } else if node?.isApplication == true {
+      closeAction = "Ctrl+Q Quit app"
+    } else if node?.window != nil {
+      closeAction = "Ctrl+Q Close window"
+    } else {
+      closeAction = ""
+    }
+    if resultsHaveFocus, isPrimary {
+      let confirmAction =
+        node?.isApplication == true || (node?.window == nil && node?.isExpandable == true)
+        ? "↵ Toggle" : "↵ Switch"
+      shortcutLabel.stringValue = "↑↓ Navigate    \(confirmAction)    \(closeAction)    ⇥ Search"
+      return
+    }
+    if let node, node.isApplication || (node.window == nil && node.isExpandable) {
       shortcutLabel.stringValue =
         session.isExpanded(node)
-        ? "↑↓ Navigate    ↵ Collapse group    esc Close"
-        : "↑↓ Navigate    ↵ Expand group    esc Close"
+        ? "← Collapse    ↵ Toggle    \(closeAction)    esc Close"
+        : "→ Expand    ↵ Toggle    \(closeAction)    esc Close"
+    } else if let node, session.parentNode(of: node.id) != nil {
+      shortcutLabel.stringValue = "← Collapse group    ↵ Switch    \(closeAction)"
     } else {
-      shortcutLabel.stringValue = "↑↓ Navigate    ↵ Switch window    esc Close"
+      shortcutLabel.stringValue = "↑↓ Navigate    ↵ Switch    \(closeAction)    esc Close"
     }
   }
 
   private func activateSelectedWindow() {
-    if let node = session.selectedNode, node.isApplication {
+    guard isPrimary else { return }
+    if let tab = session.selectedNode?.tab {
+      onActivateTab?(tab)
+      return
+    }
+    if let node = session.selectedNode,
+      node.isApplication || (node.window == nil && node.isExpandable)
+    {
       session.setApplicationExpanded(nodeID: node.id, expanded: !session.isExpanded(node))
       return
     }
@@ -732,26 +927,50 @@ final class SearchPanelViewController: NSViewController,
     onActivateWindow?(window)
   }
 
+  func handleCloseShortcut(_ event: NSEvent) -> Bool {
+    guard event.modifierFlags.intersection([.command, .option, .control, .shift]) == .control,
+      event.charactersIgnoringModifiers?.lowercased() == "q" || event.characters == "\u{11}",
+      isPrimary, let window = view.window, event.windowNumber == window.windowNumber,
+      let responder = window.firstResponder,
+      responder === outlineView || responder === searchField
+        || responder === searchField.currentEditor()
+    else { return false }
+    if !event.isARepeat, let node = session.selectedNode,
+      CloseCommandTarget(node: node) != nil
+    {
+      onCloseSelection?(node)
+    }
+    return true
+  }
+
   private func navigateHierarchy(direction: Int) {
-    guard let selectedNode = session.selectedNode else {
-      return
-    }
+    guard isPrimary else { return }
+    hoveredSelectionID = nil
+    session.navigateHierarchy(direction: direction)
+  }
 
-    if selectedNode.isApplication {
-      session.setApplicationExpanded(
-        nodeID: selectedNode.id,
-        expanded: direction > 0
-      )
-      return
+  private func moveSelection(by offset: Int) {
+    guard isPrimary else { return }
+    hoveredSelectionID = nil
+    session.moveSelection(by: offset)
+    if session.contentState == .results {
+      view.window?.makeFirstResponder(outlineView)
     }
+    updateShortcutHint()
+  }
 
-    guard
-      direction < 0,
-      let parent = session.parentApplication(of: selectedNode.id)
-    else {
-      return
-    }
-    session.selectNode(id: parent.id)
+  private func selectHoveredNode(_ node: WindowSearchNode) {
+    guard session.contentState == .results, NSApp.modalWindow == nil,
+      view.window?.attachedSheet == nil
+    else { return }
+    if !isPrimary { onRequestPrimary?() }
+    guard isPrimary else { return }
+    hoveredSelectionID = node.id
+    session.selectNode(id: node.id)
+    isSynchronizingOutline = true
+    synchronizeSelection()
+    isSynchronizingOutline = false
+    updateShortcutHint()
   }
 
   private func makeSearchFieldFirstResponder() {
