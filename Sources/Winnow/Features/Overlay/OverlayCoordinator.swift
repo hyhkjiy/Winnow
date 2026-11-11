@@ -12,6 +12,10 @@ final class OverlayCoordinator {
   private let onActivateWindow: (WindowItem) async -> Void
   private let onDiscoverTabs: () async -> BrowserTabDiscoveryReport
   private let onActivateTab: (BrowserTab) async throws -> Void
+  private let onReloadSites: () -> Void
+  private let onOpenSite: (SiteItem) -> Void
+  private let onOpenLink: (URL) -> Void
+  private let onSearchWeb: (String) -> Void
   private let onRequestAccessibility: () -> Void
   private let closeCommandController: CloseCommandController
   private var panels: [CGDirectDisplayID: PanelEntry] = [:]
@@ -60,6 +64,10 @@ final class OverlayCoordinator {
       BrowserTabDiscoveryReport(tabs: [], unavailableBrowsers: [])
     },
     onActivateTab: @escaping (BrowserTab) async throws -> Void = { _ in },
+    onReloadSites: @escaping () -> Void = {},
+    onOpenSite: @escaping (SiteItem) -> Void = { _ in },
+    onOpenLink: @escaping (URL) -> Void = { _ in },
+    onSearchWeb: @escaping (String) -> Void = { _ in },
     hiddenRefreshMinimumInterval: TimeInterval = 2,
     visibleRefreshDebounceInterval: TimeInterval = 0.15,
     uptime: @escaping () -> TimeInterval = {
@@ -71,6 +79,10 @@ final class OverlayCoordinator {
     self.onActivateWindow = onActivateWindow
     self.onDiscoverTabs = onDiscoverTabs
     self.onActivateTab = onActivateTab
+    self.onReloadSites = onReloadSites
+    self.onOpenSite = onOpenSite
+    self.onOpenLink = onOpenLink
+    self.onSearchWeb = onSearchWeb
     self.onRequestAccessibility = onRequestAccessibility
     self.closeCommandController = closeCommandController ?? .live()
     self.hiddenRefreshMinimumInterval = hiddenRefreshMinimumInterval
@@ -106,6 +118,9 @@ final class OverlayCoordinator {
 
   func show() {
     let shouldDiscoverWindows = !isVisible
+    if shouldDiscoverWindows {
+      onReloadSites()
+    }
     if shouldDiscoverWindows {
       presentationGeneration = UUID()
       refreshDebounceTask?.cancel()
@@ -289,6 +304,9 @@ final class OverlayCoordinator {
     panel.onCloseShortcut = { [weak controller] event in
       controller?.handleCloseShortcut(event) ?? false
     }
+    panel.onScopeShortcut = { [weak controller] event in
+      controller?.handleScopeShortcut(event) ?? false
+    }
     controller.onRequestPrimary = { [weak self] in
       self?.promotePrimary(displayID: screen.displayID)
     }
@@ -297,6 +315,15 @@ final class OverlayCoordinator {
     }
     controller.onActivateTab = { [weak self] tab in
       self?.activate(tab)
+    }
+    controller.onOpenSite = { [weak self] site in
+      self?.open(site)
+    }
+    controller.onOpenLink = { [weak self] url in
+      self?.open(url)
+    }
+    controller.onSearchWeb = { [weak self] query in
+      self?.searchWeb(query)
     }
     controller.onCloseSelection = { [weak self] node in
       Task {
@@ -359,6 +386,21 @@ final class OverlayCoordinator {
         alert.runModal()
       }
     }
+  }
+
+  private func open(_ site: SiteItem) {
+    hide()
+    onOpenSite(site)
+  }
+
+  private func open(_ url: URL) {
+    hide()
+    onOpenLink(url)
+  }
+
+  private func searchWeb(_ query: String) {
+    hide()
+    onSearchWeb(query)
   }
 
   func closeSelection(_ node: WindowSearchNode) async {

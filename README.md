@@ -1,6 +1,7 @@
 # Winnow
 
-Winnow is a Swift + AppKit macOS window searcher under active development.
+Winnow is a Swift + AppKit macOS window, browser-tab, and website launcher under
+active development.
 
 The current implementation deliberately focuses on architectural boundaries:
 
@@ -87,6 +88,38 @@ validation, open disposable tabs in each browser, search by both title and URL,
 switch across windows, and close only a disposable tab. Also verify permission
 denial, tab reordering while search is open, duplicate titles/URLs, and closing
 the last tab. Never use an unsaved working tab for a close test.
+
+## Websites
+
+The same search field also matches websites and pasted URLs. Empty queries show
+recent websites and windows together. Enter opens a website, switches to a
+window or tab, or opens a detected URL; when nothing matches, Enter searches the
+web with the query. **⌘1** shows all results, **⌘2** limits the list to windows
+and tabs, and **⌘3** limits it to websites. A removable chip shows the active
+scope. **Ctrl+Q** remains limited to windows, tabs, and application groups.
+
+The website catalog lives at
+`~/Library/Application Support/Winnow/sites.json`, or at a path selected in
+Settings. It is versioned, pretty-printed with sorted keys, and written through
+a temporary file plus rename while preserving a `.bak` copy. A corrupt primary
+file falls back to the backup; if both fail, Winnow reports the error and does
+not overwrite either file. Usage is stored separately in `site-usage.json`, so
+opening websites does not dirty a catalog kept in git.
+
+**Import Chrome Bookmarks…** reads Chrome's `Local State` to discover every
+profile, then reads each profile's `Bookmarks` and `AccountBookmarks` files. If
+the primary bookmark files are empty, Winnow can use `Bookmarks.bak` after
+asking. Chrome files are opened read-only: Winnow never writes, locks, renames,
+or otherwise modifies Chrome data. Only `http` and `https` URLs are imported,
+duplicates are normalized and merged, and existing catalog fields are filled
+only when empty. Importing is a one-way snapshot; changes are never written back
+to Chrome.
+
+Loading the site catalog also re-scans each profile's primary `Bookmarks` and
+`AccountBookmarks` files in memory. Bookmarks added or renamed in Chrome since
+the last explicit import become searchable without rewriting `sites.json`; the
+automatic scan never falls back to `Bookmarks.bak`. Deletions are not propagated
+to entries already persisted in the catalog.
 
 ## Window service boundaries
 

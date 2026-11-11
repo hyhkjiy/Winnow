@@ -523,6 +523,48 @@ final class SearchPanelViewControllerTests: XCTestCase {
   }
 
   @MainActor
+  func testBackgroundRefreshKeepsScrollPositionWhileBrowsingResults() async throws {
+    let windows = (0..<40).map { index in
+      WindowItem(
+        processIdentifier: pid_t(index + 10),
+        applicationName: "App \(index)",
+        title: "Window \(index)")
+    }
+    let session = SearchSession()
+    session.replaceWindows(with: windows)
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.setContentSize(NSSize(width: 640, height: 300))
+    defer {
+      panel.orderOut(nil)
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    panel.orderFront(nil)
+    controller.view.layoutSubtreeIfNeeded()
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    await drainScheduledRendering()
+
+    let targetRow = 24
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: outline.rect(ofRow: targetRow).minY))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    let browsedOrigin = scroll.contentView.bounds.origin
+    XCTAssertGreaterThan(browsedOrigin.y, 0)
+
+    session.replaceWindows(with: windows)
+    await drainScheduledRendering()
+
+    XCTAssertEqual(
+      scroll.contentView.bounds.origin.y, browsedOrigin.y, accuracy: 0.5,
+      "Background refreshes must not scroll away from results the user is browsing")
+    XCTAssertEqual(session.selectedNodeID, .window(windows[0].id))
+  }
+
+  @MainActor
   private func hoverEvent(at point: NSPoint, outline: NSOutlineView, panel: NSPanel) throws
     -> NSEvent
   {

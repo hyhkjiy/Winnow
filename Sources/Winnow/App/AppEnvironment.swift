@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 @MainActor
 final class AppEnvironment {
@@ -7,6 +7,7 @@ final class AppEnvironment {
   let hotKeyManager: GlobalHotKeyManager
   let searchSession: SearchSession
   let overlayCoordinator: OverlayCoordinator
+  let siteLibrary: SiteLibrary
   let settingsWindowController: SettingsWindowController
   let windowDiscovery: any WindowDiscovering
   let windowActivator: any WindowActivating
@@ -18,6 +19,7 @@ final class AppEnvironment {
     hotKeyManager: GlobalHotKeyManager,
     searchSession: SearchSession,
     overlayCoordinator: OverlayCoordinator,
+    siteLibrary: SiteLibrary,
     settingsWindowController: SettingsWindowController,
     windowDiscovery: any WindowDiscovering,
     windowActivator: any WindowActivating,
@@ -28,6 +30,7 @@ final class AppEnvironment {
     self.hotKeyManager = hotKeyManager
     self.searchSession = searchSession
     self.overlayCoordinator = overlayCoordinator
+    self.siteLibrary = siteLibrary
     self.settingsWindowController = settingsWindowController
     self.windowDiscovery = windowDiscovery
     self.windowActivator = windowActivator
@@ -38,6 +41,10 @@ final class AppEnvironment {
     let permissionClient = AccessibilityPermissionClient()
     let screenCapturePermissionClient = ScreenCapturePermissionClient()
     let searchSession = SearchSession()
+    let siteLibrary = SiteLibrary()
+    siteLibrary.onSitesChanged = { sites, usage in
+      searchSession.replaceSites(with: sites, usage: usage)
+    }
     let accessibilityClient = LiveAXWindowSystemClient()
     let accessibilityQueue = DispatchQueue(
       label: "app.winnow.accessibility",
@@ -75,8 +82,30 @@ final class AppEnvironment {
       },
       closeCommandController: .live(browserTabs: browserTabs),
       onDiscoverTabs: { await browserTabs.discoverTabs() },
-      onActivateTab: { try await browserTabs.activate($0) }
+      onActivateTab: { try await browserTabs.activate($0) },
+      onReloadSites: {
+        siteLibrary.reload()
+      },
+      onOpenSite: { site in
+        if let url = URLNormalizer.normalizedURL(site.url) {
+          siteLibrary.recordOpen(site)
+          NSWorkspace.shared.open(url)
+        } else {
+          NSSound.beep()
+        }
+      },
+      onOpenLink: { url in
+        NSWorkspace.shared.open(url)
+      },
+      onSearchWeb: { query in
+        var components = URLComponents(string: "https://www.google.com/search")
+        components?.queryItems = [URLQueryItem(name: "q", value: query)]
+        if let url = components?.url {
+          NSWorkspace.shared.open(url)
+        }
+      }
     )
+    siteLibrary.load()
 
     return AppEnvironment(
       permissionClient: permissionClient,
@@ -84,9 +113,11 @@ final class AppEnvironment {
       hotKeyManager: GlobalHotKeyManager(),
       searchSession: searchSession,
       overlayCoordinator: overlayCoordinator,
+      siteLibrary: siteLibrary,
       settingsWindowController: SettingsWindowController(
         permissionClient: permissionClient,
-        screenCapturePermissionClient: screenCapturePermissionClient
+        screenCapturePermissionClient: screenCapturePermissionClient,
+        siteLibrary: siteLibrary
       ),
       windowDiscovery: windowDiscovery,
       windowActivator: windowActivator,

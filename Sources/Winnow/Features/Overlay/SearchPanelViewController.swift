@@ -18,10 +18,12 @@ private final class WindowSearchField: NSSearchField {
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
   var onCloseShortcut: ((NSEvent) -> Bool)?
+  var onScopeShortcut: ((NSEvent) -> Bool)?
   var onCancel: (() -> Void)?
 
   override func keyDown(with event: NSEvent) {
     if onCloseShortcut?(event) == true { return }
+    if onScopeShortcut?(event) == true { return }
     switch event.keyCode {
     case 123 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
       onNavigateHierarchy?(-1)
@@ -42,6 +44,7 @@ private final class WindowSearchField: NSSearchField {
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if onCloseShortcut?(event) == true { return true }
+    if onScopeShortcut?(event) == true { return true }
     let modifiers = event.modifierFlags.intersection(
       .deviceIndependentFlagsMask
     )
@@ -62,6 +65,7 @@ private final class WindowResultsOutlineView: NSOutlineView {
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
   var onCloseShortcut: ((NSEvent) -> Bool)?
+  var onScopeShortcut: ((NSEvent) -> Bool)?
   var onReturnToSearch: ((NSEvent?) -> Void)?
   var onFocusChange: ((Bool) -> Void)?
   var onHoverNode: ((WindowSearchNode) -> Void)?
@@ -113,6 +117,7 @@ private final class WindowResultsOutlineView: NSOutlineView {
   override func keyDown(with event: NSEvent) {
     guard acceptsKeyboardInput?() == true else { return }
     if onCloseShortcut?(event) == true { return }
+    if onScopeShortcut?(event) == true { return }
     switch event.keyCode {
     case 48:
       onReturnToSearch?(nil)
@@ -163,9 +168,11 @@ private final class WindowResultsClipView: NSClipView {
 
 private final class SearchSurfaceView: NSView {
   var onCloseShortcut: ((NSEvent) -> Bool)?
+  var onScopeShortcut: ((NSEvent) -> Bool)?
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    onCloseShortcut?(event) == true || super.performKeyEquivalent(with: event)
+    onCloseShortcut?(event) == true || onScopeShortcut?(event) == true
+      || super.performKeyEquivalent(with: event)
   }
 
   override var wantsUpdateLayer: Bool { true }
@@ -179,6 +186,27 @@ private final class SearchSurfaceView: NSView {
     layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
     layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
   }
+}
+
+private final class SearchSectionCell: NSTableCellView {
+  let titleLabel = NSTextField(labelWithString: "")
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+    titleLabel.textColor = .secondaryLabelColor
+    titleLabel.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(titleLabel)
+    textField = titleLabel
+    NSLayoutConstraint.activate([
+      titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+      titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+      titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 private final class SearchResultRowView: NSTableRowView {
@@ -250,6 +278,9 @@ final class SearchPanelViewController: NSViewController,
   var onRequestPrimary: (() -> Void)?
   var onActivateWindow: ((WindowItem) -> Void)?
   var onActivateTab: ((BrowserTab) -> Void)?
+  var onOpenSite: ((SiteItem) -> Void)?
+  var onOpenLink: ((URL) -> Void)?
+  var onSearchWeb: ((String) -> Void)?
   var onCloseSelection: ((WindowSearchNode) -> Void)?
   var onRetryDiscovery: (() -> Void)?
   var onRequestAccessibility: (() -> Void)?
@@ -258,6 +289,7 @@ final class SearchPanelViewController: NSViewController,
 
   private let session: SearchSession
   private let searchField = WindowSearchField()
+  private let scopeChip = NSButton()
   private let outlineView = WindowResultsOutlineView()
   private let scrollView = WindowResultsScrollView()
   private let statusContainer = NSView()
@@ -269,12 +301,17 @@ final class SearchPanelViewController: NSViewController,
   private let progressIndicator = NSProgressIndicator()
   private var cancellables = Set<AnyCancellable>()
   private var resultsBottomConstraint: NSLayoutConstraint?
+  private var searchFieldTrailingConstraint: NSLayoutConstraint?
+  private var searchFieldTrailingToChipConstraint: NSLayoutConstraint?
   private var renderScheduled = false
   private var renderedEntries: [WindowSearchNode] = []
   private var isSynchronizingOutline = false
   private var preferredHeight: CGFloat?
   private var resultsHaveFocus = false
   private var hoveredSelectionID: WindowSearchNodeID?
+  private var showsFirstUseHint = false
+  private var revealSelectionOnNextRender = false
+  private var lastSynchronizedSelectionID: WindowSearchNodeID?
   private(set) var isPrimary = false
 
   init(session: SearchSession) {
@@ -292,6 +329,9 @@ final class SearchPanelViewController: NSViewController,
     rootView.onCloseShortcut = { [weak self] event in
       self?.handleCloseShortcut(event) == true
     }
+    rootView.onScopeShortcut = { [weak self] event in
+      self?.handleScopeShortcut(event) == true
+    }
     rootView.wantsLayer = true
     rootView.layer?.cornerRadius = 16
     rootView.layer?.masksToBounds = true
@@ -302,6 +342,8 @@ final class SearchPanelViewController: NSViewController,
     configureStatusView()
 
     rootView.addSubview(searchField)
+    configureScopeChip()
+    rootView.addSubview(scopeChip)
     rootView.addSubview(scrollView)
     rootView.addSubview(statusContainer)
     freshnessLabel.font = .systemFont(ofSize: 11)
@@ -328,20 +370,30 @@ final class SearchPanelViewController: NSViewController,
     let resultsBottom = scrollView.bottomAnchor.constraint(
       equalTo: rootView.bottomAnchor, constant: -38)
     resultsBottomConstraint = resultsBottom
+    let searchFieldTrailing = searchField.trailingAnchor.constraint(
+      equalTo: rootView.trailingAnchor,
+      constant: -20
+    )
+    let searchFieldTrailingToChip = scopeChip.leadingAnchor.constraint(
+      equalTo: searchField.trailingAnchor,
+      constant: 8
+    )
+    searchFieldTrailingConstraint = searchFieldTrailing
+    searchFieldTrailingToChipConstraint = searchFieldTrailingToChip
     NSLayoutConstraint.activate([
       searchField.leadingAnchor.constraint(
         equalTo: rootView.leadingAnchor,
         constant: 20
       ),
-      searchField.trailingAnchor.constraint(
-        equalTo: rootView.trailingAnchor,
-        constant: -20
-      ),
+      searchFieldTrailing,
       searchField.topAnchor.constraint(
         equalTo: rootView.topAnchor,
         constant: 20
       ),
       searchField.heightAnchor.constraint(equalToConstant: 36),
+      scopeChip.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
+      scopeChip.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
+      scopeChip.heightAnchor.constraint(equalToConstant: 24),
 
       scrollView.leadingAnchor.constraint(
         equalTo: rootView.leadingAnchor,
@@ -390,10 +442,14 @@ final class SearchPanelViewController: NSViewController,
   }
 
   func setPrimary(_ isPrimary: Bool) {
+    if isPrimary, !self.isPrimary {
+      showsFirstUseHint = SearchHintPreferences.shared.recordPresentation()
+    }
     self.isPrimary = isPrimary
     searchField.isEnabled = isPrimary
     searchField.alphaValue = isPrimary ? 1 : 0.72
     updateShortcutHint()
+    updateScopeChip()
   }
 
   func focusSearchField() {
@@ -410,7 +466,11 @@ final class SearchPanelViewController: NSViewController,
     guard isPrimary else {
       return
     }
+    guard session.query != searchField.stringValue else {
+      return
+    }
     hoveredSelectionID = nil
+    revealSelectionOnNextRender = true
     session.updateQuery(searchField.stringValue)
   }
 
@@ -442,7 +502,7 @@ final class SearchPanelViewController: NSViewController,
     numberOfChildrenOfItem item: Any?
   ) -> Int {
     guard let item else {
-      return session.entries.count
+      return session.displayEntries.count
     }
     return (item as? WindowSearchNode)?.children.count ?? 0
   }
@@ -453,7 +513,7 @@ final class SearchPanelViewController: NSViewController,
     ofItem item: Any?
   ) -> Any {
     guard let item else {
-      return session.entries[index]
+      return session.displayEntries[index]
     }
     guard let node = item as? WindowSearchNode else {
       preconditionFailure("Unexpected search result node")
@@ -472,7 +532,18 @@ final class SearchPanelViewController: NSViewController,
     _ outlineView: NSOutlineView,
     shouldSelectItem item: Any
   ) -> Bool {
-    item is WindowSearchNode
+    (item as? WindowSearchNode)?.isSelectable == true
+  }
+
+  func outlineView(_ outlineView: NSOutlineView, isGroupItem item: Any) -> Bool {
+    (item as? WindowSearchNode)?.isSection == true
+  }
+
+  func outlineView(
+    _ outlineView: NSOutlineView,
+    shouldShowOutlineCellForItem item: Any
+  ) -> Bool {
+    (item as? WindowSearchNode)?.isSection != true
   }
 
   func outlineView(
@@ -513,6 +584,16 @@ final class SearchPanelViewController: NSViewController,
       return nil
     }
 
+    if node.isSection {
+      let identifier = NSUserInterfaceItemIdentifier("SearchSectionCell")
+      let cell =
+        outlineView.makeView(withIdentifier: identifier, owner: self) as? SearchSectionCell
+        ?? SearchSectionCell(frame: .zero)
+      cell.identifier = identifier
+      cell.titleLabel.stringValue = node.displayTitle
+      return cell
+    }
+
     let identifier = NSUserInterfaceItemIdentifier("SearchResultCell")
     let cell =
       outlineView.makeView(withIdentifier: identifier, owner: self) as? SearchResultCell
@@ -531,12 +612,25 @@ final class SearchPanelViewController: NSViewController,
     var details: [String] = []
     if let tab = node.tab {
       if let breadcrumb = node.breadcrumb { details.append(breadcrumb) }
+      details.append("标签")
       details.append(tab.url)
+    }
+    if let site = node.site {
+      if let host = URLNormalizer.host(site.url) { details.append(host) }
+      details.append(siteSourceLabel(site.source))
+      if let group = site.group, !group.isEmpty { details.append(group) }
+    }
+    if let linkURL = node.linkURL {
+      details.append("在默认浏览器打开")
+      cell.toolTip = linkURL.absoluteString
     }
     if !node.isApplication, !isChild, let window,
       cell.titleLabel.stringValue != window.applicationName
     {
       details.append(window.applicationName)
+    }
+    if !node.isApplication, node.window != nil {
+      details.append("窗口")
     }
     if let window = node.window {
       if window.isMinimized { details.append("Minimized") }
@@ -557,10 +651,12 @@ final class SearchPanelViewController: NSViewController,
           .map { NSWorkspace.shared.icon(forFile: $0.path) }
       }
       ?? NSImage(
-        systemSymbolName: node.tab == nil ? "macwindow" : "globe",
-        accessibilityDescription: node.tab == nil ? "Window" : "Tab")
+        systemSymbolName: iconName(for: node),
+        accessibilityDescription: node.site == nil ? "Window" : "Website")
     cell.toolTip =
-      node.tab.map { "\($0.browserName) — \($0.title)\n\($0.url)" }
+      node.site.map { "\($0.title)\n\($0.url)" }
+      ?? node.linkURL?.absoluteString
+      ?? node.tab.map { "\($0.browserName) — \($0.title)\n\($0.url)" }
       ?? node.window.map { "\($0.applicationName) — \($0.title)" }
     if let window = node.window, case .stale = window.discoveryFreshness {
       cell.toolTip =
@@ -568,6 +664,21 @@ final class SearchPanelViewController: NSViewController,
         + "\nThis app did not respond to the latest refresh. Showing its last known window."
     }
     return cell
+  }
+
+  private func siteSourceLabel(_ source: SiteSource) -> String {
+    switch source {
+    case .user: return "网站"
+    case .chromeBookmark: return "书签"
+    case .chromeBookmarkBackup: return "书签备份"
+    }
+  }
+
+  private func iconName(for node: WindowSearchNode) -> String {
+    if node.site != nil { return "globe" }
+    if node.linkURL != nil { return "arrow.up.right.square" }
+    if node.tab != nil { return "globe" }
+    return "macwindow"
   }
 
   func outlineViewSelectionDidChange(_ notification: Notification) {
@@ -585,13 +696,13 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func configureSearchField() {
-    searchField.placeholderString = "Search windows and tabs"
+    searchField.placeholderString = "搜索窗口、标签、网站，或粘贴网址…"
     searchField.delegate = self
     searchField.font = .systemFont(ofSize: 18)
     searchField.isBezeled = true
     searchField.drawsBackground = false
     searchField.focusRingType = .none
-    searchField.setAccessibilityLabel("Search windows and tabs")
+    searchField.setAccessibilityLabel("搜索窗口、标签、网站或网址")
     searchField.translatesAutoresizingMaskIntoConstraints = false
     searchField.onMoveSelection = { [weak self] offset in
       self?.moveSelection(by: offset)
@@ -605,9 +716,51 @@ final class SearchPanelViewController: NSViewController,
     searchField.onCloseShortcut = { [weak self] event in
       self?.handleCloseShortcut(event) == true
     }
+    searchField.onScopeShortcut = { [weak self] event in
+      self?.handleScopeShortcut(event) == true
+    }
     searchField.onCancel = { [weak self] in
       self?.onCancel?()
     }
+  }
+
+  private func configureScopeChip() {
+    scopeChip.isBordered = false
+    scopeChip.isHidden = true
+    scopeChip.wantsLayer = true
+    scopeChip.layer?.cornerRadius = 9
+    scopeChip.layer?.backgroundColor =
+      NSColor.secondaryLabelColor.withAlphaComponent(0.12)
+      .cgColor
+    scopeChip.font = .systemFont(ofSize: 11, weight: .medium)
+    scopeChip.contentTintColor = .secondaryLabelColor
+    scopeChip.target = self
+    scopeChip.action = #selector(clearScope)
+    scopeChip.translatesAutoresizingMaskIntoConstraints = false
+  }
+
+  private func updateScopeChip() {
+    scopeChip.isHidden = session.scope == .all
+    switch session.scope {
+    case .all:
+      scopeChip.title = ""
+      searchFieldTrailingConstraint?.isActive = true
+      searchFieldTrailingToChipConstraint?.isActive = false
+    case .windows:
+      scopeChip.title = "仅窗口 ×"
+      searchFieldTrailingConstraint?.isActive = false
+      searchFieldTrailingToChipConstraint?.isActive = true
+    case .sites:
+      scopeChip.title = "仅网站 ×"
+      searchFieldTrailingConstraint?.isActive = false
+      searchFieldTrailingToChipConstraint?.isActive = true
+    }
+  }
+
+  @objc
+  private func clearScope() {
+    session.setScope(.all)
+    updateScopeChip()
   }
 
   private func configureOutlineView() {
@@ -646,6 +799,9 @@ final class SearchPanelViewController: NSViewController,
     }
     outlineView.onCloseShortcut = { [weak self] event in
       self?.handleCloseShortcut(event) == true
+    }
+    outlineView.onScopeShortcut = { [weak self] event in
+      self?.handleScopeShortcut(event) == true
     }
     outlineView.onReturnToSearch = { [weak self] event in
       guard let self, self.isPrimary else { return }
@@ -743,8 +899,8 @@ final class SearchPanelViewController: NSViewController,
 
   private func render() {
     isSynchronizingOutline = true
-    if renderedEntries != session.entries {
-      renderedEntries = session.entries
+    if renderedEntries != session.displayEntries {
+      renderedEntries = session.displayEntries
       outlineView.reloadData()
     }
     func synchronizeExpansion(_ nodes: [WindowSearchNode]) {
@@ -757,9 +913,10 @@ final class SearchPanelViewController: NSViewController,
         }
       }
     }
-    synchronizeExpansion(session.entries)
+    synchronizeExpansion(session.displayEntries)
     synchronizeSelection()
     isSynchronizingOutline = false
+    updateScopeChip()
     updateShortcutHint()
     let resultHeight = (0..<outlineView.numberOfRows).reduce(CGFloat(0)) { height, row in
       guard let item = outlineView.item(atRow: row) else { return height }
@@ -817,7 +974,11 @@ final class SearchPanelViewController: NSViewController,
     case .emptyWindows:
       statusLabel.stringValue = "No switchable windows or tabs found"
     case .noMatches:
-      statusLabel.stringValue = "No matching windows or tabs"
+      let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
+      statusLabel.stringValue =
+        query.isEmpty || session.scope == .windows
+        ? "没有匹配"
+        : "没有匹配；↵ 用默认浏览器搜索 “\(query)”"
     case .accessibilityPermissionRequired:
       statusLabel.stringValue =
         "Accessibility permission is required to find windows."
@@ -831,7 +992,10 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func synchronizeSelection() {
+    let selectionChanged = lastSynchronizedSelectionID != session.selectedNodeID
+    lastSynchronizedSelectionID = session.selectedNodeID
     guard let selectedNodeID = session.selectedNodeID else {
+      revealSelectionOnNextRender = false
       outlineView.deselectAll(nil)
       return
     }
@@ -846,11 +1010,15 @@ final class SearchPanelViewController: NSViewController,
       if outlineView.selectedRow != row {
         outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
       }
-      if selectedNodeID != hoveredSelectionID {
+      if selectedNodeID != hoveredSelectionID,
+        selectionChanged || revealSelectionOnNextRender
+      {
         outlineView.scrollRowToVisible(row)
       }
+      revealSelectionOnNextRender = false
       return
     }
+    revealSelectionOnNextRender = false
   }
 
   func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
@@ -859,6 +1027,7 @@ final class SearchPanelViewController: NSViewController,
 
   func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
     guard let node = item as? WindowSearchNode else { return 46 }
+    if node.isSection { return 28 }
     return node.isApplication ? 36 : 42
   }
 
@@ -877,6 +1046,10 @@ final class SearchPanelViewController: NSViewController,
 
   private func updateShortcutHint() {
     shortcutLabel.isHidden = session.contentState != .results
+    if showsFirstUseHint, session.query.isEmpty, !resultsHaveFocus {
+      shortcutLabel.stringValue = "⌘2 只看窗口 · ⌘3 只看网站 · 粘贴网址可直接打开"
+      return
+    }
     let node = session.selectedNode
     let closeAction: String
     if node.flatMap({ CloseCommandTarget(node: $0) }) == nil {
@@ -891,9 +1064,7 @@ final class SearchPanelViewController: NSViewController,
       closeAction = ""
     }
     if resultsHaveFocus, isPrimary {
-      let confirmAction =
-        node?.isApplication == true || (node?.window == nil && node?.isExpandable == true)
-        ? "↵ Toggle" : "↵ Switch"
+      let confirmAction = confirmActionLabel(for: node)
       shortcutLabel.stringValue = "↑↓ Navigate    \(confirmAction)    \(closeAction)    ⇥ Search"
       return
     }
@@ -902,15 +1073,33 @@ final class SearchPanelViewController: NSViewController,
         session.isExpanded(node)
         ? "← Collapse    ↵ Toggle    \(closeAction)    esc Close"
         : "→ Expand    ↵ Toggle    \(closeAction)    esc Close"
-    } else if let node, session.parentNode(of: node.id) != nil {
-      shortcutLabel.stringValue = "← Collapse group    ↵ Switch    \(closeAction)"
+    } else if let node, let parent = session.parentNode(of: node.id), !parent.isSection {
+      shortcutLabel.stringValue =
+        "← Collapse group    \(confirmActionLabel(for: node))    \(closeAction)"
     } else {
-      shortcutLabel.stringValue = "↑↓ Navigate    ↵ Switch    \(closeAction)    esc Close"
+      shortcutLabel.stringValue =
+        "↑↓ Navigate    \(confirmActionLabel(for: node))    \(closeAction)    esc Close"
     }
+  }
+
+  private func confirmActionLabel(for node: WindowSearchNode?) -> String {
+    if node?.site != nil || node?.linkURL != nil { return "↵ Open" }
+    if node?.isApplication == true || (node?.window == nil && node?.isExpandable == true) {
+      return "↵ Toggle"
+    }
+    return "↵ Switch"
   }
 
   private func activateSelectedWindow() {
     guard isPrimary else { return }
+    if let site = session.selectedNode?.site {
+      onOpenSite?(site)
+      return
+    }
+    if let linkURL = session.selectedNode?.linkURL {
+      onOpenLink?(linkURL)
+      return
+    }
     if let tab = session.selectedNode?.tab {
       onActivateTab?(tab)
       return
@@ -922,9 +1111,26 @@ final class SearchPanelViewController: NSViewController,
       return
     }
     guard let window = session.selectedWindow else {
+      let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !query.isEmpty, session.scope != .windows {
+        onSearchWeb?(query)
+      }
       return
     }
     onActivateWindow?(window)
+  }
+
+  func handleScopeShortcut(_ event: NSEvent) -> Bool {
+    guard
+      event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+      let characters = event.charactersIgnoringModifiers,
+      let scope = ["1": SearchScope.all, "2": .windows, "3": .sites][characters],
+      isPrimary, let window = view.window, event.windowNumber == window.windowNumber
+    else { return false }
+    session.setScope(scope)
+    updateScopeChip()
+    updateShortcutHint()
+    return true
   }
 
   func handleCloseShortcut(_ event: NSEvent) -> Bool {
@@ -960,7 +1166,7 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func selectHoveredNode(_ node: WindowSearchNode) {
-    guard session.contentState == .results, NSApp.modalWindow == nil,
+    guard node.isSelectable, session.contentState == .results, NSApp.modalWindow == nil,
       view.window?.attachedSheet == nil
     else { return }
     if !isPrimary { onRequestPrimary?() }
@@ -985,7 +1191,8 @@ final class SearchPanelViewController: NSViewController,
     let row = outlineView.clickedRow
     guard
       row >= 0,
-      let node = outlineView.item(atRow: row) as? WindowSearchNode
+      let node = outlineView.item(atRow: row) as? WindowSearchNode,
+      node.isSelectable
     else {
       return
     }
