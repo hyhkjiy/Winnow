@@ -203,6 +203,56 @@ final class SearchSessionTests: XCTestCase {
     }
   }
 
+  func testQueryScopePrefixRequiresLeadingTokenAndWhitespace() async {
+    await MainActor.run {
+      let session = SearchSession()
+      let prefixedQueries = [
+        ("W\t  Notes ", "Notes"), ("bM\u{2003}Chrome", "Chrome"), ("w ", ""), ("BM\n", ""),
+      ]
+      for (raw, term) in prefixedQueries {
+        session.updateQuery(raw)
+        XCTAssertTrue(session.hasQueryScopePrefix, raw)
+        XCTAssertEqual(session.searchTerm, term, raw)
+        XCTAssertEqual(session.query, raw)
+      }
+
+      for raw in ["w", "bm", "w: Notes", "bmx Notes", "Notes w ", " w Notes"] {
+        session.updateQuery(raw)
+        XCTAssertFalse(session.hasQueryScopePrefix, raw)
+        XCTAssertEqual(session.searchTerm, raw.trimmingCharacters(in: .whitespaces), raw)
+        XCTAssertEqual(session.query, raw)
+      }
+
+      session.updateQuery("w ")
+      session.reset()
+      XCTAssertFalse(session.hasQueryScopePrefix)
+      XCTAssertTrue(session.searchTerm.isEmpty)
+    }
+  }
+
+  func testWindowPrefixKeepsDiscoveryStatesWhenSitesAreAvailable() async {
+    await MainActor.run {
+      let session = SearchSession()
+      session.replaceSites(with: [SiteItem(title: "Docs", url: "https://example.com")])
+      session.updateQuery("w ")
+      XCTAssertEqual(session.contentState, .idle)
+
+      session.beginLoading()
+      XCTAssertEqual(session.contentState, .loading)
+
+      session.requireAccessibilityPermission()
+      XCTAssertEqual(session.contentState, .accessibilityPermissionRequired)
+
+      session.replaceWindows(with: [], unavailableApplicationCount: 1)
+      XCTAssertEqual(session.contentState, .failed)
+
+      session.replaceWindows(with: [])
+      XCTAssertEqual(session.contentState, .noMatches)
+      XCTAssertTrue(session.displayEntries.isEmpty)
+      XCTAssertNil(session.selectedNodeID)
+    }
+  }
+
   func testLoadingAndEmptyWindowStatesAreDistinct() async {
     await MainActor.run {
       let session = SearchSession()

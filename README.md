@@ -100,6 +100,11 @@ web with the query. **⌘1** shows all results, **⌘2** limits the list to wind
 and tabs, and **⌘3** limits it to websites. A removable chip shows the active
 scope. **Ctrl+Q** remains limited to windows, tabs, and application groups.
 
+Each result starts with a colored type label. Type `w Bosun` to find matching
+windows, or `bm Superset` to find matching Chrome bookmarks, including imported
+backup bookmarks. The space after the prefix is required. Remove the prefix
+to return to your previous search scope.
+
 The website catalog lives at
 `~/Library/Application Support/Winnow/sites.json`, or at a path selected in
 Settings. It is versioned, pretty-printed with sorted keys, and written through

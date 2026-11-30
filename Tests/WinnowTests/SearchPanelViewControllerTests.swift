@@ -4,6 +4,79 @@ import XCTest
 @testable import Winnow
 
 final class SearchPanelViewControllerTests: XCTestCase {
+  @MainActor
+  func testTypedPrefixesShowTypeBadgesAndKeepEmptySearchLocal() async throws {
+    let session = SearchSession()
+    session.replaceWindows(with: [
+      WindowItem(processIdentifier: 10, applicationName: "Bosun", title: "Dashboard")
+    ])
+    session.replaceSites(with: [
+      SiteItem(title: "Superset", url: "https://example.com/", source: .chromeBookmarkBackup)
+    ])
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 240),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    defer { panel.contentViewController = nil }
+    controller.setPrimary(true)
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    controller.onSearchWeb = { _ in XCTFail("A prefixed query must stay local") }
+
+    func typeQuery(_ query: String) async {
+      search.stringValue = query
+      controller.controlTextDidChange(
+        Notification(name: NSControl.textDidChangeNotification, object: search))
+      await withCheckedContinuation { continuation in
+        DispatchQueue.main.async { continuation.resume() }
+      }
+      controller.view.layoutSubtreeIfNeeded()
+    }
+    func labels(in view: NSView) -> [NSTextField] {
+      view.subviews.compactMap { $0 as? NSTextField } + view.subviews.flatMap { labels(in: $0) }
+    }
+    var colors: [NSColor] = []
+    for (query, type, name) in [("w Bosun", "窗口", "Dashboard"), ("bm super", "书签", "Superset")] {
+      await typeQuery(query)
+      let node = try XCTUnwrap(session.selectedNode)
+      let row = outline.row(forItem: node)
+      let cell = try XCTUnwrap(
+        outline.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
+      cell.layoutSubtreeIfNeeded()
+      let fields = labels(in: cell)
+      let badge = try XCTUnwrap(fields.first { $0.stringValue == type })
+      let dot = try XCTUnwrap(fields.first { $0.stringValue == "·" })
+      let title = try XCTUnwrap(cell.textField)
+      XCTAssertEqual(title.stringValue, name)
+      XCTAssertEqual(title.accessibilityLabel(), "\(type) · \(name)")
+      XCTAssertGreaterThanOrEqual(badge.bounds.width, badge.intrinsicContentSize.width)
+      XCTAssertLessThan(
+        badge.convert(badge.bounds, to: cell).maxX, dot.convert(dot.bounds, to: cell).minX)
+      XCTAssertLessThan(
+        dot.convert(dot.bounds, to: cell).maxX, title.convert(title.bounds, to: cell).minX)
+      let box = try XCTUnwrap(
+        sequence(first: badge as NSView, next: { $0.superview }).compactMap { $0 as? NSBox }.first)
+      colors.append(box.fillColor)
+    }
+    XCTAssertNotEqual(colors[0], colors[1])
+    await typeQuery("bm missing.example")
+    XCTAssertNil(session.selectedNode)
+    XCTAssertTrue(
+      controller.control(
+        search, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+    let shortcut = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+        windowNumber: panel.windowNumber, context: nil, characters: "1",
+        charactersIgnoringModifiers: "1",
+        isARepeat: false, keyCode: 18))
+    XCTAssertTrue(controller.handleScopeShortcut(shortcut))
+    XCTAssertEqual(search.stringValue, "missing.example")
+    XCTAssertNotNil(session.selectedNode?.linkURL)
+  }
+
   func testFocusedSearchEditorStaysBetweenSearchAndCancelButtons() async throws {
     try await MainActor.run {
       let controller = SearchPanelViewController(session: SearchSession())

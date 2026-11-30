@@ -152,6 +152,11 @@ final class WindowSearchTransliterationCache {
 
 @MainActor
 final class SearchSession: ObservableObject {
+  private enum QueryScopePrefix: String {
+    case windows = "w"
+    case bookmarks = "bm"
+  }
+
   @Published private(set) var query = ""
   @Published private(set) var allWindows: [WindowItem] = []
   @Published private(set) var allTabs: [BrowserTab] = []
@@ -173,10 +178,23 @@ final class SearchSession: ObservableObject {
     )
   }
 
+  var hasQueryScopePrefix: Bool { queryScopePrefix != nil }
+
+  var searchTerm: String {
+    let prefixLength = queryScopePrefix?.rawValue.count ?? 0
+    return query.dropFirst(prefixLength).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private var queryScopePrefix: QueryScopePrefix? {
+    guard let separator = query.firstIndex(where: \.isWhitespace) else { return nil }
+    return QueryScopePrefix(rawValue: query[..<separator].lowercased())
+  }
+
   var filteredWindows: [WindowItem] {
-    WindowFilter.filter(
+    guard queryScopePrefix != .bookmarks else { return [] }
+    return WindowFilter.filter(
       allWindows,
-      query: query,
+      query: searchTerm,
       transliterationCache: transliterationCache
     )
   }
@@ -219,26 +237,30 @@ final class SearchSession: ObservableObject {
   }
 
   var contentState: WindowSearchContentState {
+    let prefix = queryScopePrefix
     let hasSelectableResults = displayVisibleNodes.contains(where: \.isSelectable)
-    let siteResultState: WindowSearchContentState =
-      hasSelectableResults ? .results : .noMatches
+    let resultState: WindowSearchContentState = hasSelectableResults ? .results : .noMatches
+    if prefix == .bookmarks { return resultState }
+
+    let hasApplicableContent = hasSelectableResults || (prefix == nil && !allSites.isEmpty)
     switch phase {
     case .idle:
-      return allSites.isEmpty && !hasSelectableResults ? .idle : siteResultState
+      return hasApplicableContent ? resultState : .idle
     case .loading:
-      return allSites.isEmpty && !hasSelectableResults ? .loading : siteResultState
+      return hasApplicableContent ? resultState : .loading
     case .accessibilityPermissionRequired:
-      return allSites.isEmpty && !hasSelectableResults
-        ? .accessibilityPermissionRequired
-        : siteResultState
+      return hasApplicableContent ? resultState : .accessibilityPermissionRequired
     case .failed:
-      return allSites.isEmpty && !hasSelectableResults ? .failed : siteResultState
+      return hasApplicableContent ? resultState : .failed
     case .loaded:
+      if prefix == .windows {
+        return allWindows.isEmpty && unavailableApplicationCount > 0 ? .failed : resultState
+      }
       if allWindows.isEmpty && allTabs.isEmpty && allSites.isEmpty {
         if unavailableApplicationCount > 0 { return .failed }
         return .emptyWindows
       }
-      return siteResultState
+      return resultState
     }
   }
 
@@ -302,6 +324,7 @@ final class SearchSession: ObservableObject {
   func setScope(_ scope: SearchScope) {
     guard self.scope != scope else { return }
     self.scope = scope
+    guard !hasQueryScopePrefix else { return }
     rebuildEntries(preferFirstSelection: true)
   }
 
@@ -479,9 +502,12 @@ final class SearchSession: ObservableObject {
   }
 
   private func makeEntries() -> [WindowSearchNode] {
-    let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let prefix = queryScopePrefix
+    guard prefix != .bookmarks else { return [] }
+    let normalizedQuery = searchTerm
     let isSearching = !normalizedQuery.isEmpty
-    let tabsByBrowser = Dictionary(grouping: allTabs, by: \.browserBundleIdentifier)
+    let tabs = prefix == .windows ? [] : allTabs
+    let tabsByBrowser = Dictionary(grouping: tabs, by: \.browserBundleIdentifier)
     var consumedBrowsers = Set<String>()
     var nodes = WindowMenuGrouping.groups(for: filteredWindows).map { group in
       let browserID = group.windows.first?.applicationBundleIdentifier
@@ -504,7 +530,7 @@ final class SearchSession: ObservableObject {
         children: group.windows.map { windowNode($0) })
     }
     if isSearching {
-      nodes += allTabs.filter { tab in
+      nodes += tabs.filter { tab in
         WindowFilter.matches(
           tab.title, query: normalizedQuery, lowercaseQuery: normalizedQuery.lowercased(),
           transliterationCache: transliterationCache)
@@ -524,17 +550,28 @@ final class SearchSession: ObservableObject {
   }
 
   private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
-    let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let linkURL = WebURLDetector.url(from: normalizedQuery)
-    guard !allSites.isEmpty || linkURL != nil else {
+    let prefix = queryScopePrefix
+    let normalizedQuery = searchTerm
+    let scope: SearchScope =
+      switch prefix {
+      case .windows: .windows
+      case .bookmarks: .sites
+      case nil: self.scope
+      }
+    let linkURL = prefix == nil ? WebURLDetector.url(from: normalizedQuery) : nil
+    guard prefix != nil || scope == .sites || !allSites.isEmpty || linkURL != nil else {
       return logicalEntries
     }
 
+    let sites =
+      prefix == .bookmarks
+      ? allSites.filter { $0.source == .chromeBookmark || $0.source == .chromeBookmarkBackup }
+      : allSites
     let rankedSites =
       scope == .windows
       ? []
       : SiteSearchIndex.ranked(
-        allSites, query: normalizedQuery, usage: siteUsage,
+        sites, query: normalizedQuery, usage: siteUsage,
         transliterationCache: transliterationCache)
     let windowEntries = scope == .sites ? [] : logicalEntries
 

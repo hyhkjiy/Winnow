@@ -239,6 +239,8 @@ private final class SearchResultRowView: NSTableRowView {
 
 private final class SearchResultCell: NSTableCellView {
   let icon = NSImageView()
+  private let badge = NSBox()
+  private let badgeLabel = NSTextField(labelWithString: "")
   let titleLabel = NSTextField(labelWithString: "")
   let detailLabel = NSTextField(labelWithString: "")
   let countLabel = NSTextField(labelWithString: "")
@@ -246,6 +248,23 @@ private final class SearchResultCell: NSTableCellView {
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     icon.imageScaling = .scaleProportionallyDown
+    badge.boxType = .custom
+    badge.titlePosition = .noTitle
+    badge.cornerRadius = 5
+    badge.borderWidth = 0
+    badge.contentViewMargins = .zero
+    badge.setAccessibilityElement(false)
+    badgeLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+    badgeLabel.alignment = .center
+    badgeLabel.setAccessibilityElement(false)
+    badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+    badgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+    badgeLabel.setContentHuggingPriority(.required, for: .horizontal)
+    badge.addSubview(badgeLabel)
+    let separator = NSTextField(labelWithString: "·")
+    separator.textColor = .secondaryLabelColor
+    separator.setAccessibilityElement(false)
+    separator.setContentHuggingPriority(.required, for: .horizontal)
     titleLabel.font = .systemFont(ofSize: 14, weight: .medium)
     titleLabel.textColor = .labelColor
     detailLabel.font = .systemFont(ofSize: 11)
@@ -258,7 +277,11 @@ private final class SearchResultCell: NSTableCellView {
       label.lineBreakMode = .byTruncatingTail
       label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
-    let text = NSStackView(views: [titleLabel, detailLabel])
+    let heading = NSStackView(views: [badge, separator, titleLabel])
+    heading.orientation = .horizontal
+    heading.alignment = .centerY
+    heading.spacing = 5
+    let text = NSStackView(views: [heading, detailLabel])
     text.orientation = .vertical
     text.alignment = .leading
     text.spacing = 2
@@ -275,12 +298,22 @@ private final class SearchResultCell: NSTableCellView {
       icon.heightAnchor.constraint(equalToConstant: 24),
       text.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
       text.centerYAnchor.constraint(equalTo: centerYAnchor),
-      titleLabel.trailingAnchor.constraint(equalTo: text.trailingAnchor),
+      badgeLabel.leadingAnchor.constraint(equalTo: badge.leadingAnchor, constant: 5),
+      badgeLabel.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -5),
+      badgeLabel.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+      badge.heightAnchor.constraint(equalTo: badgeLabel.heightAnchor, constant: 3),
+      heading.trailingAnchor.constraint(equalTo: text.trailingAnchor),
       detailLabel.trailingAnchor.constraint(equalTo: text.trailingAnchor),
       text.trailingAnchor.constraint(equalTo: countLabel.leadingAnchor, constant: -12),
       countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
       countLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
+  }
+
+  func setBadge(_ label: String, color: NSColor) {
+    badgeLabel.stringValue = label
+    badge.fillColor = color.withAlphaComponent(0.23)
+    titleLabel.setAccessibilityLabel("\(label) · \(titleLabel.stringValue)")
   }
 
   @available(*, unavailable)
@@ -629,15 +662,23 @@ final class SearchPanelViewController: NSViewController,
       ofSize: node.isApplication ? 12 : 14,
       weight: node.isApplication ? .semibold : .medium)
     cell.titleLabel.textColor = node.isApplication ? .secondaryLabelColor : .labelColor
+    switch node.kind {
+    case .application: cell.setBadge("应用", color: .systemIndigo)
+    case .window: cell.setBadge("窗口", color: .systemBlue)
+    case .tab: cell.setBadge("标签", color: .systemTeal)
+    case .site where node.site?.source == .user: cell.setBadge("网站", color: .systemPurple)
+    case .site: cell.setBadge("书签", color: .systemOrange)
+    case .link: cell.setBadge("链接", color: .systemGreen)
+    case .section: break
+    }
     var details: [String] = []
     if let tab = node.tab {
       if let breadcrumb = node.breadcrumb { details.append(breadcrumb) }
-      details.append("标签")
       details.append(tab.url)
     }
     if let site = node.site {
       if let host = URLNormalizer.host(site.url) { details.append(host) }
-      details.append(siteSourceLabel(site.source))
+      if site.source == .chromeBookmarkBackup { details.append("备份") }
       if let group = site.group, !group.isEmpty { details.append(group) }
     }
     if let linkURL = node.linkURL {
@@ -648,9 +689,6 @@ final class SearchPanelViewController: NSViewController,
       cell.titleLabel.stringValue != window.applicationName
     {
       details.append(window.applicationName)
-    }
-    if !node.isApplication, node.window != nil {
-      details.append("窗口")
     }
     if let window = node.window {
       if window.isMinimized { details.append("Minimized") }
@@ -686,14 +724,6 @@ final class SearchPanelViewController: NSViewController,
     return cell
   }
 
-  private func siteSourceLabel(_ source: SiteSource) -> String {
-    switch source {
-    case .user: return "网站"
-    case .chromeBookmark: return "书签"
-    case .chromeBookmarkBackup: return "书签备份"
-    }
-  }
-
   private func iconName(for node: WindowSearchNode) -> String {
     if node.site != nil { return "globe" }
     if node.linkURL != nil { return "arrow.up.right.square" }
@@ -716,13 +746,14 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func configureSearchField() {
-    searchField.placeholderString = "搜索窗口、标签、网站，或粘贴网址…"
+    searchField.placeholderString = "搜索或粘贴网址，w 搜窗口，bm 搜书签…"
     searchField.delegate = self
     searchField.font = .systemFont(ofSize: 18)
     searchField.isBezeled = true
     searchField.drawsBackground = false
     searchField.focusRingType = .none
-    searchField.setAccessibilityLabel("搜索窗口、标签、网站或网址")
+    searchField.setAccessibilityLabel("搜索窗口、标签、书签、网站或网址")
+    searchField.setAccessibilityHelp("输入 w 加空格搜索窗口，输入 bm 加空格搜索书签")
     searchField.translatesAutoresizingMaskIntoConstraints = false
     searchField.onMoveSelection = { [weak self] offset in
       self?.moveSelection(by: offset)
@@ -763,20 +794,16 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func updateScopeChip() {
-    scopeChip.isHidden = session.scope == .all
-    switch session.scope {
-    case .all:
+    let showsChip = session.scope != .all && !session.hasQueryScopePrefix
+    scopeChip.isHidden = !showsChip
+    if showsChip {
+      scopeChip.title = session.scope == .windows ? "仅窗口 ×" : "仅网站 ×"
+      searchFieldTrailingConstraint?.isActive = false
+      searchFieldTrailingToChipConstraint?.isActive = true
+    } else {
       scopeChip.title = ""
-      searchFieldTrailingConstraint?.isActive = true
       searchFieldTrailingToChipConstraint?.isActive = false
-    case .windows:
-      scopeChip.title = "仅窗口 ×"
-      searchFieldTrailingConstraint?.isActive = false
-      searchFieldTrailingToChipConstraint?.isActive = true
-    case .sites:
-      scopeChip.title = "仅网站 ×"
-      searchFieldTrailingConstraint?.isActive = false
-      searchFieldTrailingToChipConstraint?.isActive = true
+      searchFieldTrailingConstraint?.isActive = true
     }
   }
 
@@ -1000,11 +1027,8 @@ final class SearchPanelViewController: NSViewController,
     case .emptyWindows:
       statusLabel.stringValue = "No switchable windows or tabs found"
     case .noMatches:
-      let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
       statusLabel.stringValue =
-        query.isEmpty || session.scope == .windows
-        ? "没有匹配"
-        : "没有匹配；↵ 用默认浏览器搜索 “\(query)”"
+        webSearchQuery.map { "没有匹配；↵ 用默认浏览器搜索 “\($0)”" } ?? "没有匹配"
     case .accessibilityPermissionRequired:
       statusLabel.stringValue =
         "Accessibility permission is required to find windows."
@@ -1137,13 +1161,16 @@ final class SearchPanelViewController: NSViewController,
       return
     }
     guard let window = session.selectedWindow else {
-      let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !query.isEmpty, session.scope != .windows {
-        onSearchWeb?(query)
-      }
+      if let webSearchQuery { onSearchWeb?(webSearchQuery) }
       return
     }
     onActivateWindow?(window)
+  }
+
+  private var webSearchQuery: String? {
+    guard !session.hasQueryScopePrefix, session.scope != .windows else { return nil }
+    let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
+    return query.isEmpty ? nil : query
   }
 
   func handleScopeShortcut(_ event: NSEvent) -> Bool {
@@ -1153,6 +1180,7 @@ final class SearchPanelViewController: NSViewController,
       let scope = ["1": SearchScope.all, "2": .windows, "3": .sites][characters],
       isPrimary, let window = view.window, event.windowNumber == window.windowNumber
     else { return false }
+    if session.hasQueryScopePrefix { session.updateQuery(session.searchTerm) }
     session.setScope(scope)
     updateScopeChip()
     updateShortcutHint()

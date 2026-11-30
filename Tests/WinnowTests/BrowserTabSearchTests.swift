@@ -157,6 +157,44 @@ final class BrowserTabSearchTests: XCTestCase {
   }
 
   @MainActor
+  func testWindowPrefixKeepsRealWindowGroupsAndExcludesAttachedAndUnmatchedTabs() throws {
+    let session = SearchSession()
+    let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+    let browserWindows = [window(title: "Current page", frame: frame), window(title: "Second")]
+    let attached = tab(title: "Tab only", frame: frame)
+    let unmatched = tab(windowID: 2, windowTitle: "Script only", title: "Tab only")
+    session.replaceWindows(with: browserWindows)
+    session.replaceTabs(with: [attached, unmatched])
+    session.setScope(.sites)
+
+    session.updateQuery("w ")
+    let group = try XCTUnwrap(session.entries.first)
+    XCTAssertTrue(group.isApplication)
+    XCTAssertEqual(group.descendants.map(\.id), browserWindows.map { .window($0.id) })
+    XCTAssertEqual(session.visibleWindows, browserWindows)
+    XCTAssertEqual(session.selectedNodeID, group.id)
+    XCTAssertEqual(session.contentState, .results)
+
+    session.updateQuery("W Current")
+    XCTAssertEqual(session.visibleWindows, [browserWindows[0]])
+    XCTAssertEqual(session.selectedWindow, browserWindows[0])
+
+    session.updateQuery("w Tab only")
+    XCTAssertTrue(session.entries.isEmpty)
+    XCTAssertTrue(session.displayEntries.isEmpty)
+    XCTAssertNil(session.selectedNodeID)
+    XCTAssertEqual(session.contentState, .noMatches)
+
+    session.updateQuery("")
+    XCTAssertEqual(session.scope, .sites)
+    XCTAssertTrue(session.displayEntries.isEmpty)
+
+    session.setScope(.windows)
+    session.updateQuery("Tab only")
+    XCTAssertEqual(session.displayVisibleNodes.compactMap(\.tab), [attached, unmatched])
+  }
+
+  @MainActor
   func testTabResultsSurviveIndependentWindowRefreshAndResetClearsFailureHint() {
     let session = SearchSession()
     session.beginLoading()

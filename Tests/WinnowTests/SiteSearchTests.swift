@@ -96,6 +96,82 @@ final class SiteSearchTests: XCTestCase {
     }
   }
 
+  func testBookmarkPrefixFiltersCatalogAndSuppressesDirectLinks() async {
+    await MainActor.run {
+      let session = SearchSession()
+      let manual = site("Manual", "https://example.com/manual")
+      let bookmark = site("Primary", "https://example.com/primary", source: .chromeBookmark)
+      let backup = site("Backup", "https://example.com/backup", source: .chromeBookmarkBackup)
+      session.replaceSites(with: [manual, bookmark, backup])
+      session.replaceWindows(with: [
+        WindowItem(processIdentifier: 1, applicationName: "Browser", title: "example.com")
+      ])
+      session.setScope(.windows)
+
+      session.updateQuery("bM \t")
+      XCTAssertEqual(session.displayVisibleNodes.compactMap(\.site), [backup, bookmark])
+      XCTAssertTrue(session.entries.isEmpty)
+      XCTAssertEqual(session.contentState, .results)
+
+      session.updateQuery("BM example.com")
+      XCTAssertEqual(session.displayVisibleNodes.compactMap(\.site), [backup, bookmark])
+      XCTAssertTrue(session.displayVisibleNodes.compactMap(\.linkURL).isEmpty)
+      XCTAssertTrue(session.entries.isEmpty)
+      XCTAssertEqual(session.contentState, .results)
+
+      session.updateQuery("bm example.com/manual")
+      XCTAssertTrue(session.displayEntries.isEmpty)
+      XCTAssertNil(session.selectedNodeID)
+      XCTAssertEqual(session.contentState, .noMatches)
+
+      session.updateQuery("example.com")
+      XCTAssertEqual(session.scope, .windows)
+      XCTAssertEqual(session.selectedWindow?.title, "example.com")
+      XCTAssertTrue(session.displayVisibleNodes.compactMap(\.site).isEmpty)
+    }
+  }
+
+  func testBookmarkPrefixEmptyStateIsIndependentOfWindowDiscovery() async {
+    await MainActor.run {
+      let session = SearchSession()
+      session.updateQuery("bm ")
+      XCTAssertEqual(session.contentState, .noMatches)
+
+      session.beginLoading()
+      XCTAssertEqual(session.contentState, .noMatches)
+
+      session.requireAccessibilityPermission()
+      XCTAssertEqual(session.contentState, .noMatches)
+
+      let backup = site("Backup", "https://example.com", source: .chromeBookmarkBackup)
+      session.replaceSites(with: [backup])
+      XCTAssertEqual(session.selectedNode?.site, backup)
+      XCTAssertEqual(session.contentState, .results)
+    }
+  }
+
+  func testSearchTermCanReplacePrefixWhenApplyingShortcutScope() async {
+    await MainActor.run {
+      let session = SearchSession()
+      let manual = site("Docs", "https://example.com/docs")
+      let bookmark = site("Bookmark Docs", "https://example.com/bookmark", source: .chromeBookmark)
+      session.replaceSites(with: [manual, bookmark])
+      session.updateQuery("bm Docs")
+      XCTAssertEqual(session.selectedNode?.site, bookmark)
+
+      session.setScope(.windows)
+      XCTAssertTrue(session.hasQueryScopePrefix)
+      XCTAssertEqual(session.selectedNode?.site, bookmark)
+
+      session.updateQuery(session.searchTerm)
+      session.setScope(.sites)
+      XCTAssertFalse(session.hasQueryScopePrefix)
+      XCTAssertEqual(session.query, "Docs")
+      XCTAssertEqual(session.scope, .sites)
+      XCTAssertEqual(session.selectedNode?.site, manual)
+    }
+  }
+
   func testSiteDataStillDisplaysWhenAccessibilityIsDenied() async {
     await MainActor.run {
       let session = SearchSession()
