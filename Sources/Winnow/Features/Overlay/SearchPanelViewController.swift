@@ -2,6 +2,18 @@ import AppKit
 import Combine
 
 private final class WindowSearchFieldCell: NSSearchFieldCell {
+  override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+    let native = super.searchTextRect(forBounds: rect)
+    let icon = searchButtonRect(forBounds: rect)
+    guard native.intersects(icon) else { return native }
+    if icon.midX < rect.midX {
+      return NSRect(
+        x: icon.maxX, y: native.minY, width: max(0, native.maxX - icon.maxX), height: native.height)
+    }
+    return NSRect(
+      x: native.minX, y: native.minY, width: max(0, icon.minX - native.minX), height: native.height)
+  }
+
   // Keep the native editing geometry while drawing the search area without a bezel.
   override func draw(withFrame frame: NSRect, in controlView: NSView) {
     drawInterior(withFrame: frame, in: controlView)
