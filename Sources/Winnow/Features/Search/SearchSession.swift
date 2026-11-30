@@ -332,7 +332,7 @@ final class SearchSession: ObservableObject {
     selectedNodeID = node.id
   }
 
-  func moveSelection(by offset: Int) {
+  func moveSelection(by offset: Int, enteringCollapsedNodes: Bool = false) {
     let nodes = displayVisibleNodes.filter(\.isSelectable)
     guard !nodes.isEmpty, offset != 0 else {
       selectedNodeID = nil
@@ -347,6 +347,16 @@ final class SearchSession: ObservableObject {
     else {
       self.selectedNodeID =
         offset > 0 ? nodes.first?.id : nodes.last?.id
+      return
+    }
+
+    let selectedNode = nodes[currentIndex]
+    if enteringCollapsedNodes, offset > 0, selectedNode.isExpandable,
+      !isExpanded(selectedNode),
+      let firstChildID = selectedNode.children.first(where: \.isSelectable)?.id
+    {
+      setExpanded(nodeID: selectedNode.id, expanded: true)
+      self.selectedNodeID = firstChildID
       return
     }
 

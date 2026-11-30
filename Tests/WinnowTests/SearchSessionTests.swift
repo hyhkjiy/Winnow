@@ -374,6 +374,41 @@ final class SearchSessionTests: XCTestCase {
     }
   }
 
+  func testTabNavigationEntersCollapsedGroupWhileArrowNavigationSkipsIt() async throws {
+    let editor = ["First", "Second"].map {
+      window(
+        processIdentifier: 10,
+        bundleIdentifier: "com.example.Code",
+        applicationName: "Code",
+        title: $0
+      )
+    }
+    let next = window(
+      processIdentifier: 20,
+      bundleIdentifier: "com.example.Next",
+      applicationName: "Next",
+      title: "Next"
+    )
+
+    try await MainActor.run {
+      let session = SearchSession()
+      session.replaceWindows(with: editor + [next])
+      let application = try XCTUnwrap(session.entries.first)
+      session.selectNode(id: application.children[1].id)
+      session.setApplicationExpanded(nodeID: application.id, expanded: false)
+      XCTAssertEqual(session.selectedNodeID, application.id)
+
+      session.moveSelection(by: 1, enteringCollapsedNodes: true)
+      XCTAssertTrue(session.isExpanded(application))
+      XCTAssertEqual(session.selectedNodeID, application.children[0].id)
+
+      session.setApplicationExpanded(nodeID: application.id, expanded: false)
+      XCTAssertEqual(session.selectedNodeID, application.id)
+      session.moveSelection(by: 1)
+      XCTAssertEqual(session.selectedNodeID, .window(next.id))
+    }
+  }
+
   func testCollapseHidesChildrenAndSelectsApplication() async {
     let first = window(
       processIdentifier: 10,

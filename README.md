@@ -24,16 +24,18 @@ Arrow keys move the selection, and Enter or a mouse click activates the target
 window. Application names, window titles, and Chinese pinyin initials are
 searchable.
 
-Use ↑/↓ to select results and ←/→ to collapse or expand application groups,
-including while a search query is present. Pressing ← on a child collapses its
-group and keeps the selection on that group. Modified arrow keys remain
-available for editing the search text; input-method composition keeps its
-normal key handling.
+Use ↑/↓, Tab, or Shift+Tab to select results and ←/→ to collapse or expand
+application groups, including while a search query is present. Tab expands a
+selected collapsed group and moves to its first child before continuing through
+the results; Shift+Tab moves backward through the results. Pressing ← on a
+child collapses its group and keeps the selection on that group. Modified arrow
+keys remain available for editing the search text; input-method composition
+keeps its normal key handling.
 
-Press ↑/↓ from the search field to focus the result list. **Ctrl+Q** works in
-both the search field and the list: it closes the selected window or asks the
-selected application group to quit. Ordinary typing, including Q, always goes
-to the search field; Tab also returns to search.
+Press ↑/↓ or Tab from the search field to focus the result list. **Ctrl+Q**
+works in both the search field and the list: it closes the selected window or
+asks the selected application group to quit. Ordinary typing, including Q,
+always goes to the search field.
 Moving the pointer over a result selects that window or application group
 without activating it or interrupting search input. Keyboard commands act on
 the hovered selection; a stationary pointer does not override keyboard navigation.

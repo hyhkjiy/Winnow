@@ -307,6 +307,9 @@ final class OverlayCoordinator {
     panel.onScopeShortcut = { [weak controller] event in
       controller?.handleScopeShortcut(event) ?? false
     }
+    panel.onBacktab = { [weak controller] event in
+      controller?.handleBacktab(event) ?? false
+    }
     controller.onRequestPrimary = { [weak self] in
       self?.promotePrimary(displayID: screen.displayID)
     }

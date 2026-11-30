@@ -15,6 +15,7 @@ private final class WindowSearchField: NSSearchField {
   }
 
   var onMoveSelection: ((Int) -> Void)?
+  var onAdvanceSelection: (() -> Void)?
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
   var onCloseShortcut: ((NSEvent) -> Bool)?
@@ -33,6 +34,8 @@ private final class WindowSearchField: NSSearchField {
       onMoveSelection?(1)
     case 126:
       onMoveSelection?(-1)
+    case 48 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
+      onAdvanceSelection?()
     case 36, 76:
       onConfirmSelection?()
     case 53:
@@ -62,6 +65,7 @@ private final class WindowSearchField: NSSearchField {
 private final class WindowResultsOutlineView: NSOutlineView {
   var acceptsKeyboardInput: (() -> Bool)?
   var onMoveSelection: ((Int) -> Void)?
+  var onAdvanceSelection: (() -> Void)?
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
   var onCloseShortcut: ((NSEvent) -> Bool)?
@@ -119,6 +123,8 @@ private final class WindowResultsOutlineView: NSOutlineView {
     if onCloseShortcut?(event) == true { return }
     if onScopeShortcut?(event) == true { return }
     switch event.keyCode {
+    case 48 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
+      onAdvanceSelection?()
     case 48:
       onReturnToSearch?(nil)
     case 123:
@@ -483,6 +489,8 @@ final class SearchPanelViewController: NSViewController,
       moveSelection(by: 1)
     case #selector(NSResponder.moveUp(_:)):
       moveSelection(by: -1)
+    case #selector(NSResponder.insertTab(_:)):
+      advanceSelection()
     case #selector(NSResponder.insertNewline(_:)):
       activateSelectedWindow()
     case #selector(NSResponder.cancelOperation(_:)):
@@ -707,6 +715,9 @@ final class SearchPanelViewController: NSViewController,
     searchField.onMoveSelection = { [weak self] offset in
       self?.moveSelection(by: offset)
     }
+    searchField.onAdvanceSelection = { [weak self] in
+      self?.advanceSelection()
+    }
     searchField.onNavigateHierarchy = { [weak self] direction in
       self?.navigateHierarchy(direction: direction)
     }
@@ -790,6 +801,9 @@ final class SearchPanelViewController: NSViewController,
     }
     outlineView.onMoveSelection = { [weak self] offset in
       self?.moveSelection(by: offset)
+    }
+    outlineView.onAdvanceSelection = { [weak self] in
+      self?.advanceSelection()
     }
     outlineView.onNavigateHierarchy = { [weak self] direction in
       self?.navigateHierarchy(direction: direction)
@@ -1065,7 +1079,7 @@ final class SearchPanelViewController: NSViewController,
     }
     if resultsHaveFocus, isPrimary {
       let confirmAction = confirmActionLabel(for: node)
-      shortcutLabel.stringValue = "↑↓ Navigate    \(confirmAction)    \(closeAction)    ⇥ Search"
+      shortcutLabel.stringValue = "↑↓/⇥ Navigate    \(confirmAction)    \(closeAction)"
       return
     }
     if let node, node.isApplication || (node.window == nil && node.isExpandable) {
@@ -1149,16 +1163,32 @@ final class SearchPanelViewController: NSViewController,
     return true
   }
 
+  func handleBacktab(_ event: NSEvent) -> Bool {
+    guard event.keyCode == 48,
+      event.modifierFlags.intersection([.command, .control, .option, .shift]) == .shift,
+      isPrimary, let window = view.window, event.windowNumber == window.windowNumber
+    else { return false }
+    if let editor = window.firstResponder as? NSTextView, editor.hasMarkedText() {
+      return false
+    }
+    moveSelection(by: -1)
+    return true
+  }
+
   private func navigateHierarchy(direction: Int) {
     guard isPrimary else { return }
     hoveredSelectionID = nil
     session.navigateHierarchy(direction: direction)
   }
 
-  private func moveSelection(by offset: Int) {
+  private func advanceSelection() {
+    moveSelection(by: 1, enteringCollapsedNodes: true)
+  }
+
+  private func moveSelection(by offset: Int, enteringCollapsedNodes: Bool = false) {
     guard isPrimary else { return }
     hoveredSelectionID = nil
-    session.moveSelection(by: offset)
+    session.moveSelection(by: offset, enteringCollapsedNodes: enteringCollapsedNodes)
     if session.contentState == .results {
       view.window?.makeFirstResponder(outlineView)
     }

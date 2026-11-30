@@ -218,6 +218,103 @@ final class SearchPanelViewControllerTests: XCTestCase {
   }
 
   @MainActor
+  func testTabMovesSelectionAndEntersCollapsedGroup() async throws {
+    let session = SearchSession()
+    session.replaceWindows(
+      with: [
+        WindowItem(processIdentifier: 10, applicationName: "Editor", title: "First"),
+        WindowItem(processIdentifier: 10, applicationName: "Editor", title: "Second"),
+      ])
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.onBacktab = { [weak controller] in controller?.handleBacktab($0) ?? false }
+    defer {
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    controller.setPrimary(true)
+    controller.view.layoutSubtreeIfNeeded()
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    let application = try XCTUnwrap(session.entries.first)
+    session.selectNode(id: application.children[1].id)
+    session.setApplicationExpanded(nodeID: application.id, expanded: false)
+    await drainScheduledRendering()
+
+    XCTAssertTrue(panel.makeFirstResponder(search))
+    let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+    editor.keyDown(with: try keyEvent("\t", code: 48, in: panel))
+
+    await drainScheduledRendering()
+    XCTAssertTrue(session.isExpanded(application))
+    XCTAssertEqual(session.selectedNodeID, application.children[0].id)
+    XCTAssertTrue(panel.firstResponder === outline)
+    XCTAssertTrue(outline.isItemExpanded(application))
+    XCTAssertEqual(outline.selectedRow, outline.row(forItem: application.children[0]))
+
+    outline.keyDown(with: try keyEvent("\t", code: 48, in: panel))
+    await drainScheduledRendering()
+    XCTAssertEqual(session.selectedNodeID, application.children[1].id)
+    XCTAssertTrue(panel.firstResponder === outline)
+    XCTAssertEqual(outline.selectedRow, outline.row(forItem: application.children[1]))
+
+    panel.sendEvent(
+      try keyEvent(
+        "\u{19}", code: 48, modifiers: .shift, ignoringModifiers: "\t", in: panel))
+    await drainScheduledRendering()
+    XCTAssertEqual(session.selectedNodeID, application.children[0].id)
+    XCTAssertTrue(panel.firstResponder === outline)
+
+    XCTAssertTrue(panel.makeFirstResponder(search))
+    let shiftedEditor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+    XCTAssertTrue(panel.firstResponder === shiftedEditor)
+    panel.sendEvent(
+      try keyEvent(
+        "\u{19}", code: 48, modifiers: .shift, ignoringModifiers: "\t", in: panel))
+    await drainScheduledRendering()
+    XCTAssertEqual(session.selectedNodeID, application.id)
+    XCTAssertTrue(panel.firstResponder === outline)
+  }
+
+  @MainActor
+  func testUnhandledModifiedTabFromListReturnsToSearchWithoutReplayingTheEvent() async throws {
+    let session = SearchSession()
+    session.replaceWindows(
+      with: [
+        WindowItem(processIdentifier: 10, applicationName: "Editor", title: "First")
+      ])
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.onBacktab = { [weak controller] in controller?.handleBacktab($0) ?? false }
+    defer {
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    controller.setPrimary(true)
+    controller.view.layoutSubtreeIfNeeded()
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    await drainScheduledRendering()
+
+    for modifiers: NSEvent.ModifierFlags in [.option, .command, .control] {
+      let event = try keyEvent("\t", code: 48, modifiers: modifiers, in: panel)
+      XCTAssertFalse(panel.onBacktab?(event) ?? true)
+      XCTAssertTrue(panel.makeFirstResponder(outline))
+      outline.keyDown(with: event)
+      XCTAssertTrue(panel.firstResponder === search.currentEditor())
+      XCTAssertEqual(search.stringValue, "")
+    }
+  }
+
+  @MainActor
   func testSelectionDoesNotReloadOutlineAndNativeDisclosureSurvivesRendering() async throws {
     let session = SearchSession()
     session.replaceWindows(with: [
@@ -342,8 +439,10 @@ final class SearchPanelViewControllerTests: XCTestCase {
     XCTAssertTrue(search.stringValue.contains("q"), "Plain Q on the list resumes text editing")
     XCTAssertEqual(closed.count, 4)
     XCTAssertTrue(panel.makeFirstResponder(outline))
+    let selectionBeforeTab = session.selectedNodeID
     outline.keyDown(with: try keyEvent("\t", code: 48, in: panel))
-    XCTAssertTrue(panel.firstResponder === search.currentEditor())
+    XCTAssertNotEqual(session.selectedNodeID, selectionBeforeTab)
+    XCTAssertTrue(panel.firstResponder === outline)
 
     let unrelatedEditor = NSTextView(frame: .zero)
     controller.view.addSubview(unrelatedEditor)
@@ -578,13 +677,14 @@ final class SearchPanelViewControllerTests: XCTestCase {
   @MainActor
   private func keyEvent(
     _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [],
-    repeatKey: Bool = false, in panel: NSPanel
+    ignoringModifiers: String? = nil, repeatKey: Bool = false, in panel: NSPanel
   ) throws -> NSEvent {
     try XCTUnwrap(
       NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: modifiers,
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
-        context: nil, characters: characters, charactersIgnoringModifiers: characters,
+        context: nil, characters: characters,
+        charactersIgnoringModifiers: ignoringModifiers ?? characters,
         isARepeat: repeatKey, keyCode: code))
   }
 
