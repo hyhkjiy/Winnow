@@ -27,43 +27,75 @@ final class ChromeBookmarkSource {
       .appendingPathComponent("Library/Application Support/Google/Chrome", isDirectory: true)
   }
 
+  static func isChromeDataDirectory(_ url: URL) -> Bool {
+    let root = url.resolvingSymlinksInPath().standardizedFileURL
+    var isDirectory: ObjCBool = false
+    guard
+      FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else {
+      return false
+    }
+    let localState = root.appendingPathComponent("Local State").resolvingSymlinksInPath()
+    return isContained(localState, in: root)
+      && FileManager.default.fileExists(atPath: localState.path)
+  }
+
+  static func hasChromeDirectoryName(_ url: URL) -> Bool {
+    url.standardizedFileURL.lastPathComponent == "Chrome"
+  }
+
   private let chromeDirectory: URL
 
   init(chromeDirectory: URL = ChromeBookmarkSource.defaultChromeDirectory) {
-    self.chromeDirectory = chromeDirectory
+    self.chromeDirectory = chromeDirectory.standardizedFileURL
   }
 
   func discoverProfiles() throws -> [ChromeProfile] {
-    let data = try Data(contentsOf: chromeDirectory.appendingPathComponent("Local State"))
+    let root = try stableChromeDirectory()
+    let localState = try containedURL(
+      chromeDirectory.appendingPathComponent("Local State"), in: root)
+    let data = try Data(contentsOf: localState)
     guard let state = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       let profile = state["profile"] as? [String: Any],
       let cache = profile["info_cache"] as? [String: Any]
     else { throw ScanError.invalidProfiles }
-    return cache.keys.sorted().compactMap { directoryName in
+    return try cache.keys.sorted().compactMap { directoryName in
       guard !directoryName.isEmpty, directoryName != ".", directoryName != "..",
         !directoryName.contains("/")
       else { return nil }
       let information = cache[directoryName] as? [String: Any]
       let name = (information?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      let directory = try containedURL(
+        chromeDirectory.appendingPathComponent(directoryName, isDirectory: true), in: root)
       return ChromeProfile(
         name: name ?? directoryName,
-        directory: chromeDirectory.appendingPathComponent(directoryName, isDirectory: true)
+        directory: directory
       )
     }
   }
 
-  func scan(includeBackups: Bool) -> ChromeBookmarkScan {
+  func scan(includeBackups: Bool, previewBackups: Bool = false) -> ChromeBookmarkScan {
     let profiles: [ChromeProfile]
     do { profiles = try discoverProfiles() } catch {
       return ChromeBookmarkScan(profiles: [], sites: [], errors: [error.localizedDescription])
     }
     let scans = profiles.map { profile in
       var errors: [String] = []
-      func read(_ name: String, source: SiteSource) -> [SiteItem] {
+      func read(
+        _ name: String,
+        source: SiteSource,
+        reportsErrors: Bool = true
+      ) -> [SiteItem] {
         let url = profile.directory.appendingPathComponent(name)
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        do { return try parse(Data(contentsOf: url), source: source) } catch {
-          errors.append("\(profile.name)/\(name)：\(error.localizedDescription)")
+        do {
+          return try parse(
+            Data(contentsOf: try containedURL(url, in: chromeDirectory)), source: source)
+        } catch {
+          guard !Self.isMissingFile(error) else { return [] }
+          if reportsErrors {
+            errors.append("\(profile.name)/\(name)：\(error.localizedDescription)")
+          }
           return []
         }
       }
@@ -71,7 +103,14 @@ final class ChromeBookmarkSource {
       let primary = ["Bookmarks", "AccountBookmarks"]
         .flatMap { read($0, source: .chromeBookmark) }
         .filter { seenPrimary.insert($0.url).inserted }
-      let backup = read("Bookmarks.bak", source: .chromeBookmarkBackup)
+      let backup =
+        includeBackups || previewBackups
+        ? read(
+          "Bookmarks.bak",
+          source: .chromeBookmarkBackup,
+          reportsErrors: includeBackups && primary.isEmpty
+        )
+        : []
       let usedBackup = primary.isEmpty && includeBackups && !backup.isEmpty
       return ChromeProfileScan(
         profileName: profile.name, primaryCount: primary.count, backupCount: backup.count,
@@ -81,6 +120,32 @@ final class ChromeBookmarkSource {
     var seen: Set<String> = []
     let sites = scans.flatMap(\.sites).filter { seen.insert($0.url).inserted }
     return ChromeBookmarkScan(profiles: scans, sites: sites, errors: scans.flatMap(\.errors))
+  }
+
+  private func stableChromeDirectory() throws -> URL {
+    let resolved = chromeDirectory.resolvingSymlinksInPath().standardizedFileURL
+    guard resolved == chromeDirectory else {
+      throw ScanError.dataDirectoryChanged
+    }
+    return resolved
+  }
+
+  private func containedURL(_ url: URL, in root: URL) throws -> URL {
+    let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+    guard Self.isContained(resolved, in: root) else {
+      throw ScanError.unsafeDataPath
+    }
+    return resolved
+  }
+
+  private static func isContained(_ candidate: URL, in root: URL) -> Bool {
+    candidate.standardizedFileURL.pathComponents.starts(
+      with: root.standardizedFileURL.pathComponents)
+  }
+
+  private static func isMissingFile(_ error: Error) -> Bool {
+    let error = error as NSError
+    return error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
   }
 
   private func parse(_ data: Data, source: SiteSource) throws -> [SiteItem] {
@@ -124,12 +189,14 @@ final class ChromeBookmarkSource {
   }
 
   private enum ScanError: LocalizedError {
-    case invalidProfiles, invalidBookmarks
+    case invalidProfiles, invalidBookmarks, unsafeDataPath, dataDirectoryChanged
 
     var errorDescription: String? {
       switch self {
       case .invalidProfiles: return "Chrome Local State 缺少 profile.info_cache"
       case .invalidBookmarks: return "Chrome 书签文件缺少 roots"
+      case .unsafeDataPath: return "Chrome 数据路径超出所选目录"
+      case .dataDirectoryChanged: return "Chrome 数据目录在校验后发生变化，请重新授权"
       }
     }
   }

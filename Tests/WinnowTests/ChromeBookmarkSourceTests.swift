@@ -9,7 +9,11 @@ final class ChromeBookmarkSourceTests: XCTestCase {
   private var source: ChromeBookmarkSource!
 
   override func setUpWithError() throws {
-    directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    directory =
+      FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+      .resolvingSymlinksInPath()
+      .standardizedFileURL
     profileDirectory = directory.appendingPathComponent("Profile 7", isDirectory: true)
     try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
     try write(
@@ -27,6 +31,122 @@ final class ChromeBookmarkSourceTests: XCTestCase {
       at: directory.appendingPathComponent("Default"), withIntermediateDirectories: true)
     XCTAssertEqual(
       try source.discoverProfiles(), [ChromeProfile(name: "工作", directory: profileDirectory)])
+  }
+
+  func testRecognizesOnlyChromeDataDirectories() throws {
+    XCTAssertTrue(ChromeBookmarkSource.isChromeDataDirectory(directory))
+    XCTAssertFalse(
+      ChromeBookmarkSource.isChromeDataDirectory(directory.deletingLastPathComponent()))
+    XCTAssertFalse(ChromeBookmarkSource.isChromeDataDirectory(profileDirectory))
+  }
+
+  func testChromeDirectoryPickerNameDoesNotDependOnFileAccess() {
+    XCTAssertTrue(
+      ChromeBookmarkSource.hasChromeDirectoryName(
+        URL(fileURLWithPath: "/Users/example/Library/Application Support/Google/Chrome")))
+    XCTAssertFalse(
+      ChromeBookmarkSource.hasChromeDirectoryName(
+        URL(fileURLWithPath: "/Applications/Google Chrome.app")))
+    XCTAssertFalse(
+      ChromeBookmarkSource.hasChromeDirectoryName(
+        URL(fileURLWithPath: "/Users/example/Library/Application Support/Google")))
+  }
+
+  func testRejectsSymlinkedProfileDirectoryOutsideChromeData() throws {
+    let linkedProfile = directory.appendingPathComponent("Linked", isDirectory: true)
+    let outsideProfile = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: outsideProfile) }
+    try FileManager.default.createDirectory(
+      at: outsideProfile,
+      withIntermediateDirectories: true
+    )
+    try write(
+      bookmarks([bookmark("https://example.com", title: "例子")]),
+      name: "AccountBookmarks",
+      base: outsideProfile
+    )
+    try write(
+      ["profile": ["info_cache": ["Linked": ["name": "Linked"]]]],
+      name: "Local State",
+      base: directory
+    )
+    try FileManager.default.createSymbolicLink(
+      at: linkedProfile,
+      withDestinationURL: outsideProfile
+    )
+
+    XCTAssertFalse(ChromeBookmarkSource.isChromeDataDirectory(linkedProfile))
+    XCTAssertThrowsError(try source.discoverProfiles())
+    XCTAssertFalse(source.scan(includeBackups: false).errors.isEmpty)
+  }
+
+  func testRejectsRootDirectoryReplacedBySymlinkAfterGrant() throws {
+    let movedDirectory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let replacementDirectory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer {
+      try? FileManager.default.removeItem(at: movedDirectory)
+      try? FileManager.default.removeItem(at: replacementDirectory)
+    }
+    try FileManager.default.moveItem(at: directory, to: movedDirectory)
+    try FileManager.default.createDirectory(
+      at: replacementDirectory,
+      withIntermediateDirectories: true
+    )
+    try FileManager.default.createSymbolicLink(
+      at: directory,
+      withDestinationURL: replacementDirectory
+    )
+
+    let scan = source.scan(includeBackups: false)
+
+    XCTAssertTrue(scan.sites.isEmpty)
+    XCTAssertFalse(scan.errors.isEmpty)
+  }
+
+  func testRejectsSymlinkedBookmarkFileOutsideChromeData() throws {
+    let outsideDirectory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: outsideDirectory) }
+    try FileManager.default.createDirectory(
+      at: outsideDirectory,
+      withIntermediateDirectories: true
+    )
+    let outsideBookmarks = outsideDirectory.appendingPathComponent("AccountBookmarks")
+    try write(
+      bookmarks([bookmark("https://example.com", title: "例子")]),
+      name: "AccountBookmarks",
+      base: outsideDirectory
+    )
+    try FileManager.default.createSymbolicLink(
+      at: profileDirectory.appendingPathComponent("AccountBookmarks"),
+      withDestinationURL: outsideBookmarks
+    )
+
+    let scan = source.scan(includeBackups: false)
+
+    XCTAssertTrue(scan.sites.isEmpty)
+    XCTAssertTrue(scan.errors.contains { $0.contains("AccountBookmarks") })
+  }
+
+  func testUnreadableBookmarkFileIsReportedInsteadOfTreatedAsMissing() throws {
+    let bookmarksURL = profileDirectory.appendingPathComponent("AccountBookmarks")
+    try write(bookmarks([bookmark("https://example.com", title: "例子")]), name: "AccountBookmarks")
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o000],
+      ofItemAtPath: bookmarksURL.path)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o600],
+        ofItemAtPath: bookmarksURL.path)
+    }
+
+    let scan = source.scan(includeBackups: false)
+
+    XCTAssertTrue(scan.sites.isEmpty)
+    XCTAssertTrue(scan.errors.contains { $0.contains("AccountBookmarks") })
   }
 
   func testFiltersNormalizesDeduplicatesAndPreservesFolderPath() throws {
@@ -56,7 +176,10 @@ final class ChromeBookmarkSourceTests: XCTestCase {
   func testBackupRequiresOptInAndIsCountedForEmptyPrimary() throws {
     try write(bookmarks([]), name: "Bookmarks")
     try write(bookmarks([bookmark("https://backup.example", title: "备份")]), name: "Bookmarks.bak")
-    let preview = source.scan(includeBackups: false)
+    let primaryOnly = source.scan(includeBackups: false)
+    XCTAssertTrue(primaryOnly.sites.isEmpty)
+    XCTAssertEqual(primaryOnly.profiles.first?.backupCount, 0)
+    let preview = source.scan(includeBackups: false, previewBackups: true)
     XCTAssertTrue(preview.sites.isEmpty)
     XCTAssertEqual(preview.profiles.first?.backupCount, 1)
     XCTAssertEqual(preview.profiles.first?.usedBackup, false)
@@ -64,6 +187,19 @@ final class ChromeBookmarkSourceTests: XCTestCase {
     XCTAssertEqual(imported.sites.count, 1)
     XCTAssertEqual(imported.sites.first?.source, .chromeBookmarkBackup)
     XCTAssertEqual(imported.profiles.first?.usedBackup, true)
+  }
+
+  func testCorruptBackupDoesNotFailPrimaryAccess() throws {
+    try write(bookmarks([]), name: "Bookmarks")
+    try Data("invalid".utf8).write(
+      to: profileDirectory.appendingPathComponent("Bookmarks.bak"))
+
+    let primary = source.scan(includeBackups: false)
+    XCTAssertTrue(primary.errors.isEmpty)
+
+    let preview = source.scan(includeBackups: false, previewBackups: true)
+    XCTAssertTrue(preview.errors.isEmpty)
+    XCTAssertEqual(preview.profiles.first?.backupCount, 0)
   }
 
   func testReadsAccountBookmarksWhenLocalBookmarksAreEmpty() throws {

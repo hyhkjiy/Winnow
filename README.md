@@ -113,8 +113,16 @@ file falls back to the backup; if both fail, Winnow reports the error and does
 not overwrite either file. Usage is stored separately in `site-usage.json`, so
 opening websites does not dirty a catalog kept in git.
 
-**Import Chrome Bookmarks…** reads Chrome's `Local State` to discover every
-profile, then reads each profile's `Bookmarks` and `AccountBookmarks` files. If
+**Grant Chrome Access…** opens a folder picker at Chrome's data directory.
+Select the `Google Chrome` folder itself. macOS records this as access to
+Chrome's app data under Privacy & Security → Files & Folders; Winnow does not
+need Full Disk Access or access to other apps' data. The selected path is stored
+for later launches and is used for all Chrome bookmark scans. If access is
+revoked or the folder moves, Winnow reports the failure and keeps the persisted
+catalog instead of silently treating it as current.
+
+**Import Chrome Bookmarks…** uses the granted Chrome directory to read
+`Local State`, then each profile's `Bookmarks` and `AccountBookmarks` files. If
 the primary bookmark files are empty, Winnow can use `Bookmarks.bak` after
 asking. Chrome files are opened read-only: Winnow never writes, locks, renames,
 or otherwise modifies Chrome data. Only `http` and `https` URLs are imported,
@@ -122,11 +130,12 @@ duplicates are normalized and merged, and existing catalog fields are filled
 only when empty. Importing is a one-way snapshot; changes are never written back
 to Chrome.
 
-Loading the site catalog also re-scans each profile's primary `Bookmarks` and
-`AccountBookmarks` files in memory. Bookmarks added or renamed in Chrome since
-the last explicit import become searchable without rewriting `sites.json`; the
-automatic scan never falls back to `Bookmarks.bak`. Deletions are not propagated
-to entries already persisted in the catalog.
+After Chrome access is granted, loading the site catalog also re-scans each
+profile's primary `Bookmarks` and `AccountBookmarks` files in memory. Bookmarks
+added or renamed in Chrome since the last explicit import become searchable
+without rewriting `sites.json`; the automatic scan never falls back to
+`Bookmarks.bak`. Deletions are not propagated to entries already persisted in
+the catalog.
 
 ## Window service boundaries
 
