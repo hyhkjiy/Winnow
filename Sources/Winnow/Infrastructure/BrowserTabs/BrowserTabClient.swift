@@ -85,7 +85,7 @@ final class AppleScriptBrowserTabClient: BrowserTabClient, Sendable {
             BrowserTab.fingerprint(title: $0.title, url: $0.url)
           }
           for (position, tab) in window.tabs.enumerated() {
-            if browser.isChrome && tab.nativeIdentifier == nil { continue }
+            if browser.dialect == .chromium && tab.nativeIdentifier == nil { continue }
             tabs.append(
               BrowserTab(
                 browserBundleIdentifier: browser.bundleIdentifier,
@@ -128,7 +128,7 @@ final class AppleScriptBrowserTabClient: BrowserTabClient, Sendable {
     guard let processIdentifier = tab.processIdentifier,
       await processIdentifiers()[browser.bundleIdentifier] == processIdentifier
     else { throw BrowserTabError.changed }
-    if browser.isChrome {
+    if browser.dialect == .chromium {
       guard let nativeIdentifier = tab.nativeIdentifier, Int(nativeIdentifier) != nil else {
         throw BrowserTabError.ambiguous
       }

@@ -89,7 +89,7 @@ final class BrowserTabClientTests: XCTestCase {
   func testSafariScriptRejectsReorderingAndDuplicatesWithoutClosing() async throws {
     let tab = safariTab(
       siblings: ["1:Ahttps://example.com", "1:Bhttps://example.org"], processIdentifier: nil)
-    let safari = BrowserTabScripts.supportedBrowsers[1]
+    let safari = try browser("com.apple.Safari")
     let script = BrowserTabScripts.action(.close, browser: safari, tab: tab)
     let reordered = try await executeMocked(
       script, tabs: "[makeTab('B','https://example.org',2), makeTab('A','https://example.com',1)]")
@@ -106,12 +106,55 @@ final class BrowserTabClientTests: XCTestCase {
   func testChromeScriptResolvesNativeIDInsteadOfSavedPosition() async throws {
     let tab = chromeTab(title: "A", index: 1)
     let script = BrowserTabScripts.action(
-      .close, browser: BrowserTabScripts.supportedBrowsers[0], tab: tab)
+      .close, browser: try browser("com.google.Chrome"), tab: tab)
     let output = try await executeMocked(
       script, tabs: "[makeTab('Other','other',10), makeTab('A','https://example.com',99)]"
     )
     XCTAssertEqual(output, "{\"ok\":true}")
     // makeTab.close() throws unless id == 99, proving the second, re-resolved tab was used.
+  }
+
+  func testEgoLiteDiscoveryAndNativeIDCloseUseChromiumDialect() async throws {
+    let runner = StubBrowserScriptRunner(outputs: [
+      .success(
+        """
+        {"windows":[{"id":670352917,"title":"ego window","bounds":[0,0,1200,800],"tabs":[
+        {"title":"Docs","url":"https://example.com/docs","nativeIdentifier":"99"}]}]}
+        """)
+    ])
+    let client = AppleScriptBrowserTabClient(
+      runner: runner,
+      runningBrowsers: { ["com.citrolabs.ego.lite"] },
+      processIdentifiers: { ["com.citrolabs.ego.lite": 77] }
+    )
+    let report = await client.discoverTabs()
+    XCTAssertTrue(report.unavailableBrowsers.isEmpty)
+    XCTAssertEqual(report.tabs.count, 1)
+    let tab = try XCTUnwrap(report.tabs.first)
+    XCTAssertEqual(tab.browserBundleIdentifier, "com.citrolabs.ego.lite")
+    XCTAssertEqual(tab.browserName, "ego lite")
+    XCTAssertEqual(tab.nativeIdentifier, "99")
+    XCTAssertEqual(tab.processIdentifier, 77)
+
+    let closeTarget = BrowserTab(
+      browserBundleIdentifier: tab.browserBundleIdentifier,
+      browserName: tab.browserName,
+      windowIdentifier: tab.windowIdentifier,
+      windowTitle: tab.windowTitle,
+      title: tab.title,
+      url: tab.url,
+      index: tab.index,
+      nativeIdentifier: tab.nativeIdentifier,
+      windowFrame: tab.windowFrame,
+      siblingFingerprint: tab.siblingFingerprint,
+      processIdentifier: nil
+    )
+    let script = BrowserTabScripts.action(
+      .close, browser: try browser("com.citrolabs.ego.lite"), tab: closeTarget)
+    let output = try await executeMocked(
+      script, tabs: "[makeTab('Other','other',10), makeTab('Docs','https://example.com/docs',99)]"
+    )
+    XCTAssertEqual(output, "{\"ok\":true}")
   }
 
   func testScriptSafelyTreatsQuotesAndNewlinesAsData() async throws {
@@ -124,7 +167,7 @@ final class BrowserTabClientTests: XCTestCase {
     let encodedTitle = String(decoding: try JSONEncoder().encode(title), as: UTF8.self)
     let encodedURL = String(decoding: try JSONEncoder().encode(url), as: UTF8.self)
     let output = try await executeMocked(
-      BrowserTabScripts.action(.close, browser: BrowserTabScripts.supportedBrowsers[0], tab: tab),
+      BrowserTabScripts.action(.close, browser: try browser("com.google.Chrome"), tab: tab),
       tabs: "[makeTab(\(encodedTitle),\(encodedURL),99)]"
     )
     XCTAssertEqual(output, "{\"ok\":true}")
@@ -147,7 +190,7 @@ final class BrowserTabClientTests: XCTestCase {
   func testScriptRechecksProcessIdentityAtWorkerExecutionBeforeReadingTabs() async throws {
     let tab = safariTab(processIdentifier: -1)
     let script = BrowserTabScripts.action(
-      .close, browser: BrowserTabScripts.supportedBrowsers[1], tab: tab)
+      .close, browser: try browser("com.apple.Safari"), tab: tab)
     let output = try await executeMocked(
       script, tabs: "(function(){throw new Error('must not read tabs');})()")
     XCTAssertEqual(output, "{\"error\":\"unavailable\"}")
@@ -163,6 +206,12 @@ final class BrowserTabClientTests: XCTestCase {
     XCTAssertLessThan(Date().timeIntervalSince(start), 2)
     let output = try await runner.execute("JSON.stringify({ok:true});")
     XCTAssertEqual(output, "{\"ok\":true}")
+  }
+
+  private func browser(_ bundleIdentifier: String) throws -> BrowserTabScripts.Browser {
+    try XCTUnwrap(
+      BrowserTabScripts.supportedBrowsers.first(where: { $0.bundleIdentifier == bundleIdentifier })
+    )
   }
 
   private func safariTab(siblings: [String]? = nil, processIdentifier: pid_t? = 43) -> BrowserTab {

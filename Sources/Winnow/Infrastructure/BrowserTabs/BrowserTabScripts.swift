@@ -1,17 +1,23 @@
 import Foundation
 
 enum BrowserTabScripts {
+  enum Dialect: Sendable {
+    case chromium
+    case safari
+  }
+
   struct Browser: Sendable {
     let bundleIdentifier: String
     let name: String
-    let isChrome: Bool
+    let dialect: Dialect
   }
 
   enum Action: String { case activate, close }
 
   static let supportedBrowsers = [
-    Browser(bundleIdentifier: "com.google.Chrome", name: "Google Chrome", isChrome: true),
-    Browser(bundleIdentifier: "com.apple.Safari", name: "Safari", isChrome: false),
+    Browser(bundleIdentifier: "com.google.Chrome", name: "Google Chrome", dialect: .chromium),
+    Browser(bundleIdentifier: "com.citrolabs.ego.lite", name: "ego lite", dialect: .chromium),
+    Browser(bundleIdentifier: "com.apple.Safari", name: "Safari", dialect: .safari),
   ]
 
   static func discovery(browser: Browser, processIdentifier: pid_t? = nil) -> String {
@@ -27,7 +33,7 @@ enum BrowserTabScripts {
           for (var j = 0; j < tabs.length; j++) {
             var t = tabs[j];
             items.push({title: title(t), url: text(t.url()),
-              nativeIdentifier: isChrome ? String(t.id()) : null});
+              nativeIdentifier: isChromium ? String(t.id()) : null});
           }
           var b = w.bounds();
           var bounds = Array.isArray(b) ? [b[0], b[1], b[2] - b[0], b[3] - b[1]]
@@ -60,7 +66,7 @@ enum BrowserTabScripts {
         var wanted = \(literal);
         var windows = browser.windows();
         var found = null;
-        if (isChrome) {
+        if (isChromium) {
           for (var i = 0; i < windows.length; i++) {
             var tabs = windows[i].tabs();
             for (var j = 0; j < tabs.length; j++) {
@@ -90,7 +96,7 @@ enum BrowserTabScripts {
           // The validated live object is used, never an unvalidated saved tab index.
           found.tab.close();
         } else {
-          if (isChrome) {
+          if (isChromium) {
             found.window.activeTabIndex = found.index;
             try { found.window.minimized = false; } catch (_) {}
           } else {
@@ -109,7 +115,7 @@ enum BrowserTabScripts {
     (function(makeBrowser) {
     function main() {
       var browser = makeBrowser('\(browser.bundleIdentifier)');
-      var isChrome = \(browser.isChrome ? "true" : "false");
+      var isChromium = \(browser.dialect == .chromium ? "true" : "false");
       function sameProcess() {
         var expectedPID = \(processIdentifier.map(String.init) ?? "null");
         if (expectedPID === null) return true;
@@ -121,7 +127,7 @@ enum BrowserTabScripts {
         return false;
       }
       function text(value) { return value == null ? '' : String(value); }
-      function title(t) { return text(isChrome ? t.title() : t.name()); }
+      function title(t) { return text(isChromium ? t.title() : t.name()); }
       function fingerprint(t) { var name = title(t); return name.length + ':' + name + text(t.url()); }
       try {
         if (!sameProcess() || !browser.running()) return {error: 'unavailable'};

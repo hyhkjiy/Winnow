@@ -56,7 +56,7 @@ a later implementation slice.
 
 ## Browser tabs
 
-Chrome and Safari tabs are discovered asynchronously when the search overlay is
+Chrome, ego lite, and Safari tabs are discovered asynchronously when the search overlay is
 visible. Browse application → window → tab, or search a tab's title or URL to
 jump directly to a result with its browser/window context. Enter or a click
 switches to the existing tab; **Ctrl+Q** requests closing only that tab using the
@@ -70,7 +70,7 @@ window refresh does not request browser automation, and browsers are not
 launched merely to enumerate tabs. A browser failure is shown separately from
 window discovery. Titles and URLs stay in memory and are not logged.
 
-Chrome operations resolve the native tab ID again. Safari does not expose an
+Chrome and ego lite operations resolve the native tab ID again. Safari does not expose an
 equivalent stable tab ID, so operations validate the ordered title/URL snapshot
 before acting; changed or ambiguous targets require refreshing the list. Only
 tabs exposed in current browser windows are in scope: inactive Safari tab groups,
@@ -254,7 +254,7 @@ Check the report's `status`, not merely whether `open` exited successfully.
 Each scan has a three-second diagnostic deadline. Reports contain counts,
 identity continuity, freshness, and timing, without window titles.
 
-The minimum manual matrix is Finder, Safari, Xcode, Chrome, and one Electron
+The minimum manual matrix is Finder, Safari, Xcode, Chrome, ego lite, and one Electron
 application in normal, hidden, and minimized states. Also verify startup without
 either permission, permission revocation while Winnow is running, duplicate
 window titles, Space changes, full-screen transitions, Stage Manager, and rapid
