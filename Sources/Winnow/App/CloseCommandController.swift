@@ -46,19 +46,19 @@ struct CloseConfirmationDecision {
 
 @MainActor
 final class CloseCommandController {
-  private let preferences: CloseConfirmationPreferences
+  private let settings: SettingsStore
   private let confirm: (CloseCommandTarget) -> CloseConfirmationDecision
   private let perform: (CloseCommandTarget) async throws -> Void
   private let reportError: (Error) -> Void
   private(set) var isHandlingClose = false
 
   init(
-    preferences: CloseConfirmationPreferences,
+    settings: SettingsStore,
     confirm: @escaping (CloseCommandTarget) -> CloseConfirmationDecision,
     perform: @escaping (CloseCommandTarget) async throws -> Void,
     reportError: @escaping (Error) -> Void
   ) {
-    self.preferences = preferences
+    self.settings = settings
     self.confirm = confirm
     self.perform = perform
     self.reportError = reportError
@@ -69,11 +69,11 @@ final class CloseCommandController {
     isHandlingClose = true
     defer { isHandlingClose = false }
 
-    if preferences.requiresConfirmation {
+    if settings.requiresCloseConfirmation {
       let decision = confirm(target)
       guard decision.confirmed else { return }
       if decision.suppressFutureConfirmation {
-        preferences.requiresConfirmation = false
+        settings.requiresCloseConfirmation = false
       }
     }
 
@@ -86,11 +86,12 @@ final class CloseCommandController {
   }
 
   static func live(
+    settings: SettingsStore = .shared,
     browserTabs: any BrowserTabClient = AppleScriptBrowserTabClient()
   ) -> CloseCommandController {
     let closer = AXWindowCloser()
     return CloseCommandController(
-      preferences: .shared,
+      settings: settings,
       confirm: { target in
         let alert = NSAlert()
         alert.alertStyle = .warning

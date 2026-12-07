@@ -365,7 +365,15 @@ final class SearchPanelViewController: NSViewController,
   private var lastSynchronizedSelectionID: WindowSearchNodeID?
   private(set) var isPrimary = false
 
-  init(session: SearchSession) {
+  private let recordSearchHint: () -> Bool
+
+  init(
+    session: SearchSession,
+    recordSearchHint: @escaping () -> Bool = {
+      SettingsStore.shared.recordSearchHintPresentation()
+    }
+  ) {
+    self.recordSearchHint = recordSearchHint
     self.session = session
     super.init(nibName: nil, bundle: nil)
   }
@@ -494,7 +502,7 @@ final class SearchPanelViewController: NSViewController,
 
   func setPrimary(_ isPrimary: Bool) {
     if isPrimary, !self.isPrimary {
-      showsFirstUseHint = SearchHintPreferences.shared.recordPresentation()
+      showsFirstUseHint = recordSearchHint()
     }
     self.isPrimary = isPrimary
     searchField.isEnabled = isPrimary

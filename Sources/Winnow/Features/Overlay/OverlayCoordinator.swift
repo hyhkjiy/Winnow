@@ -18,6 +18,7 @@ final class OverlayCoordinator {
   private let onSearchWeb: (String) -> Void
   private let onRequestAccessibility: () -> Void
   private let closeCommandController: CloseCommandController
+  private let settings: SettingsStore
   private var panels: [CGDirectDisplayID: PanelEntry] = [:]
   private var screenObserver: NSObjectProtocol?
   private var discoveryTask: Task<Void, Never>?
@@ -68,6 +69,7 @@ final class OverlayCoordinator {
     onOpenSite: @escaping (SiteItem) -> Void = { _ in },
     onOpenLink: @escaping (URL) -> Void = { _ in },
     onSearchWeb: @escaping (String) -> Void = { _ in },
+    settings: SettingsStore = .shared,
     hiddenRefreshMinimumInterval: TimeInterval = 2,
     visibleRefreshDebounceInterval: TimeInterval = 0.15,
     uptime: @escaping () -> TimeInterval = {
@@ -84,7 +86,8 @@ final class OverlayCoordinator {
     self.onOpenLink = onOpenLink
     self.onSearchWeb = onSearchWeb
     self.onRequestAccessibility = onRequestAccessibility
-    self.closeCommandController = closeCommandController ?? .live()
+    self.settings = settings
+    self.closeCommandController = closeCommandController ?? .live(settings: settings)
     self.hiddenRefreshMinimumInterval = hiddenRefreshMinimumInterval
     self.visibleRefreshDebounceInterval = visibleRefreshDebounceInterval
     self.uptime = uptime
@@ -300,7 +303,12 @@ final class OverlayCoordinator {
     panel.hasShadow = true
     panel.hidesOnDeactivate = false
 
-    let controller = SearchPanelViewController(session: session)
+    let controller = SearchPanelViewController(
+      session: session,
+      recordSearchHint: { [settings] in
+        settings.recordSearchHintPresentation()
+      }
+    )
     panel.onCloseShortcut = { [weak controller] event in
       controller?.handleCloseShortcut(event) ?? false
     }

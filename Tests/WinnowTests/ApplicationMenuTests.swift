@@ -27,4 +27,15 @@ final class ApplicationMenuTests: XCTestCase {
           && $0.keyEquivalentModifierMask.contains(.shift)
       })
   }
+
+  func testApplicationMenuProvidesSettingsShortcut() throws {
+    let menu = WinnowApp.makeMainMenu(application: NSApplication.shared)
+    let applicationMenu = try XCTUnwrap(menu.items.first?.submenu)
+    let settingsItem = try XCTUnwrap(
+      applicationMenu.items.first {
+        $0.action == #selector(AppDelegate.showSettings(_:))
+      })
+
+    XCTAssertEqual(settingsItem.keyEquivalent, ",")
+  }
 }

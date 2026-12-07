@@ -5,12 +5,12 @@ import XCTest
 @MainActor
 final class CloseCommandControllerTests: XCTestCase {
   private func withPreferences(
-    _ body: (CloseConfirmationPreferences) async throws -> Void
+    _ body: (SettingsStore) async throws -> Void
   ) async rethrows {
     let name = "CloseCommandTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: name)!
     defer { defaults.removePersistentDomain(forName: name) }
-    try await body(CloseConfirmationPreferences(defaults: defaults))
+    try await body(SettingsStore(defaults: defaults))
   }
 
   private let target = CloseCommandTarget.window(
@@ -26,11 +26,11 @@ final class CloseCommandControllerTests: XCTestCase {
       id: .tab(tab.id), kind: .tab, displayTitle: tab.title, window: parent, tab: tab)
     XCTAssertEqual(CloseCommandTarget(node: node), .tab(tab))
     XCTAssertEqual(CloseCommandTarget.tab(tab).actionTitle, "Close Tab")
-    await withPreferences { preferences in
-      preferences.requiresConfirmation = false
+    await withPreferences { settings in
+      settings.requiresCloseConfirmation = false
       var performed: CloseCommandTarget?
       let controller = CloseCommandController(
-        preferences: preferences,
+        settings: settings,
         confirm: { _ in .init(confirmed: true, suppressFutureConfirmation: false) },
         perform: { performed = $0 }, reportError: { _ in XCTFail() })
       await controller.close(.tab(tab)) {}
@@ -39,28 +39,28 @@ final class CloseCommandControllerTests: XCTestCase {
   }
 
   func testCancelDoesNotCloseHideOrPersistSuppression() async {
-    await withPreferences { preferences in
+    await withPreferences { settings in
       var performed = false
       var hidden = false
       let controller = CloseCommandController(
-        preferences: preferences,
+        settings: settings,
         confirm: { _ in .init(confirmed: false, suppressFutureConfirmation: true) },
         perform: { _ in performed = true },
         reportError: { _ in XCTFail("No operation should run") })
       await controller.close(target) { hidden = true }
       XCTAssertFalse(performed)
       XCTAssertFalse(hidden)
-      XCTAssertTrue(preferences.requiresConfirmation)
+      XCTAssertTrue(settings.requiresCloseConfirmation)
       XCTAssertFalse(controller.isHandlingClose)
     }
   }
 
   func testConfirmedSuppressionSkipsSubsequentConfirmationAndCanBeReenabled() async {
-    await withPreferences { preferences in
+    await withPreferences { settings in
       var prompts = 0
       var performed: [CloseCommandTarget] = []
       let controller = CloseCommandController(
-        preferences: preferences,
+        settings: settings,
         confirm: { _ in
           prompts += 1
           return .init(confirmed: true, suppressFutureConfirmation: true)
@@ -70,14 +70,14 @@ final class CloseCommandControllerTests: XCTestCase {
       await controller.close(target) {}
       XCTAssertEqual(prompts, 1)
       XCTAssertEqual(performed, [target, target])
-      preferences.requiresConfirmation = true
+      settings.requiresCloseConfirmation = true
       await controller.close(target) {}
       XCTAssertEqual(prompts, 2)
     }
   }
 
   func testConfirmationUsesCapturedTargetEvenWhenSelectionChanges() async throws {
-    try await withPreferences { preferences in
+    try await withPreferences { settings in
       let session = SearchSession()
       session.replaceWindows(with: [
         WindowItem(processIdentifier: 42, applicationName: "Editor", title: "First"),
@@ -88,7 +88,7 @@ final class CloseCommandControllerTests: XCTestCase {
       let original = try XCTUnwrap(CloseCommandTarget(node: session.selectedNode!))
       var performed: CloseCommandTarget?
       let controller = CloseCommandController(
-        preferences: preferences,
+        settings: settings,
         confirm: { presented in
           XCTAssertEqual(presented, original)
           session.selectNode(id: group.id)
@@ -97,7 +97,7 @@ final class CloseCommandControllerTests: XCTestCase {
         perform: { performed = $0 }, reportError: { _ in XCTFail() })
       await controller.close(original) {}
       XCTAssertEqual(performed, original)
-      XCTAssertTrue(preferences.requiresConfirmation)
+      XCTAssertTrue(settings.requiresCloseConfirmation)
       XCTAssertEqual(
         CloseCommandTarget(node: group),
         .application(name: "Editor", windows: group.children.compactMap(\.window)))
@@ -105,14 +105,14 @@ final class CloseCommandControllerTests: XCTestCase {
   }
 
   func testConcurrentCloseIsIgnoredAndFailureResetsBusyState() async {
-    await withPreferences { preferences in
-      preferences.requiresConfirmation = false
+    await withPreferences { settings in
+      settings.requiresCloseConfirmation = false
       let started = expectation(description: "close started")
       var continuation: CheckedContinuation<Void, Error>?
       var calls = 0
       var errors = 0
       let controller = CloseCommandController(
-        preferences: preferences,
+        settings: settings,
         confirm: { _ in
           XCTFail("Confirmation disabled")
           return .init(confirmed: false, suppressFutureConfirmation: false)

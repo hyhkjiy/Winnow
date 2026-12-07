@@ -10,8 +10,8 @@ final class OverlayCoordinatorTests: XCTestCase {
     let suite = "OverlayCloseTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    let preferences = CloseConfirmationPreferences(defaults: defaults)
-    preferences.requiresConfirmation = false
+    let settings = SettingsStore(defaults: defaults)
+    settings.requiresCloseConfirmation = false
     let windows = ["Alpha", "Beta", "Gamma"].enumerated().map { index, name in
       WindowItem(processIdentifier: pid_t(index + 10), applicationName: name, title: "Document")
     }
@@ -21,7 +21,7 @@ final class OverlayCoordinatorTests: XCTestCase {
     var scans = 0
     let session = SearchSession()
     let closer = CloseCommandController(
-      preferences: preferences,
+      settings: settings,
       confirm: { _ in
         XCTFail("Confirmation is disabled")
         return .init(confirmed: false, suppressFutureConfirmation: false)

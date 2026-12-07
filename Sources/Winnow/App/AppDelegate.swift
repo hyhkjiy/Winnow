@@ -40,19 +40,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self?.environment.overlayCoordinator.toggle()
     }
 
-    environment.settingsWindowController.onRequestAccessibility = { [weak self] in
-      guard let self else {
-        return
-      }
-      environment.permissionClient.requestAccess()
-    }
-    environment.settingsWindowController.onRequestScreenCapture = { [weak self] in
-      guard let self else {
-        return
-      }
-      environment.screenCapturePermissionClient.requestAccess()
-    }
-
     statusItemController = StatusItemController(
       onToggleOverlay: { [weak self] in
         self?.environment.overlayCoordinator.toggle()
@@ -60,18 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       onOpenSettings: { [weak self] in
         self?.environment.settingsWindowController.show()
       },
-      onRequestAccessibility: { [weak self] in
-        guard let self else {
-          return
-        }
-        environment.permissionClient.requestAccess()
-      },
-      onRequestScreenCapture: { [weak self] in
-        guard let self else {
-          return
-        }
-        environment.screenCapturePermissionClient.requestAccess()
-      },
+      permissionStatus: environment.permissionStatus,
       onDiscoverWindows: { [weak self] in
         guard let self else {
           return []
@@ -113,6 +89,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidBecomeActive(_ notification: Notification) {
     environment.windowEventMonitor.synchronizeRunningApplications()
+    environment.permissionStatus.refresh()
+    environment.settingsWindowController.refreshDynamicState()
     guard
       environment.overlayCoordinator.isVisible,
       environment.searchSession.phase == .accessibilityPermissionRequired
@@ -120,6 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return
     }
     environment.overlayCoordinator.refreshWindows()
+  }
+
+  @objc
+  func showSettings(_ sender: Any?) {
+    environment.settingsWindowController.show()
   }
 
   private func reconcileWindows() {

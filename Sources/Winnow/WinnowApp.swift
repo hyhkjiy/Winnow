@@ -41,22 +41,32 @@ enum WinnowApp {
       application.run()
       return
     }
-    let delegate = AppDelegate()
-
     application.setActivationPolicy(.accessory)
-    application.mainMenu = makeMainMenu(application: application)
+    let delegate = AppDelegate()
     application.delegate = delegate
+    application.mainMenu = makeMainMenu(application: application, settingsTarget: delegate)
     application.run()
 
     withExtendedLifetime(delegate) {}
   }
 
-  static func makeMainMenu(application: NSApplication) -> NSMenu {
+  static func makeMainMenu(
+    application: NSApplication,
+    settingsTarget: AnyObject? = nil
+  ) -> NSMenu {
     let mainMenu = NSMenu()
     let applicationMenuItem = NSMenuItem()
     let applicationMenu = NSMenu()
+    let settingsItem = NSMenuItem(
+      title: "设置…",
+      action: #selector(AppDelegate.showSettings(_:)),
+      keyEquivalent: ","
+    )
+    settingsItem.target = settingsTarget
+    applicationMenu.addItem(settingsItem)
+    applicationMenu.addItem(.separator())
     let quitItem = NSMenuItem(
-      title: "Quit Winnow",
+      title: "退出 Winnow",
       action: #selector(NSApplication.terminate(_:)),
       keyEquivalent: "q"
     )

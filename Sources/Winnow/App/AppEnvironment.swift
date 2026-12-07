@@ -8,6 +8,8 @@ final class AppEnvironment {
   let searchSession: SearchSession
   let overlayCoordinator: OverlayCoordinator
   let siteLibrary: SiteLibrary
+  let settingsStore: SettingsStore
+  let permissionStatus: PermissionStatusMonitor
   let settingsWindowController: SettingsWindowController
   let windowDiscovery: any WindowDiscovering
   let windowActivator: any WindowActivating
@@ -20,6 +22,8 @@ final class AppEnvironment {
     searchSession: SearchSession,
     overlayCoordinator: OverlayCoordinator,
     siteLibrary: SiteLibrary,
+    settingsStore: SettingsStore,
+    permissionStatus: PermissionStatusMonitor,
     settingsWindowController: SettingsWindowController,
     windowDiscovery: any WindowDiscovering,
     windowActivator: any WindowActivating,
@@ -31,6 +35,8 @@ final class AppEnvironment {
     self.searchSession = searchSession
     self.overlayCoordinator = overlayCoordinator
     self.siteLibrary = siteLibrary
+    self.settingsStore = settingsStore
+    self.permissionStatus = permissionStatus
     self.settingsWindowController = settingsWindowController
     self.windowDiscovery = windowDiscovery
     self.windowActivator = windowActivator
@@ -40,8 +46,13 @@ final class AppEnvironment {
   static func live() -> AppEnvironment {
     let permissionClient = AccessibilityPermissionClient()
     let screenCapturePermissionClient = ScreenCapturePermissionClient()
+    let settingsStore = SettingsStore()
+    let permissionStatus = PermissionStatusMonitor(
+      accessibilityClient: permissionClient,
+      screenCaptureClient: screenCapturePermissionClient
+    )
     let searchSession = SearchSession()
-    let siteLibrary = SiteLibrary()
+    let siteLibrary = SiteLibrary(settings: settingsStore)
     siteLibrary.onSitesChanged = { sites, usage in
       searchSession.replaceSites(with: sites, usage: usage)
     }
@@ -80,7 +91,7 @@ final class AppEnvironment {
       onRequestAccessibility: {
         permissionClient.requestAccess()
       },
-      closeCommandController: .live(browserTabs: browserTabs),
+      closeCommandController: .live(settings: settingsStore, browserTabs: browserTabs),
       onDiscoverTabs: { await browserTabs.discoverTabs() },
       onActivateTab: { try await browserTabs.activate($0) },
       onReloadSites: {
@@ -103,7 +114,8 @@ final class AppEnvironment {
         if let url = components?.url {
           NSWorkspace.shared.open(url)
         }
-      }
+      },
+      settings: settingsStore
     )
     siteLibrary.load()
 
@@ -114,9 +126,11 @@ final class AppEnvironment {
       searchSession: searchSession,
       overlayCoordinator: overlayCoordinator,
       siteLibrary: siteLibrary,
+      settingsStore: settingsStore,
+      permissionStatus: permissionStatus,
       settingsWindowController: SettingsWindowController(
-        permissionClient: permissionClient,
-        screenCapturePermissionClient: screenCapturePermissionClient,
+        permissionStatus: permissionStatus,
+        settings: settingsStore,
         siteLibrary: siteLibrary
       ),
       windowDiscovery: windowDiscovery,

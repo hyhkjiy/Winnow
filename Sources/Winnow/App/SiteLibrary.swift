@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 
 enum SiteStoragePaths {
   static var applicationSupportDirectory: URL {
@@ -13,42 +14,6 @@ enum SiteStoragePaths {
 
   static var defaultUsageURL: URL {
     applicationSupportDirectory.appendingPathComponent("site-usage.json")
-  }
-}
-
-final class SiteStoragePreferences {
-  static let shared = SiteStoragePreferences()
-
-  private let defaults: UserDefaults
-  private let catalogPathKey = "siteCatalogPath"
-  private let chromeDirectoryPathKey = "chromeBookmarkDirectoryPath"
-
-  init(defaults: UserDefaults = .standard) {
-    self.defaults = defaults
-  }
-
-  var catalogURL: URL {
-    get {
-      if let path = defaults.string(forKey: catalogPathKey), !path.isEmpty {
-        return URL(fileURLWithPath: path)
-      }
-      return SiteStoragePaths.defaultCatalogURL
-    }
-    set {
-      defaults.set(newValue.path, forKey: catalogPathKey)
-    }
-  }
-
-  var chromeBookmarkDirectoryURL: URL? {
-    get {
-      guard let path = defaults.string(forKey: chromeDirectoryPathKey), !path.isEmpty else {
-        return nil
-      }
-      return URL(fileURLWithPath: path, isDirectory: true)
-    }
-    set {
-      defaults.set(newValue?.path, forKey: chromeDirectoryPathKey)
-    }
   }
 }
 
@@ -141,6 +106,7 @@ enum SiteCatalogMerger {
 }
 
 @MainActor
+@Observable
 final class SiteLibrary {
   var onSitesChanged: (([SiteItem], [String: SiteUsage]) -> Void)?
 
@@ -153,12 +119,13 @@ final class SiteLibrary {
   private var store: JSONSiteStore
   private var usageFailed = false
   private var chromeBookmarkSites: [SiteItem] = []
-  private let preferences: SiteStoragePreferences
+  private let settings: SettingsStore
 
-  init(preferences: SiteStoragePreferences = .shared) {
-    self.preferences = preferences
-    chromeBookmarkDirectoryURL = preferences.chromeBookmarkDirectoryURL
-    catalogURL = preferences.catalogURL
+  init(settings: SettingsStore = .shared) {
+    self.settings = settings
+    chromeBookmarkDirectoryURL = settings.chromeBookmarkDirectoryURL
+    let catalogURL = settings.siteCatalogURL
+    self.catalogURL = catalogURL
     store = JSONSiteStore(
       catalogURL: catalogURL,
       usageURL: SiteStoragePaths.defaultUsageURL)
@@ -222,7 +189,7 @@ final class SiteLibrary {
       store = previousStore
       throw error
     }
-    preferences.catalogURL = url
+    settings.siteCatalogURL = url
     catalogURL = url
     store = newStore
     load()
@@ -276,7 +243,7 @@ final class SiteLibrary {
       throw SiteLibraryError.chromeDirectoryUnreadable(scan.errors.joined(separator: "；"))
     }
 
-    preferences.chromeBookmarkDirectoryURL = directory
+    settings.chromeBookmarkDirectoryURL = directory
     chromeBookmarkDirectoryURL = directory
     load(liveChromeScan: scan)
   }
@@ -339,11 +306,11 @@ final class SiteLibrary {
   var chromeBookmarkStatusText: String {
     switch chromeBookmarkAccessState {
     case .notGranted:
-      return "Chrome access not granted. Select Chrome's data folder."
+      return "尚未授权 Chrome 数据目录。"
     case .available:
-      return "Chrome access granted · \(chromeBookmarkSites.count) current bookmarks."
+      return "已授权，当前读取到 \(chromeBookmarkSites.count) 个书签。"
     case .failed(let detail):
-      return "Chrome access failed: \(detail)"
+      return "无法读取 Chrome 书签：\(detail)"
     }
   }
 }

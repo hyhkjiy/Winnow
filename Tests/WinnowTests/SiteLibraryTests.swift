@@ -69,9 +69,9 @@ final class SiteLibraryTests: XCTestCase {
     let chromeDirectory = try makeChromeDirectory(in: root)
 
     let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-    let preferences = SiteStoragePreferences(defaults: defaults)
-    preferences.catalogURL = root.appendingPathComponent("sites.json")
-    let library = SiteLibrary(preferences: preferences)
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    let library = SiteLibrary(settings: settings)
 
     library.load()
     XCTAssertEqual(library.chromeBookmarkAccessState, .notGranted)
@@ -81,12 +81,12 @@ final class SiteLibraryTests: XCTestCase {
 
     XCTAssertEqual(library.chromeBookmarkAccessState, .available)
     XCTAssertEqual(library.chromeBookmarkDirectoryURL, chromeDirectory)
-    XCTAssertEqual(preferences.chromeBookmarkDirectoryURL, chromeDirectory)
+    XCTAssertEqual(settings.chromeBookmarkDirectoryURL, chromeDirectory)
     let site = try XCTUnwrap(library.sites.first { $0.title == "Boat · 知舟" })
     XCTAssertEqual(site.url, "http://101.96.234.238:8087/#/port")
     XCTAssertEqual(site.group, "Bookmarks Bar / My Products")
     XCTAssertFalse(
-      FileManager.default.fileExists(atPath: preferences.catalogURL.path),
+      FileManager.default.fileExists(atPath: settings.siteCatalogURL.path),
       "Live bookmark scans must stay in memory; only an explicit import persists the catalog.")
   }
 
@@ -96,11 +96,11 @@ final class SiteLibraryTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: root) }
     let chromeDirectory = try makeChromeDirectory(in: root)
     let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-    let preferences = SiteStoragePreferences(defaults: defaults)
-    preferences.catalogURL = root.appendingPathComponent("sites.json")
-    preferences.chromeBookmarkDirectoryURL = chromeDirectory
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    settings.chromeBookmarkDirectoryURL = chromeDirectory
 
-    let library = SiteLibrary(preferences: preferences)
+    let library = SiteLibrary(settings: settings)
     library.load()
 
     XCTAssertEqual(library.chromeBookmarkDirectoryURL, chromeDirectory)
@@ -118,14 +118,14 @@ final class SiteLibraryTests: XCTestCase {
       withIntermediateDirectories: true
     )
     let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-    let preferences = SiteStoragePreferences(defaults: defaults)
-    preferences.catalogURL = root.appendingPathComponent("sites.json")
-    let library = SiteLibrary(preferences: preferences)
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    let library = SiteLibrary(settings: settings)
 
     XCTAssertThrowsError(try library.setChromeBookmarkDirectory(invalidDirectory))
 
     XCTAssertNil(library.chromeBookmarkDirectoryURL)
-    XCTAssertNil(preferences.chromeBookmarkDirectoryURL)
+    XCTAssertNil(settings.chromeBookmarkDirectoryURL)
   }
 
   @MainActor
@@ -137,9 +137,9 @@ final class SiteLibraryTests: XCTestCase {
     let secondDirectory = try makeChromeDirectory(
       in: root, name: "Chrome B", title: "Second", url: "https://second.example")
     let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-    let preferences = SiteStoragePreferences(defaults: defaults)
-    preferences.catalogURL = root.appendingPathComponent("sites.json")
-    let library = SiteLibrary(preferences: preferences)
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    let library = SiteLibrary(settings: settings)
 
     try library.setChromeBookmarkDirectory(firstDirectory)
     XCTAssertTrue(library.sites.contains { $0.title == "First" })
@@ -152,7 +152,7 @@ final class SiteLibraryTests: XCTestCase {
       library.scanChromeBookmarks(includeBackups: false))
     let catalog = try JSONDecoder().decode(
       SiteCatalog.self,
-      from: Data(contentsOf: preferences.catalogURL))
+      from: Data(contentsOf: settings.siteCatalogURL))
     XCTAssertFalse(catalog.sites.contains { $0.title == "First" })
     XCTAssertTrue(catalog.sites.contains { $0.title == "Second" })
   }
@@ -167,9 +167,9 @@ final class SiteLibraryTests: XCTestCase {
       .appendingPathComponent("Default", isDirectory: true)
       .appendingPathComponent("AccountBookmarks")
     let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
-    let preferences = SiteStoragePreferences(defaults: defaults)
-    preferences.catalogURL = root.appendingPathComponent("sites.json")
-    let library = SiteLibrary(preferences: preferences)
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    let library = SiteLibrary(settings: settings)
 
     try library.setChromeBookmarkDirectory(chromeDirectory)
     XCTAssertTrue(library.sites.contains { $0.title == "Boat · 知舟" })
@@ -188,7 +188,7 @@ final class SiteLibraryTests: XCTestCase {
     XCTAssertTrue(scan.sites.isEmpty)
     XCTAssertFalse(scan.errors.isEmpty)
     XCTAssertThrowsError(try library.importChromeBookmarks(scan))
-    XCTAssertFalse(FileManager.default.fileExists(atPath: preferences.catalogURL.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: settings.siteCatalogURL.path))
   }
 
   private func makeChromeDirectory(
