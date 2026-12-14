@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-y25w
-version: 2
+version: 3
 contract_version: 1
-last_transaction_id: tx-20261214T041935Z-18f11d1572fc2710
+last_transaction_id: c7cc4b55c7194debbbd2c6bcf773e283
 depends_on:
 - T-261214-jx0-z1pr
 title: 按 Bosun 负责人规则识别本人待验收和阻塞任务
@@ -41,20 +41,40 @@ acceptance:
   text: 模拟冲突或不支持的记录，显示来源限制且不误判为已处理。关闭 Bosun 后其他来源可用，核对台账与任务状态无写入。
   evidence_required: true
 delivery:
-  status: worktree
+  status: pushed
   worktree_branch: task/t-261214-jx0-y25w
-  updated_at: 2026-12-14T12:19:35+08:00
+  merge_commit: 823950781038d258c7060375e2e64e0df0742d94
+  pushed_commit: 823950781038d258c7060375e2e64e0df0742d94
+  change_manifest:
+    base_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
+    head_commit: 597aa2a36676f5fe2e0b3b7b16a40938406bec41
+    changed_files:
+    - status: M
+      path: Sources/Winnow/App/WorkIndex.swift
+    - status: M
+      path: Sources/Winnow/Core/Models/WorkItem.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift
+    - status: M
+      path: Sources/Winnow/WinnowApp.swift
+    - status: M
+      path: Tests/WinnowTests/BosunWorkSourceTests.swift
+    ignored_build_cache:
+    - .build/
+    commits:
+    - oid: 597aa2a36676f5fe2e0b3b7b16a40938406bec41
+      subject: 'fix(app): 对齐 Bosun 个人任务归属与来源警告'
+  updated_at: 2026-12-14T12:29:34+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s1ec818f103d98b1cbed0
-  display_name: james (codex-mcp-client)
+  id: codex:s8b418f1046872261d88
+  display_name: james (codex)
   email: hyhkjiy@163.com
-  client_name: codex-mcp-client
-  session_id: s1ec818f103d98b1cbed0
+  client_name: codex
+  session_id: s8b418f1046872261d88
   client_session:
     provider: codex
-    id: 01a272c6-9fb6-7f90-b349-cbbe4f41042f
-    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: mcp_meta
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: client_env
 created_at: 2026-12-14T12:13:14+08:00
-updated_at: 2026-12-14T12:19:35+08:00
+updated_at: 2026-12-14T12:29:34+08:00

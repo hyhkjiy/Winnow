@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "transaction_id": "c7cc4b55c7194debbbd2c6bcf773e283",
+  "task_id": "T-261214-jx0-y25w",
+  "operation": "delivery_update",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s8b418f1046872261d88",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s8b418f1046872261d88",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:29:34+08:00",
+  "note": "显式负责人优先、旧归属可见、work_block 判定与来源警告已合入。对照 Winnow 13 文件与 Bosun 160 文件固定快照，本人待验收分别 2/6，阻塞 0/0，ID 集合无差异，文件哈希一致。分支 253 项通过，主线 257 项含 1 跳过、0 失败，签名通过。Antigravity 间歇故障由 ey89 跟踪。",
+  "before_version": 2,
+  "after_version": 3,
+  "changes": {
+    "delivery": {
+      "before": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-y25w",
+        "updated_at": "2026-12-14T12:19:35+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-y25w",
+        "merge_commit": "823950781038d258c7060375e2e64e0df0742d94",
+        "pushed_commit": "823950781038d258c7060375e2e64e0df0742d94",
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "597aa2a36676f5fe2e0b3b7b16a40938406bec41",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/WinnowApp.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BosunWorkSourceTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "597aa2a36676f5fe2e0b3b7b16a40938406bec41",
+              "subject": "fix(app): 对齐 Bosun 个人任务归属与来源警告"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:29:34+08:00"
+      }
+    }
+  }
+}
