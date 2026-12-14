@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "transaction_id": "d7fd2490a99d4e00b3ff0c3928b53917",
+  "task_id": "T-261214-jx0-ny6x",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "codex:scc4e18f105a115060c50",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "scc4e18f105a115060c50",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:52:31+08:00",
+  "note": "勾选验收项 AC-2",
+  "before_version": 4,
+  "after_version": 5,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "以同项目两条同名会话和一条指向第 30 条以外目标的显式记录验证，在任务详情选取关联项，核对来源、原生 ID 和实际定位能力。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "构造一对多、重复关联和缺失 ID 样本，详情按身份去重并解释线索来源。不同工作区同号任务、标题相似或项目冲突时不自动绑定。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "原会话已失效或来源关闭时，用户能识别限制并继续查看任务。禁用 Bosun 后独立会话仍能搜索，导航不改变任务及验收状态。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "以同项目两条同名会话和一条指向第 30 条以外目标的显式记录验证，在任务详情选取关联项，核对来源、原生 ID 和实际定位能力。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "构造一对多、重复关联和缺失 ID 样本，详情按身份去重并解释线索来源。不同工作区同号任务、标题相似或项目冲突时不自动绑定。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "原会话已失效或来源关闭时，用户能识别限制并继续查看任务。禁用 Bosun 后独立会话仍能搜索，导航不改变任务及验收状态。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-2",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-2",
+        "summary": "多会话去重、缺失 ID、同号不同工作区、同名冲突及嵌套仓库隔离测试均通过。",
+        "command": "make test · WorkAssociationTests + 本机只读关联核验",
+        "result": "多会话去重、缺失 ID、同号不同工作区、同名冲突及嵌套仓库隔离测试均通过。",
+        "commit": "8905090ec78302b0bebadcc68f40342610f29c51",
+        "observed_at": "2026-12-14T04:52:31+00:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-2\",\"summary\":\"多会话去重、缺失 ID、同号不同工作区、同名冲突及嵌套仓库隔离测试均通过。\",\"command\":\"make test · WorkAssociationTests + 本机只读关联核验\",\"result\":\"多会话去重、缺失 ID、同号不同工作区、同名冲突及嵌套仓库隔离测试均通过。\",\"commit\":\"8905090ec78302b0bebadcc68f40342610f29c51\",\"observed_at\":\"2026-12-14T04:52:31+00:00\"}"
+}
