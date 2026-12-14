@@ -8,13 +8,17 @@ enum WinnowApp {
       var failed = false
       for source in WorkSource.allCases {
         do {
-          let items = try source.load(
+          let snapshot = try source.loadSnapshot(
             home: FileManager.default.homeDirectoryForCurrentUser, includeReplies: false)
+          let items = snapshot.items
           let counts = Dictionary(grouping: items, by: \.status)
           let summary = WorkStatus.allCases.compactMap { status in
             counts[status].map { "\(status.label) \($0.count)" }
           }
           print("\(source.rawValue) \(items.count) · \(summary.joined(separator: " · "))")
+          for warning in snapshot.warnings { print("\(source.rawValue) 来源受限 · \(warning)") }
+          let legacyCount = items.filter(\.assigneeLegacyFallback).count
+          if legacyCount > 0 { print("\(source.rawValue) 旧任务兼容归属 \(legacyCount)") }
         } catch {
           print("\(source.rawValue) 读取失败")
           failed = true

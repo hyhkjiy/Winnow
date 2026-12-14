@@ -29,8 +29,9 @@ final class BosunWorkSourceTests: XCTestCase {
       ["name": "重复注册", "path": first.path, "repo_root": first.path],
     ])
     let before = try Data(contentsOf: registry)
-    let items = try BosunWorkSource.load(home: home)
-    XCTAssertTrue(items.isEmpty)
+    let snapshot = try BosunWorkSource.snapshot(home: home)
+    XCTAssertTrue(snapshot.items.isEmpty)
+    XCTAssertTrue(snapshot.warnings.contains { $0.contains("无法确认本人身份") })
     XCTAssertEqual(try Data(contentsOf: registry), before)
   }
 
@@ -46,7 +47,9 @@ final class BosunWorkSourceTests: XCTestCase {
 
   func testUnsupportedSchemaDoesNotGuess() throws {
     try write([["name": "项目", "path": home.path]], schema: 99)
-    XCTAssertTrue(try BosunWorkSource.load(home: home).isEmpty)
+    let snapshot = try BosunWorkSource.snapshot(home: home)
+    XCTAssertTrue(snapshot.items.isEmpty)
+    XCTAssertEqual(snapshot.warnings, ["不支持的注册表版本"])
   }
 
   func testMalformedRegistryReportsFailure() throws {
@@ -84,27 +87,38 @@ final class BosunWorkSourceTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: registry), registryBefore)
   }
 
-  func testMissingIdentityOrAssigneeNeverUsesLastActor() throws {
+  func testLegacyOwnershipAndMissingPersonalIdentity() throws {
     let repo = try directory("repo")
     try task(
       repo, id: "legacy", status: "in_review", owner: nil,
       extra: "last_actor:\n  type: human\n  email: me@example.test")
     try write([project(repo)])
-    XCTAssertTrue(try BosunWorkSource.load(home: home).isEmpty)
+    let legacy = try BosunWorkSource.load(home: home)
+    XCTAssertEqual(legacy.count, 1)
+    XCTAssertEqual(legacy[0].status, .review)
+    XCTAssertTrue(legacy[0].assigneeLegacyFallback)
+    XCTAssertEqual(legacy[0].title, "验收任务")
     try task(repo, id: "owned", status: "in_review")
     try write([["name": "项目", "path": repo.path, "repo_root": repo.path]])
-    XCTAssertTrue(try BosunWorkSource.load(home: home).isEmpty)
+    let unknown = try BosunWorkSource.snapshot(home: home)
+    XCTAssertTrue(unknown.items.isEmpty)
+    XCTAssertTrue(unknown.warnings.contains { $0.contains("无法确认本人身份") })
   }
 
   func testSameTaskIDInDifferentProjectsDoesNotCollideAndDuplicateProjectIsIgnored() throws {
     let first = try directory("first")
     let second = try directory("second")
-    try write([project(first), project(first), project(second)])
-    try task(first, id: "same", status: "in_review")
-    try task(second, id: "same", status: "in_review")
+    var firstProject = project(first)
+    firstProject["workspace_key"] = "workspace:first"
+    var secondProject = project(second)
+    secondProject["workspace_key"] = "workspace:second"
+    try write([firstProject, firstProject, secondProject])
+    try task(first, id: "same", status: "in_review", workspace: "workspace:first")
+    try task(second, id: "same", status: "in_review", workspace: "workspace:second")
     let items = try BosunWorkSource.load(home: home)
     XCTAssertEqual(items.count, 2)
     XCTAssertEqual(Set(items.map(\.id)).count, 2)
+    XCTAssertEqual(Set(items.compactMap(\.workspaceKey)), ["workspace:first", "workspace:second"])
   }
 
   func testRepoRootAndCanonicalPathDetermineCheckoutInsteadOfProjectName() throws {
@@ -120,7 +134,7 @@ final class BosunWorkSourceTests: XCTestCase {
     XCTAssertEqual(try BosunWorkSource.load(home: home).count, 1)
   }
 
-  func testPartialHandoffAndUncheckedAcceptanceAreExplicitBlocks() throws {
+  func testHandoffAndAcceptanceReceiptsDoNotOverrideInboxStatus() throws {
     let repo = try directory("repo")
     try write([project(repo)])
     try task(
@@ -159,8 +173,7 @@ final class BosunWorkSourceTests: XCTestCase {
     )
     let items = try BosunWorkSource.load(home: home)
     XCTAssertEqual(items.count, 3)
-    XCTAssertEqual(items.filter { $0.status == .blocked }.count, 2)
-    XCTAssertEqual(items.first(where: { $0.id.hasSuffix(":cleared") })?.status, .review)
+    XCTAssertTrue(items.allSatisfy { $0.status == .review })
   }
 
   func testMalformedUnsupportedAndForeignSnapshotsAreSkippedIndependently() throws {
@@ -175,8 +188,10 @@ final class BosunWorkSourceTests: XCTestCase {
     try task(repo, id: "bad-date", status: "in_review", updated: "yesterday")
     try task(repo, id: "unsupported", status: "in_review", schema: 99)
     let items = try BosunWorkSource.load(home: home)
-    XCTAssertEqual(items.count, 1)
+    XCTAssertEqual(items.filter { $0.status == .review }.count, 1)
     XCTAssertEqual(items.first?.title, "修复\n引号\"")
+    XCTAssertEqual(items.count, 1)
+    XCTAssertFalse(try BosunWorkSource.snapshot(home: home).warnings.isEmpty)
   }
 
   func testTaskFilesAreUnchangedAndRenamedOrSymlinkedSnapshotsAreIgnored() throws {
@@ -192,8 +207,193 @@ final class BosunWorkSourceTests: XCTestCase {
       withDestinationURL: file)
     let broken = file.deletingLastPathComponent().appendingPathComponent("broken.yaml")
     try Data("not a task".utf8).write(to: broken)
-    XCTAssertEqual(try BosunWorkSource.load(home: home).count, 1)
+    let items = try BosunWorkSource.load(home: home)
+    XCTAssertEqual(items.filter { $0.status == .review }.count, 1)
+    XCTAssertEqual(items.count, 1)
+    XCTAssertFalse(try BosunWorkSource.snapshot(home: home).warnings.isEmpty)
     XCTAssertEqual(try Data(contentsOf: file), before)
+  }
+
+  func testOwnershipProjectionMatchesBosunSchemaOne() {
+    typealias Ownership = BosunWorkSource.Ownership
+    let me = "me@example.test"
+    let other = "other@example.test"
+    let actor = ["", "  type: agent", "  email: \(me)"]
+    let samples: [(String?, [String]?, [String]?, Ownership)] = [
+      ("本人", ["", "  email: \(me)"], actor, .explicit(me)),
+      ("他人优先", ["", "  email: \(other)"], actor, .explicit(other)),
+      ("显式未分配", ["", "  email: ''"], actor, .unassigned),
+      ("空对象", ["{}"], actor, .unassigned),
+      ("缺省邮箱", ["", "  display_name: 待分配"], actor, .unassigned),
+      ("兼容本人", nil, actor, .legacy(me)),
+      ("null 兼容", ["null"], actor, .legacy(me)),
+      ("波浪 null", ["~"], actor, .legacy(me)),
+      ("空 null", [""], actor, .legacy(me)),
+      ("兼容他人", nil, ["", "  type: human", "  email: \(other)"], .legacy(other)),
+      ("系统", nil, ["", "  type: system", "  email: \(me)"], .unassigned),
+      ("未知类型", nil, ["", "  type: future", "  email: \(me)"], .unresolved),
+      ("未知操作者", nil, nil, .unresolved),
+      ("操作者无邮箱", nil, ["", "  type: agent"], .unassigned),
+      ("损坏负责人", ["[]"], actor, .unresolved),
+      ("损坏邮箱", ["", "  email: []"], actor, .unresolved),
+    ]
+    for (name, assignee, lastActor, expected) in samples {
+      var fields: [String: [String]] = [:]
+      fields["assignee"] = assignee
+      fields["last_actor"] = lastActor
+      XCTAssertEqual(BosunWorkSource.ownership(fields), expected, name ?? "")
+    }
+  }
+
+  func testPersonalReviewAndBlockedSetsAndLegacyPresentation() throws {
+    let repo = try directory("repo")
+    var registration = project(repo)
+    registration["workspace_key"] = "workspace:test"
+    try write([registration])
+    let actor = "last_actor:\n  type: agent\n  email: me@example.test"
+    try task(repo, id: "explicit-me", status: "in_review", extra: actor)
+    try task(
+      repo, id: "explicit-other", status: "in_review", owner: "other@example.test", extra: actor)
+    try task(repo, id: "legacy-me", status: "in_review", owner: nil, extra: actor)
+    try task(
+      repo, id: "legacy-block", status: "todo", owner: nil,
+      extra: actor + "\nwork_block:\n  reason: 等待确认")
+    try task(
+      repo, id: "legacy-other", status: "in_review", owner: nil,
+      extra: "last_actor:\n  type: human\n  email: other@example.test")
+    try task(repo, id: "unassigned", status: "in_review", owner: "", extra: actor)
+    try task(repo, id: "foreign", status: "in_review", owner: nil, extra: actor, workspace: "other")
+    try task(repo, id: "unknown", status: "in_review", owner: nil)
+    let items = try BosunWorkSource.load(home: home)
+    XCTAssertEqual(
+      Set(items.filter { $0.status == .review }.map { $0.id.components(separatedBy: ":").last! }),
+      ["explicit-me", "legacy-me"])
+    XCTAssertEqual(
+      Set(items.filter { $0.status == .blocked }.map { $0.id.components(separatedBy: ":").last! }),
+      ["legacy-block"])
+    XCTAssertTrue(items.first { $0.id.hasSuffix(":legacy-me") }!.assigneeLegacyFallback)
+    XCTAssertEqual(items.first { $0.id.hasSuffix(":legacy-me") }!.title, "验收任务")
+    XCTAssertEqual(items.first { $0.id.hasSuffix(":explicit-me") }!.title, "验收任务")
+    XCTAssertEqual(items.count, 3)
+    XCTAssertTrue(
+      try BosunWorkSource.snapshot(home: home).warnings.contains {
+        $0.contains("无法解析的负责人")
+      })
+  }
+
+  func testNullAssigneeUsesLegacyButExplicitUnassignedDoesNot() throws {
+    let repo = try directory("repo")
+    try write([project(repo)])
+    let actor = "last_actor:\n  type: human\n  email: me@example.test"
+    try task(
+      repo, id: "null-owner", status: "in_review", owner: nil, extra: "assignee: null\n" + actor)
+    try task(
+      repo, id: "empty-owner", status: "in_review", owner: nil, extra: "assignee: {}\n" + actor)
+    let items = try BosunWorkSource.load(home: home)
+    XCTAssertEqual(items.count, 1)
+    XCTAssertTrue(items[0].id.hasSuffix(":null-owner"))
+  }
+
+  func testConflictMarkersAreLimitedAndDoNotHideValidTasks() throws {
+    let repo = try directory("repo")
+    try write([project(repo)])
+    try task(repo, id: "good", status: "in_review")
+    let conflict = try task(repo, id: "conflict", status: "in_review")
+    try Data("<<<<<<< local\nassignee: {}\n=======\nassignee: null\n>>>>>>> remote".utf8).write(
+      to: conflict)
+    let before = try Data(contentsOf: conflict)
+    let items = try BosunWorkSource.load(home: home)
+    XCTAssertEqual(items.filter { $0.status == .review }.count, 1)
+    XCTAssertEqual(items.count, 1)
+    XCTAssertTrue(try BosunWorkSource.snapshot(home: home).warnings.contains { $0.contains("冲突") })
+    XCTAssertEqual(try Data(contentsOf: conflict), before)
+  }
+
+  func testClosedAndCanceledTasksDoNotProduceWarnings() throws {
+    let repo = try directory("repo")
+    try write([project(repo)])
+    for status in ["done", "canceled", "archived"] {
+      try task(repo, id: status, status: status, owner: nil, title: "|-\n  历史标题", updated: "old")
+    }
+    let snapshot = try BosunWorkSource.snapshot(home: home)
+    XCTAssertTrue(snapshot.items.isEmpty)
+    XCTAssertTrue(snapshot.warnings.isEmpty)
+  }
+
+  @MainActor
+  func testSourceWarningsAndLegacyFlagDoNotPolluteTasksAndBosunCanBeDisabled() async throws {
+    let repo = try directory("repo")
+    try write([project(repo)])
+    let file = try task(
+      repo, id: "review", status: "in_review", owner: nil,
+      extra: "last_actor:\n  type: agent\n  email: me@example.test")
+    let unknown = try task(repo, id: "unknown", status: "in_review", owner: nil)
+    let before = try Data(contentsOf: file)
+    let registryBefore = try Data(contentsOf: registry)
+    let capturedHome = try XCTUnwrap(home)
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let session = SearchSession()
+    let index = WorkIndex(
+      session: session, defaults: defaults,
+      loadSnapshot: { source, _ in
+        if source == .bosun { return try BosunWorkSource.snapshot(home: capturedHome) }
+        return WorkSourceSnapshot(items: [
+          WorkItem(
+            source: source, id: "other", project: "项目",
+            title: "原任务", status: .running, updated: .distantPast)
+        ])
+      })
+    index.refresh()
+    try await eventually {
+      session.workItems.count == 4 && session.workWarning.contains("无法解析的负责人")
+    }
+    let legacy = try XCTUnwrap(session.workItems.first { $0.source == .bosun })
+    XCTAssertEqual(legacy.title, "验收任务")
+    XCTAssertTrue(legacy.assigneeLegacyFallback)
+    XCTAssertTrue(session.workWarning.contains("1 项按旧任务规则兼容归属"))
+    XCTAssertEqual(session.workItems.filter { $0.status == .review }.count, 1)
+    try FileManager.default.removeItem(at: unknown)
+    index.refresh()
+    try await eventually { !session.workWarning.contains("无法解析的负责人") }
+    XCTAssertEqual(session.workItems.count, 4)
+    XCTAssertTrue(session.workWarning.contains("旧任务规则兼容归属"))
+    index.toggle(.bosun)
+    try await eventually { session.workItems.count == 3 }
+    XCTAssertTrue(session.workItems.allSatisfy { $0.source != .bosun })
+    XCTAssertTrue(session.workWarning.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: file), before)
+    XCTAssertEqual(try Data(contentsOf: registry), registryBefore)
+  }
+
+  @MainActor
+  private func eventually(_ condition: () -> Bool) async throws {
+    for _ in 0..<100 {
+      if condition() { return }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTFail("来源加载未在预期时间内完成")
+  }
+
+  func testCapturedBosunSummaryMatchesSameSnapshot() throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let path = environment["WINNOW_BOSUN_SNAPSHOT_HOME"],
+      let expectedPath = environment["WINNOW_BOSUN_EXPECTED"]
+    else { throw XCTSkip("仅在实际 Bosun 快照对照时运行") }
+    let expected = try JSONDecoder().decode(
+      [String: Int].self,
+      from: Data(contentsOf: URL(fileURLWithPath: expectedPath)))
+    let snapshot = try BosunWorkSource.snapshot(home: URL(fileURLWithPath: path))
+    let items = snapshot.items
+    let actual = Dictionary(
+      uniqueKeysWithValues: items.map {
+        ($0.id, $0.status.rawValue)
+      })
+    XCTAssertEqual(actual, expected)
+    print(
+      "Bosun snapshot comparison: review=\(items.filter { $0.status == .review }.count), blocked=\(items.filter { $0.status == .blocked }.count), limitations=\(snapshot.warnings.count), differences=\(actual == expected ? 0 : 1)"
+    )
   }
 
   private var registry: URL {
