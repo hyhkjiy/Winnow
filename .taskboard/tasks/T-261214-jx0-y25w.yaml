@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-y25w
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: 5e381636e77542b8aee8808417adfc5b
+last_transaction_id: tx-20261214T041935Z-18f11d1572fc2710
 depends_on:
 - T-261214-jx0-z1pr
 title: 按 Bosun 负责人规则识别本人待验收和阻塞任务
@@ -19,13 +19,13 @@ description: |-
 
   - 显式负责人优先，仅在来源允许时应用旧任务兼容规则。保留工作区身份与任务 ID，区分兼容归属、无法解析和同步冲突。
   - 保持可选只读集成，禁止主动触发台账同步、认领、执行或验收。历史任务查询另行交付。
-status: todo
+status: in_progress
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
 workspace_key: github.com/hyhkjiy/Winnow
-base_commit: 24de4bc
+base_commit: fafd48e
 target_branch: main
 worktree_policy: create
 requires_git_delivery: true
@@ -41,19 +41,20 @@ acceptance:
   text: 模拟冲突或不支持的记录，显示来源限制且不误判为已处理。关闭 Bosun 后其他来源可用，核对台账与任务状态无写入。
   evidence_required: true
 delivery:
-  status: pending
+  status: worktree
   worktree_branch: task/t-261214-jx0-y25w
-  updated_at: 2026-12-14T12:13:14+08:00
+  updated_at: 2026-12-14T12:19:35+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
+  id: codex-mcp-client:s1ec818f103d98b1cbed0
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
   client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  session_id: s1ec818f103d98b1cbed0
   client_session:
     provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    id: 01a272c6-9fb6-7f90-b349-cbbe4f41042f
+    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:13:14+08:00
-updated_at: 2026-12-14T12:13:14+08:00
+updated_at: 2026-12-14T12:19:35+08:00

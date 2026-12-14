@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "transaction_id": "tx-20261214T041935Z-18f11d1572fc2710",
+  "task_id": "T-261214-jx0-y25w",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s1ec818f103d98b1cbed0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s1ec818f103d98b1cbed0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c6-9fb6-7f90-b349-cbbe4f41042f",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:19:35+08:00",
+  "note": "按用户授权由 Codex 实施；限定 BosunWorkSource 与归属测试，在 Bosun execution_root 验证并仅提交任务分支。",
+  "before_version": 1,
+  "after_version": 2,
+  "changes": {
+    "status": {
+      "before": "todo",
+      "after": "in_progress"
+    },
+    "delivery": {
+      "before": {
+        "status": "pending",
+        "worktree_branch": "task/t-261214-jx0-y25w",
+        "updated_at": "2026-12-14T12:13:14+08:00"
+      },
+      "after": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-y25w",
+        "updated_at": "2026-12-14T12:19:35+08:00"
+      }
+    },
+    "base_commit": {
+      "before": "24de4bc",
+      "after": "fafd48e"
+    }
+  }
+}
