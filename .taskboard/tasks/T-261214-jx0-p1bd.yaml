@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p1bd
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: 844a48263d47425c9bf9ac3f077a9959
+last_transaction_id: c98966f64e094ac0b5b8693c4e4231b3
 depends_on:
 - T-261214-jx0-z1pr
 title: 让全局弹窗首屏回到最近使用，按资源范围搜索
@@ -42,6 +42,7 @@ acceptance:
 - id: AC-3
   text: 覆盖 w、bm、s、t、p、@ 系列和会话、任务范围的空匹配，回车不会发起网页搜索。普通查询保留既有网页回退行为。
   evidence_required: true
+  checked: true
 - id: AC-4
   text: 在 macOS 双屏实测 ⌘1/2/3 仍分别选择全部、窗口、网站。Tab、Shift+Tab、方向键、中文组词和 Ctrl+Q 的适用对象符合原行为，后台插入结果时回车仍作用于原选中对象。
   evidence_required: true
@@ -87,4 +88,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:25+08:00
-updated_at: 2026-12-14T12:37:20+08:00
+updated_at: 2026-12-14T12:37:29+08:00
