@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p0zy
-version: 4
+version: 5
 contract_version: 1
-last_transaction_id: p0zy-results-20261214
+last_transaction_id: p0zy-partial-review-20261214
 depends_on:
 - T-261214-jx0-z1pr
 title: 用固定样本验证本机 Jev 对需回复事项的判断效果
@@ -23,7 +23,7 @@ description: |-
   ## 依赖与验证条件
 
   使用可信本机 Jev 和合成回复，记录模型、应用提交与配置。只做证据交付，使用本机服务的显式开关，避免采集用户会话。
-status: in_progress
+status: in_review
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -38,16 +38,50 @@ acceptance:
 - id: AC-1
   text: 经预览实际分类路径对 A–F 逐条记录真实输出和耗时。按 needs_reply 分值严格大于 no_reply 判正，列出 A–E 的命中、误报和漏报，F 单列；服务错误单列，不能计作分类正确。
   evidence_required: true
+  blocked_reason: A–F均连接失败，无真实评分，无法统计命中/误报/漏报
+  missing_capabilities:
+  - local_jev_model
+  - local_jev_service
+  unblock_hint: 恢复可信本机服务后重跑固定样本
 - id: AC-2
   text: 分别验证关闭开关、服务离线和返回无效数据，记录是否发出请求、原始状态是否可用、是否提示不可用及恢复表现。
   evidence_required: true
 - id: AC-3
   text: 在 Bosun 给出脱敏复现步骤、样本局限和继续使用或调整的建议。提交真实评分证据，模拟响应只用于故障场景。
   evidence_required: true
+  blocked_reason: 复现和建议已提交，但契约要求真实评分证据仍缺
+  missing_capabilities:
+  - local_jev_model
+  - local_jev_service
+  unblock_hint: 提交模型真实评分和A–E指标
 delivery:
   status: pending
   worktree_branch: task/t-261214-jx0-p0zy
   updated_at: 2026-12-14T12:12:26+08:00
+partial_handoff:
+  completed_and_verified: 原始提交 fafd48e 的隔离运行探针已验证开关关闭、真实连接失败、无效响应拒绝、原始未读和不可用提示、退避、显式切换恢复。固定A–F真实调用均连接失败，结果和耗时已评论留存；项目代码零改动。
+  blocked_items:
+  - acceptance_id: AC-1
+    blocked_reason: A–F均连接失败，无真实评分，无法统计命中/误报/漏报
+    missing_capabilities:
+    - local_jev_model
+    - local_jev_service
+    unblock_hint: 恢复可信本机服务后重跑固定样本
+  - acceptance_id: AC-3
+    blocked_reason: 复现和建议已提交，但契约要求真实评分证据仍缺
+    missing_capabilities:
+    - local_jev_model
+    - local_jev_service
+    unblock_hint: 提交模型真实评分和A–E指标
+  blocked_summary: 本机无可用 Jev 8000 服务，未找到可信安装和现有模型；无法取得真实模型评分。
+  missing_capabilities:
+  - local_jev_model
+  - local_jev_service
+  unblock_or_handoff: 提供/恢复已授权可信本机Jev与已有模型，记录模型版本和启动命令，在同一基线上重跑固定A–F；禁止用故障夹具代替评分。
+  remaining_acceptance_ids:
+  - AC-1
+  - AC-2
+  - AC-3
 last_actor:
   type: agent
   id: codex-mcp-client:s2c5418f103deab0f76d8
@@ -61,4 +95,4 @@ last_actor:
     host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:12:26+08:00
-updated_at: 2026-12-14T12:22:26+08:00
+updated_at: 2026-12-14T12:22:44+08:00
