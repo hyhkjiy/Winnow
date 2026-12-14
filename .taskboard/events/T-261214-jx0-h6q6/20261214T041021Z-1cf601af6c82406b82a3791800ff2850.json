@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "transaction_id": "1cf601af6c82406b82a3791800ff2850",
+  "task_id": "T-261214-jx0-h6q6",
+  "operation": "task_create",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s701518f1032a6ba80dc0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s701518f1032a6ba80dc0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:10:21+08:00",
+  "note": "创建任务",
+  "before_version": null,
+  "after_version": 1,
+  "changes": {
+    "status": {
+      "after": "todo"
+    },
+    "title": {
+      "after": "按单次请求保存已查看和稍后处理，到期或有新请求时重新提醒"
+    },
+    "task_type": {
+      "after": null
+    },
+    "tags": {
+      "after": []
+    },
+    "preferred_devices": {
+      "after": []
+    },
+    "preferred_cli": {
+      "after": null
+    },
+    "preferred_model": {
+      "after": null
+    },
+    "routing_reason": {
+      "after": null
+    },
+    "depends_on": {
+      "after": [
+        "T-261214-jx0-52ga"
+      ]
+    },
+    "description": {
+      "after": "## 目标\n\n用户现在无暇处理某次请求时，可在工作中心标记已查看、稍后处理或提前恢复。按普通优先级接在工作中心之后，减少重复检查并避免静默遗漏新请求。\n\n## 范围与约束\n\n- 个人状态绑定来源、资源与具体请求或结果版本，保留到本机重启后。已查看保留仍待答复的事实，稍后处理暂时移出当前待办，在独立视图中可查。\n- 统一向菜单栏和连续处理提供当前可处理集合。到期重查、来源暂不可用、来源已解除、新请求替换旧请求都要有可解释的结果。\n- 仅保存必要标识和时间等本机元数据。原生答复、已读回执、任务流转和验收由来源负责。"
+    },
+    "non_goals": {
+      "after": []
+    },
+    "acceptance": {
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "给同一会话的请求 A 标记已查看后仍能看到待答复状态。对 A 选择稍后处理并重启应用，A 仅在稍后视图可恢复，其他请求正常显示。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "用可控时间验证到期、提前恢复和跨休眠唤醒。仍有效的请求只恢复一次，已解除的请求不会复活，来源离线时提示待核实。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "A 暂缓期间在同一会话产生请求 B，B 立即进入可处理集合。重复读取同一请求或只变更标题不会产生新提醒。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "核对本地存储及来源写入记录，操作不保存回复正文，不改变外部阅读、授权和任务状态。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "contract_version": {
+      "after": 1
+    },
+    "priority": {
+      "after": "normal"
+    },
+    "assignee": {
+      "after": {
+        "display_name": "james (codex-mcp-client)",
+        "email": "hyhkjiy@163.com"
+      }
+    },
+    "target_branch": {
+      "after": "main"
+    },
+    "worktree_policy": {
+      "after": "create"
+    },
+    "requires_git_delivery": {
+      "after": true
+    },
+    "auto_run": {
+      "after": false
+    },
+    "capability_policy": {
+      "after": null
+    }
+  }
+}
