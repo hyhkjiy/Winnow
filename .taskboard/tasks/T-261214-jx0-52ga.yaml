@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-52ga
-version: 4
+version: 5
 contract_version: 1
-last_transaction_id: 9db9cfcfbf3b4269a0ad8ff4a35dd097
+last_transaction_id: 1febe6c2bb1e405183aed5fa77372155
 depends_on:
 - T-261214-jx0-p1bd
 title: 用独立工作中心持续浏览、筛选并定位跨项目工作
@@ -35,6 +35,7 @@ acceptance:
 - id: AC-2
   text: 在两个项目、两个来源、不同更新时间的样本中组合筛选，通过预期 ID 集合核对每个视图。已结束且未读的结果得到 Jev 推测后仍可从未读视图找到，详情区分别展示事实和推测。
   evidence_required: true
+  checked: true
 - id: AC-3
   text: 列表选中只更新详情，显式进入才导航。仅可启动应用的目标预先标明限制，窄窗口从详情返回可见原行。
   evidence_required: true
@@ -83,14 +84,14 @@ delivery:
   updated_at: 2026-12-14T12:30:44+08:00
 last_actor:
   type: agent
-  id: codex:s2c1818f10478f267bcd0
+  id: codex:sc4de18f104c8a0fc5bd0
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s2c1818f10478f267bcd0
+  session_id: sc4de18f104c8a0fc5bd0
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:54+08:00
-updated_at: 2026-12-14T12:30:54+08:00
+updated_at: 2026-12-14T12:36:54+08:00
