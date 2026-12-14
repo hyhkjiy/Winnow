@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-y25w
-version: 7
+version: 8
 contract_version: 1
-last_transaction_id: 1e601bdd786e47e38cdf0dbdff8def8f
+last_transaction_id: 29216bfb38dd42fb952c7f878385a3e1
 depends_on:
 - T-261214-jx0-z1pr
 title: 按 Bosun 负责人规则识别本人待验收和阻塞任务
@@ -19,7 +19,7 @@ description: |-
 
   - 显式负责人优先，仅在来源允许时应用旧任务兼容规则。保留工作区身份与任务 ID，区分兼容归属、无法解析和同步冲突。
   - 保持可选只读集成，禁止主动触发台账同步、认领、执行或验收。历史任务查询另行交付。
-status: in_review
+status: done
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
@@ -48,6 +48,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-y25w
   merge_commit: 823950781038d258c7060375e2e64e0df0742d94
   pushed_commit: 823950781038d258c7060375e2e64e0df0742d94
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 2d6a9bd9a7bd 追溯
   change_manifest:
     base_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
     head_commit: 597aa2a36676f5fe2e0b3b7b16a40938406bec41
@@ -70,14 +73,14 @@ delivery:
   updated_at: 2026-12-14T12:29:34+08:00
 last_actor:
   type: agent
-  id: codex:s11d0618f104fbfeae7ca8
+  id: codex:s1488318f10517c7b491a8
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s11d0618f104fbfeae7ca8
+  session_id: s1488318f10517c7b491a8
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:13:14+08:00
-updated_at: 2026-12-14T12:40:18+08:00
+updated_at: 2026-12-14T12:42:20+08:00

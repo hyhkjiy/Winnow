@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "transaction_id": "29216bfb38dd42fb952c7f878385a3e1",
+  "task_id": "T-261214-jx0-y25w",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s1488318f10517c7b491a8",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s1488318f10517c7b491a8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:42:20+08:00",
+  "note": "逐项核对验收证据，已确认交付提交包含在远端主线。",
+  "before_version": 7,
+  "after_version": 8,
+  "changes": {
+    "status": {
+      "before": "in_review",
+      "after": "done"
+    },
+    "delivery": {
+      "before": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-y25w",
+        "merge_commit": "823950781038d258c7060375e2e64e0df0742d94",
+        "pushed_commit": "823950781038d258c7060375e2e64e0df0742d94",
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "597aa2a36676f5fe2e0b3b7b16a40938406bec41",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/WinnowApp.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BosunWorkSourceTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "597aa2a36676f5fe2e0b3b7b16a40938406bec41",
+              "subject": "fix(app): 对齐 Bosun 个人任务归属与来源警告"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:29:34+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-y25w",
+        "merge_commit": "823950781038d258c7060375e2e64e0df0742d94",
+        "pushed_commit": "823950781038d258c7060375e2e64e0df0742d94",
+        "verification": {
+          "state": "verified",
+          "detail": "已核实合并与推送提交均可从远端目标分支 main 的 2d6a9bd9a7bd 追溯"
+        },
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "597aa2a36676f5fe2e0b3b7b16a40938406bec41",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/WinnowApp.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BosunWorkSourceTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "597aa2a36676f5fe2e0b3b7b16a40938406bec41",
+              "subject": "fix(app): 对齐 Bosun 个人任务归属与来源警告"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:29:34+08:00"
+      }
+    }
+  }
+}
