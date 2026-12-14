@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "transaction_id": "a312798473064140b3a99de1bb4c8b5b",
+  "task_id": "T-261214-jx0-7590",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s11d0618f104fbfeae7ca8",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s11d0618f104fbfeae7ca8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:40:35+08:00",
+  "note": "勾选验收项 AC-2",
+  "before_version": 5,
+  "after_version": 6,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "为可检索来源构造超过 30 条会话和一个非待处理历史任务，按项目、标题与原生 ID 找到边界外的目标，按 ID 核对无重复、无串项目。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "主动检索历史后清空查询，最近资源及待处理数量没有被旧记录污染。通过调用记录确认空查询和定时刷新不触发全历史扫描。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "令旧查询晚于新查询返回，再关闭来源或关闭弹窗，过期结果不会覆盖当前查询或重新出现。来源受限时可见覆盖提示，显式工作查询无结果时留在本机。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "为可检索来源构造超过 30 条会话和一个非待处理历史任务，按项目、标题与原生 ID 找到边界外的目标，按 ID 核对无重复、无串项目。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "主动检索历史后清空查询，最近资源及待处理数量没有被旧记录污染。通过调用记录确认空查询和定时刷新不触发全历史扫描。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "令旧查询晚于新查询返回，再关闭来源或关闭弹窗，过期结果不会覆盖当前查询或重新出现。来源受限时可见覆盖提示，显式工作查询无结果时留在本机。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-2",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-2",
+        "summary": "查询与近期数据隔离，清空和后台刷新不扫描历史、不修改队列。",
+        "command": "make test · WorkHistorySourceTests / WorkHistorySearchTests",
+        "result": "查询与近期数据隔离，清空和后台刷新不扫描历史、不修改队列。",
+        "commit": "8aed2beb6eed79dd0d13001e77842fac337492c3",
+        "observed_at": "2026-12-14T04:40:35+00:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-2\",\"summary\":\"查询与近期数据隔离，清空和后台刷新不扫描历史、不修改队列。\",\"command\":\"make test · WorkHistorySourceTests / WorkHistorySearchTests\",\"result\":\"查询与近期数据隔离，清空和后台刷新不扫描历史、不修改队列。\",\"commit\":\"8aed2beb6eed79dd0d13001e77842fac337492c3\",\"observed_at\":\"2026-12-14T04:40:35+00:00\"}"
+}

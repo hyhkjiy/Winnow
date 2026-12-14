@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-7590
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: 6b5ab48f6aa74a6ca332d117e3d93864
+last_transaction_id: a312798473064140b3a99de1bb4c8b5b
 depends_on:
 - T-261214-jx0-p1bd
 title: 主动搜索时按项目、标题或原生 ID 找回历史会话和任务
@@ -38,6 +38,7 @@ acceptance:
 - id: AC-2
   text: 主动检索历史后清空查询，最近资源及待处理数量没有被旧记录污染。通过调用记录确认空查询和定时刷新不触发全历史扫描。
   evidence_required: true
+  checked: true
 - id: AC-3
   text: 令旧查询晚于新查询返回，再关闭来源或关闭弹窗，过期结果不会覆盖当前查询或重新出现。来源受限时可见覆盖提示，显式工作查询无结果时留在本机。
   evidence_required: true
@@ -142,4 +143,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:13:42+08:00
-updated_at: 2026-12-14T12:40:27+08:00
+updated_at: 2026-12-14T12:40:35+08:00
