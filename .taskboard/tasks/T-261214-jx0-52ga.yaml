@@ -1,0 +1,63 @@
+schema_version: 1
+id: T-261214-jx0-52ga
+version: 1
+contract_version: 1
+last_transaction_id: e4896c2fc8ef4a8384185a9105a205c2
+depends_on:
+- T-261214-jx0-p1bd
+title: 用独立工作中心持续浏览、筛选并定位跨项目工作
+description: |-
+  ## 目标
+
+  多项目用户可以在副屏持续浏览工作，在主屏用 Launcher 找窗口。优先交付这个独立入口，为个人处置和菜单栏提供稳定的目标视图。
+
+  ## 范围与约束
+
+  - 从搜索弹窗的轻量入口及菜单栏打开同一个可调整大小的原生窗口。宽屏采用导航、列表、详情三栏，窄屏可从列表进入详情再返回。
+  - 提供待我处理、可能需回复、待验收、未读结果、运行中、全部会话视图，支持项目、来源和时间组合筛选。提供关注原因、依据、来源、更新时间及可用定位操作。
+  - 复用预览的工作索引和导航。执行、阅读、业务状态及推测可并存。来源未知、索引范围有限和暂不可用应可识别。窗口独立维护查询、滚动和选择。
+  - 默认只用元数据，正文判断沿用显式授权。稍后处理、新的请求采集方式和精确跳转能力另行交付。设计见 [产品文档](docs/product.md)。
+status: todo
+priority: high
+assignee:
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+workspace_key: github.com/hyhkjiy/Winnow
+base_commit: 24de4bc
+target_branch: main
+worktree_policy: create
+requires_git_delivery: true
+branch: task/t-261214-jx0-52ga
+acceptance:
+- id: AC-1
+  text: 实机从两个入口反复打开只出现一个工作中心。放到副屏后唤起和关闭搜索，工作中心筛选、选择和滚动位置保留。断开副屏后可在可用屏幕继续操作。
+  evidence_required: true
+- id: AC-2
+  text: 在两个项目、两个来源、不同更新时间的样本中组合筛选，通过预期 ID 集合核对每个视图。已结束且未读的结果得到 Jev 推测后仍可从未读视图找到，详情区分别展示事实和推测。
+  evidence_required: true
+- id: AC-3
+  text: 列表选中只更新详情，显式进入才导航。仅可启动应用的目标预先标明限制，窄窗口从详情返回可见原行。
+  evidence_required: true
+- id: AC-4
+  text: 模拟后台新增、重排、删除选中项，核对选择与详情身份一致。原项尚在时保持焦点，消失时选相邻项或清空详情。
+  evidence_required: true
+- id: AC-5
+  text: 关闭一个来源、模拟另一个来源读取失败或结果受限，其余内容可用，详情和空视图明确标出覆盖范围。
+  evidence_required: true
+delivery:
+  status: pending
+  worktree_branch: task/t-261214-jx0-52ga
+  updated_at: 2026-12-14T12:09:54+08:00
+last_actor:
+  type: agent
+  id: codex-mcp-client:s701518f1032a6ba80dc0
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+  client_name: codex-mcp-client
+  session_id: s701518f1032a6ba80dc0
+  client_session:
+    provider: codex
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: mcp_meta
+created_at: 2026-12-14T12:09:54+08:00
+updated_at: 2026-12-14T12:09:54+08:00
