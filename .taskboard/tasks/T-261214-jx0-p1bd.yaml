@@ -1,0 +1,66 @@
+schema_version: 1
+id: T-261214-jx0-p1bd
+version: 1
+contract_version: 1
+last_transaction_id: 5bd9f6d854d44512a2e5a2bd78da778c
+depends_on:
+- T-261214-jx0-z1pr
+title: 让全局弹窗首屏回到最近使用，按资源范围搜索
+description: |-
+  ## 现状
+
+  预览的 `SearchSession.makeDisplayEntries` 在空查询时把工作分组放在最近使用之前。多项目用户打开弹窗时，窗口和网站会被挤出首屏。
+
+  ## 目标
+
+  优先恢复 `Ctrl+Space` 快速到达目标的体验。按 [产品设计](docs/product.md) 提供全部、窗口、标签页、网站、会话、任务六个可见范围。书签归入网站，`bm` 可单独限定书签。
+
+  ## 范围与约束
+
+  - 空查询以最近资源为主，工作动态保留轻量入口，先复用已有工作列表，独立窗口交付后由工作中心任务接管入口。
+  - 全部范围跨来源查找，显式切换时保留关键词、显示有效范围，区分同名窗口、页签与会话。保留前缀、本地查询边界、中文输入法和多屏单输入焦点。
+  - 使用已有索引，历史扩展另行交付。高优先级来自每次唤起都受到混排影响。
+status: todo
+priority: high
+assignee:
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+workspace_key: github.com/hyhkjiy/Winnow
+base_commit: 24de4bc
+target_branch: main
+worktree_policy: create
+requires_git_delivery: true
+branch: task/t-261214-jx0-p1bd
+acceptance:
+- id: AC-1
+  text: 构造两个各三条的工作分组及最近窗口、网站，实机唤起时首屏可选最近资源且无需滚过工作列表。关闭重开恢复全部和空查询。
+  evidence_required: true
+- id: AC-2
+  text: 用同名窗口、标签页、书签、会话及任务夹具测试，全部能找到各类型，逐一切换五个限定范围后关键词保留且只出现相应目标，bm 仅返回书签。
+  evidence_required: true
+- id: AC-3
+  text: 覆盖 w、bm、s、t、p、@ 系列和会话、任务范围的空匹配，回车不会发起网页搜索。普通查询保留既有网页回退行为。
+  evidence_required: true
+- id: AC-4
+  text: 在 macOS 双屏实测 ⌘1/2/3 仍分别选择全部、窗口、网站。Tab、Shift+Tab、方向键、中文组词和 Ctrl+Q 的适用对象符合原行为，后台插入结果时回车仍作用于原选中对象。
+  evidence_required: true
+- id: AC-5
+  text: 模拟窗口权限缺失且有工作结果，用户能看见窗口权限提示并操作可用来源。全部工作源关闭后窗口、标签页和网站仍可搜索。
+  evidence_required: true
+delivery:
+  status: pending
+  worktree_branch: task/t-261214-jx0-p1bd
+  updated_at: 2026-12-14T12:09:25+08:00
+last_actor:
+  type: agent
+  id: codex-mcp-client:s701518f1032a6ba80dc0
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+  client_name: codex-mcp-client
+  session_id: s701518f1032a6ba80dc0
+  client_session:
+    provider: codex
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: mcp_meta
+created_at: 2026-12-14T12:09:25+08:00
+updated_at: 2026-12-14T12:09:25+08:00
