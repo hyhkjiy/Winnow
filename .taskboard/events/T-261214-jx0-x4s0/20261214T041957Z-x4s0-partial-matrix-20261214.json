@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "transaction_id": "x4s0-partial-matrix-20261214",
+  "task_id": "T-261214-jx0-x4s0",
+  "operation": "task_comment",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s1591a18f103c07f715ed8",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s1591a18f103c07f715ed8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c5-2182-7051-91b7-95586834a3f6",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:19:57+08:00",
+  "note": "添加评论",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {},
+  "body": "## 部分能力矩阵与复现依据\n\n- 等待输入：本轮不可验证；没有已确认的可控桌面输入请求样本，未主动发消息/代答。不可用未读或 completed 代替等待输入。\n- 审批：本轮不可验证；未创建真实授权；无 request_id、审批进入和解除的原界面对照样本。不能证明请求级去重/撤销。\n- 普通完成/晚接入：桌面专用 wait_threads 条件可用。对本项目线程 01a27261-c831-7082-b221-84f99397e0a0，首次无游标观察返回 turnCompleted，turn_id=01a272ab-a77f-7090-b8d0-12f31152fc40，status=completed，completedAt=1797220266，cursor=5f2cf486-be57-401a-86aa-5213a6aadfaa:1。带该 afterCursor 再观察返回 wake=null/changed=false；丢弃游标再次观察则重发同一 turnCompleted/changed=true。仅证明工具调用层晚接入与游标复用；未做传输断线/应用重启实验，不等价于第三方 Winnow 获得桌面事件订阅能力。\n- 解除：本轮不可验证；completed 是完成信号，不能充当某审批/输入 request 的解除证据。未观察到可关联 request_id 的 pending→resolved。\n- 跳转：仅核实宿主 Info.plist 注册 codex scheme，现有代码生成 codex://threads/<id>。UI 访问被安全策略拒绝，因此未执行两个相近标题+失效 ID 的落点实验；未宣称 URL 受理、应用激活、指定线程可操作任一项已验证。\n\n## 复核步骤（均不读取会话正文）\n\n1. 使用 sqlite3 只读连接 state_5.sqlite 与 thread_history_1.sqlite（Python sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)）；按上述 thread_id 精确过滤，SELECT turn_id,status,completed_at FROM thread_turns WHERE thread_id=? ORDER BY rollout_ordinal DESC LIMIT 1。该线程投影为 interrupted/1797215345；与桌面接口的 completed/1797220266 不一致。\n2. 用 wait_threads targets=[{hostId:'local',threadId:上述ID}] timeoutMs=1，分别无 afterCursor、带返回 cursor、再无 cursor；只保留 thread/latestTurn/cursor/changed/wake，忽略接口附带正文。比较 thread_id+turn_id，避免把重放算成新通知。\n3. 桌面源区分：state_5.threads 用 source='vscode' 且 originator IN ('Codex Desktop','codex_work_desktop')，当前调查执行线程 source 实为 subagent JSON，并非独立桌面根线程，不把自身当桌面测试样本。PATH CLI 亦不是桌面现有会话观察端。\n\n## 下一步接入建议（推断，未实施）\n\nSQLite 降级显示运行/结束/未知及证据时间；不计入确定的等待处理数。专用接口的完成重放以 host+thread+turn 去重，cursor 需处理失效；审批/输入必须另取有 request_id 的权威快照和 resolved 事件后才计数。跳转在可观测界面取得目标线程身份后才称已定位，否则仅记尝试打开。需要不触发真实授权的桌面测试夹具、两个相近标题线程及失效ID、可用的原界面核验通道，再补 AC-1～4。\n\n本轮无验收项通过；未改代码/配置、未读 CLAUDE.md、未创建测试线程或新审批。"
+}
