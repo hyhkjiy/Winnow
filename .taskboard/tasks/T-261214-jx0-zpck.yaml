@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-zpck
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: d315fe383cac46f7afdb5fb8c9874f8d
+last_transaction_id: a3cf7d228a764d1baf60685e9cfe4afb
 depends_on:
 - T-261214-jx0-52ga
 title: 在菜单栏安静提示明确待处理数量与来源异常
@@ -39,6 +39,7 @@ acceptance:
 - id: AC-3
   text: 模拟零条结果且单源读取失败，菜单可见故障来源和范围；恢复后警示消失，主动关闭来源不报故障。
   evidence_required: true
+  checked: true
 - id: AC-4
   text: 在另一应用输入中文时触发状态更新，焦点和组词保持。实测原搜索入口、处理下一项和返回操作仍可用。
   evidence_required: true
@@ -85,4 +86,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:10:47+08:00
-updated_at: 2026-12-14T12:36:36+08:00
+updated_at: 2026-12-14T12:36:45+08:00
