@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-z1pr
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: 56f81c4aa0f147f58137bc4615aa7f38
+last_transaction_id: 679fdc91d1fd4b07982b3354280723c7
 title: 将工作动态预览与产品设计交付到可复现的主线基线
 description: |-
   ## 现状
@@ -44,6 +44,7 @@ acceptance:
 - id: AC-3
   text: 用构建产物运行 --diagnose-work，逐源输出计数或明确的不可用结果。用夹具复核单源失败时其他来源和窗口搜索可用，诊断不调用 Jev 或启动外部应用。
   evidence_required: true
+  checked: true
 - id: AC-4
   text: 核对 README 的预览说明与 docs/product.md 目标设计可相互访问，已实现的混排首页与目标独立窗口有明确区分。
   evidence_required: true
@@ -124,4 +125,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:08:58+08:00
-updated_at: 2026-12-14T12:21:30+08:00
+updated_at: 2026-12-14T12:21:38+08:00
