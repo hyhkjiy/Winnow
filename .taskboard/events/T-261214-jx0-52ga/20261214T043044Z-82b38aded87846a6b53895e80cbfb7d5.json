@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "transaction_id": "82b38aded87846a6b53895e80cbfb7d5",
+  "task_id": "T-261214-jx0-52ga",
+  "operation": "delivery_update",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s2c1818f10478f267bcd0",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s2c1818f10478f267bcd0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:30:44+08:00",
+  "note": "工作中心双入口共享控制器，独立筛选与浏览。主线 260 项含 1 条快照对照跳过，0 失败，签名通过。实测 AppKit 搜索回车与打开目标分离，480/1080 宽度、模拟断屏通知、六视图 ID、组合筛选、Jev 推测保留未读、相邻选择与来源提示通过。物理拔屏、连续副屏滚动和真实菜单焦点待手工复验。",
+  "before_version": 2,
+  "after_version": 3,
+  "changes": {
+    "delivery": {
+      "before": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-52ga",
+        "updated_at": "2026-12-14T12:26:25+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-52ga",
+        "merge_commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+        "pushed_commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+        "change_manifest": {
+          "base_commit": "94dc32961f369694672b078c3042498411835def",
+          "head_commit": "053f18b9155aee9999374f7d1c54ff9a99e6c051",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterModel.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterWindowController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkNavigation.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkCenterTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "053f18b9155aee9999374f7d1c54ff9a99e6c051",
+              "subject": "feat(app): 从搜索和菜单打开独立工作中心并保留浏览状态"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:30:44+08:00"
+      }
+    }
+  }
+}

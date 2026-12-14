@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-52ga
-version: 2
+version: 3
 contract_version: 1
-last_transaction_id: 0f4e68ea773644fa9ebc2e14a5326810
+last_transaction_id: 82b38aded87846a6b53895e80cbfb7d5
 depends_on:
 - T-261214-jx0-p1bd
 title: 用独立工作中心持续浏览、筛选并定位跨项目工作
@@ -45,19 +45,52 @@ acceptance:
   text: 关闭一个来源、模拟另一个来源读取失败或结果受限，其余内容可用，详情和空视图明确标出覆盖范围。
   evidence_required: true
 delivery:
-  status: worktree
+  status: pushed
   worktree_branch: task/t-261214-jx0-52ga
-  updated_at: 2026-12-14T12:26:25+08:00
+  merge_commit: 573f59ccd93196003879fd0633b5a9daf0ddcc47
+  pushed_commit: 573f59ccd93196003879fd0633b5a9daf0ddcc47
+  change_manifest:
+    base_commit: 94dc32961f369694672b078c3042498411835def
+    head_commit: 053f18b9155aee9999374f7d1c54ff9a99e6c051
+    changed_files:
+    - status: A
+      path: Sources/Winnow/App/WorkCenterModel.swift
+    - status: A
+      path: Sources/Winnow/App/WorkCenterView.swift
+    - status: A
+      path: Sources/Winnow/App/WorkCenterWindowController.swift
+    - status: M
+      path: Sources/Winnow/App/WorkIndex.swift
+    - status: M
+      path: Sources/Winnow/App/WorkNavigation.swift
+    - status: M
+      path: Sources/Winnow/Core/Models/WorkItem.swift
+    - status: M
+      path: Sources/Winnow/Features/Overlay/SearchPanelViewController.swift
+    - status: M
+      path: Sources/Winnow/Features/Search/SearchSession.swift
+    - status: M
+      path: Tests/WinnowTests/LauncherScopeTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkCenterTests.swift
+    - status: M
+      path: Tests/WinnowTests/WorkSearchTests.swift
+    ignored_build_cache:
+    - .build/
+    commits:
+    - oid: 053f18b9155aee9999374f7d1c54ff9a99e6c051
+      subject: 'feat(app): 从搜索和菜单打开独立工作中心并保留浏览状态'
+  updated_at: 2026-12-14T12:30:44+08:00
 last_actor:
   type: agent
-  id: codex:s1221618f1043c938e4d00
+  id: codex:s2c1818f10478f267bcd0
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s1221618f1043c938e4d00
+  session_id: s2c1818f10478f267bcd0
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:54+08:00
-updated_at: 2026-12-14T12:26:25+08:00
+updated_at: 2026-12-14T12:30:44+08:00
