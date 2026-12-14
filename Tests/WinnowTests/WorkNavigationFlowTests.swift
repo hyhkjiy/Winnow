@@ -1,0 +1,191 @@
+import XCTest
+
+@testable import Winnow
+
+@MainActor
+final class WorkNavigationFlowTests: XCTestCase {
+  private func item(
+    _ id: String, _ status: WorkStatus = .waiting, time: TimeInterval = 1,
+    linked: Bool = false
+  ) -> WorkItem {
+    WorkItem(
+      source: .codex, id: id, project: "项目 \(id)", title: "工作 \(id)", status: status,
+      updated: Date(timeIntervalSince1970: time),
+      url: linked ? URL(string: "codex://threads/\(id)") : nil)
+  }
+
+  func testAppOnlyThenLinkedRequestSkipsOrdinaryAndInferredResults() async {
+    let harness = Harness()
+    let a = item("A")
+    let b = item("B", .blocked, linked: true)
+    let c = item("C", .unread)
+    var possible = item("P", .possible)
+    possible.observedStatus = .unread
+    let items = [a, b, c, possible, item("R", .review)]
+    harness.flow.next(items)
+    XCTAssertEqual(harness.events, ["capture", "center"])
+    XCTAssertEqual(harness.shown.last?.1, a.key)
+    XCTAssertTrue(harness.opened.isEmpty)
+    harness.flow.next(items)
+    await harness.settle()
+    XCTAssertEqual(harness.opened, [b])
+    XCTAssertTrue(harness.feedback.last?.title.contains("定位未确认") == true)
+    XCTAssertEqual(harness.feedback.last?.item?.factStatus, .blocked)
+    XCTAssertEqual(harness.captures, 1)
+    harness.flow.next(items)
+    await harness.settle()
+    XCTAssertEqual(harness.restores, 1)
+    XCTAssertFalse(harness.flow.isActive)
+    XCTAssertEqual(harness.feedback.last?.title, "已返回原窗口")
+    // Ending the batch clears its skips. The source request was never resolved locally.
+    harness.flow.next(items)
+    XCTAssertEqual(harness.shown.last?.1, a.key)
+    XCTAssertEqual(harness.captures, 2)
+  }
+
+  func testNewRequestVersionReentersWithoutRevisitingOlderVersion() async {
+    let harness = Harness()
+    let old = item("A")
+    let new = item("A", time: 2)
+    let b = item("B")
+    harness.flow.next([old, b])
+    harness.flow.next([new, b])
+    XCTAssertEqual(harness.shown.map { $0.1 }, [old.key, new.key])
+    harness.flow.next([old, b])
+    XCTAssertEqual(harness.shown.last?.1, b.key)
+    // A factual transition to a blocked request also counts as a new version.
+    harness.flow.next([item("A", .blocked, time: 2), b])
+    XCTAssertEqual(harness.shown.last?.1, new.key)
+  }
+
+  func testFailedLinkRetainsCluesAndRetryButNextAdvances() async {
+    let harness = Harness()
+    harness.result = .failed("链接处理失败")
+    let a = item("A", linked: true)
+    let b = item("B")
+    harness.flow.next([a, b])
+    await harness.settle()
+    XCTAssertEqual(harness.feedback.last?.title, "打开失败")
+    XCTAssertTrue(harness.feedback.last?.canRetry == true)
+    XCTAssertTrue(harness.feedback.last?.targetClues.contains(a.url!.absoluteString) == true)
+    XCTAssertEqual(harness.feedback.last?.item, a)
+    harness.flow.open(a)
+    await harness.settle()
+    XCTAssertEqual(harness.opened.count, 2)
+    harness.flow.next([a, b])
+    XCTAssertEqual(harness.shown.last?.1, b.key)
+  }
+
+  func testApplicationOpenDoesNotConfirmPositionOrStartBatch() async {
+    let harness = Harness()
+    harness.result = .applicationOpened
+    let a = item("A")
+    harness.flow.open(a)
+    await harness.settle()
+    XCTAssertTrue(harness.feedback.last?.title.contains("尚未定位") == true)
+    XCTAssertEqual(harness.feedback.last?.item, a)
+    XCTAssertFalse(harness.flow.isActive)
+    XCTAssertEqual(harness.captures, 0)
+  }
+
+  func testRapidNextOpenAndReturnShareOneBusyGate() async {
+    let harness = Harness()
+    harness.holdOpen = true
+    let a = item("A", linked: true)
+    let b = item("B", linked: true)
+    harness.flow.next([a, b])
+    XCTAssertTrue(harness.flow.isBusy)
+    harness.flow.next([a, b])
+    harness.flow.open(a)
+    harness.flow.goBack()
+    while harness.openContinuation == nil { await Task.yield() }
+    XCTAssertEqual(harness.opened, [a])
+    XCTAssertEqual(harness.restores, 0)
+    harness.openContinuation?.resume()
+    await harness.settle()
+    harness.holdReturn = true
+    harness.flow.goBack()
+    harness.flow.goBack()
+    harness.flow.next([a, b])
+    while harness.returnContinuation == nil { await Task.yield() }
+    XCTAssertEqual(harness.restores, 1)
+    XCTAssertEqual(harness.opened, [a])
+    harness.returnContinuation?.resume()
+    await harness.settle()
+    XCTAssertFalse(harness.flow.isActive)
+  }
+
+  func testEmptyAndUnreadOnlyExplainScopeWithoutCapturingOrigin() async {
+    let harness = Harness()
+    harness.flow.next([])
+    XCTAssertEqual(harness.shown.last?.0, .attention)
+    harness.flow.next([item("U", .unread)], hasUnread: true)
+    XCTAssertEqual(harness.shown.last?.0, .unread)
+    XCTAssertTrue(harness.feedback.last?.message.contains("明确等你回答和需干预") == true)
+    XCTAssertEqual(harness.captures, 0)
+    XCTAssertFalse(harness.flow.isActive)
+  }
+
+  func testMidBatchReturnClearsSkipsEvenWhenOriginUnavailable() async {
+    let harness = Harness()
+    harness.returnResult = .applicationOnly
+    let a = item("A")
+    let b = item("B")
+    harness.flow.next([a, b])
+    harness.flow.goBack()
+    await harness.settle()
+    XCTAssertTrue(harness.feedback.last?.title.contains("原窗口未确认") == true)
+    harness.flow.next([a, b])
+    XCTAssertEqual(harness.shown.last?.1, a.key)
+  }
+}
+
+@MainActor
+private final class Harness {
+  var result = WorkOpenResult.linkDispatched
+  var returnResult = WorkWindowReturnResult.restored
+  var captures = 0
+  var restores = 0
+  var opened: [WorkItem] = []
+  var shown: [(WorkCenterSection, String?)] = []
+  var feedback: [WorkNavigationFeedback] = []
+  var events: [String] = []
+  var holdOpen = false
+  var holdReturn = false
+  var openContinuation: CheckedContinuation<Void, Never>?
+  var returnContinuation: CheckedContinuation<Void, Never>?
+
+  lazy var flow = WorkNavigationFlow(
+    captureOrigin: {
+      self.captures += 1
+      self.events.append("capture")
+      return WorkNavigationOrigin(
+        processIdentifier: 42, bundleIdentifier: "test", launchDate: nil, window: nil)
+    },
+    restoreOrigin: { _ in
+      self.restores += 1
+      if self.holdReturn {
+        await withCheckedContinuation { self.returnContinuation = $0 }
+      }
+      return self.returnResult
+    },
+    openItem: { item in
+      self.opened.append(item)
+      if self.holdOpen {
+        await withCheckedContinuation { self.openContinuation = $0 }
+      }
+      return self.result
+    },
+    showCenter: {
+      self.events.append("center")
+      self.shown.append(($0, $1))
+    }, hide: {}, present: { self.feedback.append($0) })
+
+  func settle(file: StaticString = #filePath, line: UInt = #line) async {
+    for _ in 0..<1000 {
+      if !flow.isBusy { return }
+      await Task.yield()
+    }
+    XCTFail("导航操作未完成", file: file, line: line)
+  }
+}

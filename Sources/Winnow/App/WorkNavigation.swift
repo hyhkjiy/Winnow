@@ -11,10 +11,25 @@ final class WorkNavigation: NSObject {
   private let nextKey = GlobalHotKeyManager(identifier: 2)
   private var center: WorkCenterWindowController?
   private var timer: Timer?
-  private var visited: [String: Date] = [:]
-  private var origin: NSRunningApplication?
-  private var originWindow: WindowItem?
-  private var opening = false
+  private let notice = WorkNavigationNoticeController()
+  private var externalOrigin: WorkNavigationOrigin?
+  private lazy var flow = WorkNavigationFlow(
+    captureOrigin: { [weak self] in
+      self?.rememberExternalOrigin()
+      return self?.externalOrigin
+    },
+    restoreOrigin: { [environment] in
+      await WorkWindowReturn.live(environment: environment).restore($0)
+    },
+    openItem: { await WorkItemOpener.live.open($0) },
+    showCenter: { [weak self] section, key in self?.showCenter(section, selecting: key) },
+    hide: { [weak self] in
+      guard let self else { return }
+      if overlay.isVisible { overlay.hide() }
+      center?.window?.orderOut(nil)
+      notice.close()
+    },
+    present: { [weak self] in self?.present($0) })
   private var session: SearchSession { environment.searchSession }
   private var overlay: OverlayCoordinator { environment.overlayCoordinator }
 
@@ -40,6 +55,7 @@ final class WorkNavigation: NSObject {
   func stop() {
     timer?.invalidate()
     nextKey.unregister()
+    notice.close()
   }
 
   private func configureMenu() {
@@ -99,7 +115,16 @@ final class WorkNavigation: NSObject {
     showCenter(section)
   }
 
+  private func rememberExternalOrigin() {
+    guard
+      NSWorkspace.shared.frontmostApplication?.processIdentifier
+        != ProcessInfo.processInfo.processIdentifier
+    else { return }
+    externalOrigin = WorkNavigationOrigin.capture()
+  }
+
   private func showCenter(_ section: WorkCenterSection, selecting key: String? = nil) {
+    rememberExternalOrigin()
     showAll()
     center?.model.focus(section, selecting: key)
   }
@@ -116,10 +141,11 @@ final class WorkNavigation: NSObject {
     index.toggle(source)
     sender.state = (source.map(index.enabled) ?? index.usesJev) ? .on : .off
     updateCenter()
-    visited.removeAll()
+    flow.resetSkipped()
   }
 
   @objc private func showAll() {
+    rememberExternalOrigin()
     if overlay.isVisible { overlay.hide() }
     if center == nil {
       center = WorkCenterWindowController { [weak self] item in self?.open(item) }
@@ -137,92 +163,21 @@ final class WorkNavigation: NSObject {
   }
 
   @objc private func next() {
-    guard !opening else { return }
-    if origin == nil {
-      origin = NSWorkspace.shared.frontmostApplication
-      let windows = overlay.cachedWindows.filter {
-        $0.processIdentifier == origin?.processIdentifier
-      }
-      if windows.count == 1 {
-        originWindow = windows.first
-      } else if let origin, !windows.isEmpty {
-        let app = AXUIElementCreateApplication(origin.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.08)
-        var focused: CFTypeRef?
-        if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused)
-          == .success,
-          let focused
-        {
-          originWindow = windows.first { window in
-            guard let reference = window.accessibilityReference else { return false }
-            return CFEqual(reference.element, focused)
-          }
-        }
-      }
-    }
-    guard
-      let item = actionableItems.first(where: {
-        visited[$0.key] != $0.updated
+    flow.next(actionableItems, hasUnread: session.workItems.contains { $0.factStatus == .unread })
+  }
+
+  @objc private func goBack() { flow.goBack() }
+
+  private func open(_ item: WorkItem) { flow.open(item) }
+
+  private func present(_ feedback: WorkNavigationFeedback) {
+    notice.show(
+      feedback,
+      openCenter: { [weak self] in
+        self?.showCenter(feedback.section, selecting: feedback.item?.key)
+      },
+      retry: { [weak self] in
+        if let item = feedback.item { self?.open(item) }
       })
-    else {
-      if visited.isEmpty {
-        origin = nil
-        originWindow = nil
-        if !overlay.isVisible { overlay.show() }
-        session.updateQuery("@next")
-        return
-      }
-      goBack()
-      return
-    }
-    if item.url != nil {
-      if overlay.isVisible { overlay.hide() }
-      open(item)
-    } else {
-      if !overlay.isVisible { overlay.show() }
-      session.updateQuery("@next")
-      session.selectNode(id: .work(item.key))
-    }
-  }
-
-  @objc private func goBack() {
-    if overlay.isVisible { overlay.hide() }
-    defer {
-      visited.removeAll()
-      origin = nil
-      originWindow = nil
-    }
-    guard let origin, !origin.isTerminated else { return }
-    if let identity = originWindow?.identity,
-      let window = overlay.cachedWindows.first(where: { $0.identity == identity })
-    {
-      Task { [environment] in
-        do { try await environment.windowActivator.activate(window) } catch { origin.activate() }
-      }
-    } else {
-      origin.activate()
-    }
-  }
-
-  private func open(_ item: WorkItem) {
-    let workspace = NSWorkspace.shared
-    guard let app = workspace.urlForApplication(withBundleIdentifier: item.source.bundleID) else {
-      NSSound.beep()
-      return
-    }
-    opening = true
-    Task {
-      defer { opening = false }
-      do {
-        if let url = item.url {
-          _ = try await workspace.open([url], withApplicationAt: app, configuration: .init())
-        } else {
-          _ = try await workspace.openApplication(at: app, configuration: .init())
-        }
-        if origin != nil { visited[item.key] = item.updated }
-      } catch {
-        NSSound.beep()
-      }
-    }
   }
 }
