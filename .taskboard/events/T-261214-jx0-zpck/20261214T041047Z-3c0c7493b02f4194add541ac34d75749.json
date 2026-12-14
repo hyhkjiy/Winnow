@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "transaction_id": "3c0c7493b02f4194add541ac34d75749",
+  "task_id": "T-261214-jx0-zpck",
+  "operation": "task_create",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s701518f1032a6ba80dc0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s701518f1032a6ba80dc0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:10:47+08:00",
+  "note": "创建任务",
+  "before_version": null,
+  "after_version": 1,
+  "changes": {
+    "status": {
+      "after": "todo"
+    },
+    "title": {
+      "after": "在菜单栏安静提示明确待处理数量与来源异常"
+    },
+    "task_type": {
+      "after": null
+    },
+    "tags": {
+      "after": []
+    },
+    "preferred_devices": {
+      "after": []
+    },
+    "preferred_cli": {
+      "after": null
+    },
+    "preferred_model": {
+      "after": null
+    },
+    "routing_reason": {
+      "after": null
+    },
+    "depends_on": {
+      "after": [
+        "T-261214-jx0-52ga"
+      ]
+    },
+    "description": {
+      "after": "## 目标\n\n专注当前项目时，用户可以通过菜单栏了解是否需要介入，点击即可查看对应工作。工作中心提供过滤后的目标视图后即可接入，按普通优先级交付。\n\n## 范围与约束\n\n- 由工作中心与菜单栏共享当前待处理集合和资源身份。主计数只纳入明确需要本人答复、授权或干预的事项，每项计一次。待验收、可能需回复、未读和运行中在菜单分别汇总。\n- 复用后台刷新，展示启用来源异常和覆盖受限，提供查看对应视图、处理下一个、返回原窗口入口。保留原菜单操作。\n- 默认安静更新，避免抢焦点、弹系统通知或额外采集会话正文。"
+    },
+    "non_goals": {
+      "after": []
+    },
+    "acceptance": {
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "注入两条明确请求、一条同时未读且需干预的事项和各类普通动态，菜单栏主计数为 3。点击各类汇总，逐项核对工作中心匹配的 ID 集合。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "连续刷新、重复事件、请求解除及可处理集合移除一项时，主计数跟随去重结果，清空后恢复常态。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "模拟零条结果且单源读取失败，菜单可见故障来源和范围；恢复后警示消失，主动关闭来源不报故障。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "在另一应用输入中文时触发状态更新，焦点和组词保持。实测原搜索入口、处理下一项和返回操作仍可用。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "contract_version": {
+      "after": 1
+    },
+    "priority": {
+      "after": "normal"
+    },
+    "assignee": {
+      "after": {
+        "display_name": "james (codex-mcp-client)",
+        "email": "hyhkjiy@163.com"
+      }
+    },
+    "target_branch": {
+      "after": "main"
+    },
+    "worktree_policy": {
+      "after": "create"
+    },
+    "requires_git_delivery": {
+      "after": true
+    },
+    "auto_run": {
+      "after": false
+    },
+    "capability_policy": {
+      "after": null
+    }
+  }
+}
