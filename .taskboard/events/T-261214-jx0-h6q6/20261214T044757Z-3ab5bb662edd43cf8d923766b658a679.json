@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "transaction_id": "3ab5bb662edd43cf8d923766b658a679",
+  "task_id": "T-261214-jx0-h6q6",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s68df18f10567456c5ed8",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s68df18f10567456c5ed8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:47:57+08:00",
+  "note": "已查看、暂缓与恢复按请求存储。原生窄宽窗口分支验证通过，跨重启、到期复核、离线待核实、解除及新请求替换、菜单与连续处理共享集合、存储无正文均有回归测试。主线 316 项含 2 项条件跳过，0 失败，签名通过。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    }
+  }
+}
