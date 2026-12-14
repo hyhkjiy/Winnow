@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "transaction_id": "tx-20261214T041948Z-18f122af72d26fd0",
+  "task_id": "T-261214-jx0-p1bd",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s214f18f103da30a600f0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s214f18f103da30a600f0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c6-9f1a-7a61-b695-f7f43f5a4e80",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:19:48+08:00",
+  "note": "按用户授权领取 p1bd；仅在任务 worktree 实施、验证和提交，不合并推送或登记交付。",
+  "before_version": 1,
+  "after_version": 2,
+  "changes": {
+    "status": {
+      "before": "todo",
+      "after": "in_progress"
+    },
+    "delivery": {
+      "before": {
+        "status": "pending",
+        "worktree_branch": "task/t-261214-jx0-p1bd",
+        "updated_at": "2026-12-14T12:09:25+08:00"
+      },
+      "after": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-p1bd",
+        "updated_at": "2026-12-14T12:19:48+08:00"
+      }
+    },
+    "base_commit": {
+      "before": "24de4bc",
+      "after": "fafd48e"
+    }
+  }
+}

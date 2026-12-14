@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p1bd
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: 5bd9f6d854d44512a2e5a2bd78da778c
+last_transaction_id: tx-20261214T041948Z-18f122af72d26fd0
 depends_on:
 - T-261214-jx0-z1pr
 title: 让全局弹窗首屏回到最近使用，按资源范围搜索
@@ -20,13 +20,13 @@ description: |-
   - 空查询以最近资源为主，工作动态保留轻量入口，先复用已有工作列表，独立窗口交付后由工作中心任务接管入口。
   - 全部范围跨来源查找，显式切换时保留关键词、显示有效范围，区分同名窗口、页签与会话。保留前缀、本地查询边界、中文输入法和多屏单输入焦点。
   - 使用已有索引，历史扩展另行交付。高优先级来自每次唤起都受到混排影响。
-status: todo
+status: in_progress
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
 workspace_key: github.com/hyhkjiy/Winnow
-base_commit: 24de4bc
+base_commit: fafd48e
 target_branch: main
 worktree_policy: create
 requires_git_delivery: true
@@ -48,19 +48,20 @@ acceptance:
   text: 模拟窗口权限缺失且有工作结果，用户能看见窗口权限提示并操作可用来源。全部工作源关闭后窗口、标签页和网站仍可搜索。
   evidence_required: true
 delivery:
-  status: pending
+  status: worktree
   worktree_branch: task/t-261214-jx0-p1bd
-  updated_at: 2026-12-14T12:09:25+08:00
+  updated_at: 2026-12-14T12:19:48+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
+  id: codex-mcp-client:s214f18f103da30a600f0
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
   client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  session_id: s214f18f103da30a600f0
   client_session:
     provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    id: 01a272c6-9f1a-7a61-b695-f7f43f5a4e80
+    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:09:25+08:00
-updated_at: 2026-12-14T12:09:25+08:00
+updated_at: 2026-12-14T12:19:48+08:00
