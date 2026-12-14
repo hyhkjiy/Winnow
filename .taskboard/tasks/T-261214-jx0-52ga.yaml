@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-52ga
-version: 3
+version: 4
 contract_version: 1
-last_transaction_id: 82b38aded87846a6b53895e80cbfb7d5
+last_transaction_id: 9db9cfcfbf3b4269a0ad8ff4a35dd097
 depends_on:
 - T-261214-jx0-p1bd
 title: 用独立工作中心持续浏览、筛选并定位跨项目工作
@@ -17,7 +17,7 @@ description: |-
   - 提供待我处理、可能需回复、待验收、未读结果、运行中、全部会话视图，支持项目、来源和时间组合筛选。提供关注原因、依据、来源、更新时间及可用定位操作。
   - 复用预览的工作索引和导航。执行、阅读、业务状态及推测可并存。来源未知、索引范围有限和暂不可用应可识别。窗口独立维护查询、滚动和选择。
   - 默认只用元数据，正文判断沿用显式授权。稍后处理、新的请求采集方式和精确跳转能力另行交付。设计见 [产品文档](docs/product.md)。
-status: in_progress
+status: in_review
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
@@ -93,4 +93,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:54+08:00
-updated_at: 2026-12-14T12:30:44+08:00
+updated_at: 2026-12-14T12:30:54+08:00

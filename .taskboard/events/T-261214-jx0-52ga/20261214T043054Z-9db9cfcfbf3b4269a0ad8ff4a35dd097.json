@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "transaction_id": "9db9cfcfbf3b4269a0ad8ff4a35dd097",
+  "task_id": "T-261214-jx0-52ga",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s2c1818f10478f267bcd0",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s2c1818f10478f267bcd0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:30:54+08:00",
+  "note": "工作中心双入口共享控制器，独立筛选与浏览。主线 260 项含 1 条快照对照跳过，0 失败，签名通过。实测 AppKit 搜索回车与打开目标分离，480/1080 宽度、模拟断屏通知、六视图 ID、组合筛选、Jev 推测保留未读、相邻选择与来源提示通过。物理拔屏、连续副屏滚动和真实菜单焦点待手工复验。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    }
+  }
+}
