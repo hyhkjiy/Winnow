@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "transaction_id": "8f22d4c3d79f40f18929166fdb7f8fbb",
+  "task_id": "T-261214-jx0-zpck",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "codex:sc4de18f104c8a0fc5bd0",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "sc4de18f104c8a0fc5bd0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:36:27+08:00",
+  "note": "勾选验收项 AC-1",
+  "before_version": 4,
+  "after_version": 5,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "注入两条明确请求、一条同时未读且需干预的事项和各类普通动态，菜单栏主计数为 3。点击各类汇总，逐项核对工作中心匹配的 ID 集合。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "连续刷新、重复事件、请求解除及可处理集合移除一项时，主计数跟随去重结果，清空后恢复常态。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "模拟零条结果且单源读取失败，菜单可见故障来源和范围；恢复后警示消失，主动关闭来源不报故障。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "在另一应用输入中文时触发状态更新，焦点和组词保持。实测原搜索入口、处理下一项和返回操作仍可用。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "注入两条明确请求、一条同时未读且需干预的事项和各类普通动态，菜单栏主计数为 3。点击各类汇总，逐项核对工作中心匹配的 ID 集合。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "连续刷新、重复事件、请求解除及可处理集合移除一项时，主计数跟随去重结果，清空后恢复常态。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "模拟零条结果且单源读取失败，菜单可见故障来源和范围；恢复后警示消失，主动关闭来源不报故障。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "在另一应用输入中文时触发状态更新，焦点和组词保持。实测原搜索入口、处理下一项和返回操作仍可用。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-1",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-1",
+        "summary": "重复及同时未读的阻塞项去重，主计数 3；AppKit 两入口同窗，逐次触发五类 NSMenu 操作并比对 ID 全部通过。",
+        "command": "make test + swift test --filter CenterProbe",
+        "result": "重复及同时未读的阻塞项去重，主计数 3；AppKit 两入口同窗，逐次触发五类 NSMenu 操作并比对 ID 全部通过。",
+        "commit": "8a73e14819d0358ec3225b89a72501bfa17a0bda",
+        "observed_at": "2026-12-14T04:36:26+00:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-1\",\"summary\":\"重复及同时未读的阻塞项去重，主计数 3；AppKit 两入口同窗，逐次触发五类 NSMenu 操作并比对 ID 全部通过。\",\"command\":\"make test + swift test --filter CenterProbe\",\"result\":\"重复及同时未读的阻塞项去重，主计数 3；AppKit 两入口同窗，逐次触发五类 NSMenu 操作并比对 ID 全部通过。\",\"commit\":\"8a73e14819d0358ec3225b89a72501bfa17a0bda\",\"observed_at\":\"2026-12-14T04:36:26+00:00\"}"
+}

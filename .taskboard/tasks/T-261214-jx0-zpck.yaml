@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-zpck
-version: 4
+version: 5
 contract_version: 1
-last_transaction_id: c37bf8d8ebb946a1a7ab79a8a01a621c
+last_transaction_id: 8f22d4c3d79f40f18929166fdb7f8fbb
 depends_on:
 - T-261214-jx0-52ga
 title: 在菜单栏安静提示明确待处理数量与来源异常
@@ -31,6 +31,7 @@ acceptance:
 - id: AC-1
   text: 注入两条明确请求、一条同时未读且需干预的事项和各类普通动态，菜单栏主计数为 3。点击各类汇总，逐项核对工作中心匹配的 ID 集合。
   evidence_required: true
+  checked: true
 - id: AC-2
   text: 连续刷新、重复事件、请求解除及可处理集合移除一项时，主计数跟随去重结果，清空后恢复常态。
   evidence_required: true
@@ -73,14 +74,14 @@ delivery:
   updated_at: 2026-12-14T12:34:14+08:00
 last_actor:
   type: agent
-  id: codex:s8de218f104a9b750ab80
+  id: codex:sc4de18f104c8a0fc5bd0
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s8de218f104a9b750ab80
+  session_id: sc4de18f104c8a0fc5bd0
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:10:47+08:00
-updated_at: 2026-12-14T12:34:23+08:00
+updated_at: 2026-12-14T12:36:27+08:00
