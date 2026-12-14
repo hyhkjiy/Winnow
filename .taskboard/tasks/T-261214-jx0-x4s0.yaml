@@ -1,0 +1,57 @@
+schema_version: 1
+id: T-261214-jx0-x4s0
+version: 1
+contract_version: 1
+last_transaction_id: 4c451b53265e4a93aaa14bccc73bd637
+title: 实测 Codex 既有桌面会话的等待信号与指定线程跳转能力
+description: |-
+  ## 目标
+
+  明确 Winnow 能否只读识别正在等用户的 Codex Desktop 线程，并可靠回到该线程。这直接影响待处理计数是否可信，优先并行调查，可独立于预览代码执行。
+
+  ## 范围与约束
+
+  - 在本机测试项目使用已有桌面客户端创建的可控会话，核实可观察的事件、身份、解除和断线恢复。区分独立进程自建会话与桌面既有会话。
+  - 对照测试 `codex://threads/<id>` 的实际落点及可验证程度，区分链接被受理、应用激活和指定线程可操作。
+  - 在 Bosun 提交脱敏能力矩阵、版本、实验步骤、限制和下一步接入建议。只做调查，不替用户应答或授权。
+status: todo
+priority: high
+assignee:
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+workspace_key: github.com/hyhkjiy/Winnow
+base_commit: 24de4bc
+target_branch: main
+worktree_policy: none
+requires_git_delivery: false
+branch: task/t-261214-jx0-x4s0
+acceptance:
+- id: AC-1
+  text: 在真实桌面会话分别触发等待输入、审批、普通结束和解除，逐例对照原界面与可观察信号，记录线程和请求身份是否足够去重及撤销。
+  evidence_required: true
+- id: AC-2
+  text: 验证观察端晚启动、重连和同项目多线程情形，说明哪些状态可恢复、哪些无法确定，并给出可复核的限制依据。
+  evidence_required: true
+- id: AC-3
+  text: 对两个同名或相近标题的有效线程和一个失效标识执行跳转，记录实际目标与预期、错误表现及能否程序化确认。
+  evidence_required: true
+- id: AC-4
+  text: 按输入、审批、解除、跳转分别给出可用、条件可用或不可用结论，附复现实验和降级显示建议。仅有协议说明或缺失实验环境不能作为完成证据。
+  evidence_required: true
+delivery:
+  status: pending
+  worktree_branch: task/t-261214-jx0-x4s0
+  updated_at: 2026-12-14T12:11:44+08:00
+last_actor:
+  type: agent
+  id: codex-mcp-client:s701518f1032a6ba80dc0
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+  client_name: codex-mcp-client
+  session_id: s701518f1032a6ba80dc0
+  client_session:
+    provider: codex
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: mcp_meta
+created_at: 2026-12-14T12:11:44+08:00
+updated_at: 2026-12-14T12:11:44+08:00
