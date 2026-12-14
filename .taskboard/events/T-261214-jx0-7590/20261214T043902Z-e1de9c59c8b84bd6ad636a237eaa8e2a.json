@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "transaction_id": "e1de9c59c8b84bd6ad636a237eaa8e2a",
+  "task_id": "T-261214-jx0-7590",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:sfe1118f104eaa9997378",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "sfe1118f104eaa9997378",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:39:02+08:00",
+  "note": "历史元数据按需检索、原生 ID、范围提示、取消与去重已合入。主线 make test 285 项含 1 跳过，0 失败，签名通过。覆盖超出 30 条的会话及非待办任务、清空查询恢复、迟到回包与关闭来源。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    }
+  }
+}

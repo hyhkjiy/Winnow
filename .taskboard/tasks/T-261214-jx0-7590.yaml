@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-7590
-version: 3
+version: 4
 contract_version: 1
-last_transaction_id: e97323fe595f4455b64c74b751cac932
+last_transaction_id: e1de9c59c8b84bd6ad636a237eaa8e2a
 depends_on:
 - T-261214-jx0-p1bd
 title: 主动搜索时按项目、标题或原生 ID 找回历史会话和任务
@@ -19,7 +19,7 @@ description: |-
 
   - 支持全部、会话、任务范围及 `s`、`t`、`p` 前缀。精确 ID 直接查找，项目与标题支持关键词。保留来源、工作区和原生身份。
   - 首页和后台刷新维持轻量。处理快速改词、关闭来源、结果去重和受限来源。只读取经授权的本机元数据，正文语义检索留在范围外。
-status: in_progress
+status: in_review
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -141,4 +141,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:13:42+08:00
-updated_at: 2026-12-14T12:38:53+08:00
+updated_at: 2026-12-14T12:39:02+08:00
