@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "transaction_id": "818b5f3c445340abb712314caf7dd213",
+  "task_id": "T-261214-jx0-z1pr",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s701518f1032a6ba80dc0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s701518f1032a6ba80dc0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:16:59+08:00",
+  "note": "按 Bosun 已核实的依赖图由 Codex 领取首批基线，补丁与远端主线已核对。",
+  "before_version": 1,
+  "after_version": 2,
+  "changes": {
+    "status": {
+      "before": "todo",
+      "after": "in_progress"
+    },
+    "delivery": {
+      "before": {
+        "status": "pending",
+        "worktree_branch": "task/t-261214-jx0-z1pr",
+        "updated_at": "2026-12-14T12:08:58+08:00"
+      },
+      "after": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-z1pr",
+        "updated_at": "2026-12-14T12:16:59+08:00"
+      }
+    }
+  }
+}

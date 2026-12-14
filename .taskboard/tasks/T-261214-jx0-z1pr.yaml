@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-z1pr
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: fb9d90cf9bbd436a8d59a5abadb48d4b
+last_transaction_id: 818b5f3c445340abb712314caf7dd213
 title: 将工作动态预览与产品设计交付到可复现的主线基线
 description: |-
   ## 现状
@@ -21,7 +21,7 @@ description: |-
   ## 范围与约束
 
   预览含可独立开关的 Codex、OpenCode、Antigravity、Bosun 本地快照，工作前缀查询、可选本机 Jev、连续导航和诊断。对照补丁核验预览行为。后续界面拆分、来源能力扩展各有独立交付。
-status: todo
+status: in_progress
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
@@ -46,9 +46,9 @@ acceptance:
   text: 核对 README 的预览说明与 docs/product.md 目标设计可相互访问，已实现的混排首页与目标独立窗口有明确区分。
   evidence_required: true
 delivery:
-  status: pending
+  status: worktree
   worktree_branch: task/t-261214-jx0-z1pr
-  updated_at: 2026-12-14T12:08:58+08:00
+  updated_at: 2026-12-14T12:16:59+08:00
 last_actor:
   type: agent
   id: codex-mcp-client:s701518f1032a6ba80dc0
@@ -61,4 +61,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:08:58+08:00
-updated_at: 2026-12-14T12:08:58+08:00
+updated_at: 2026-12-14T12:16:59+08:00
