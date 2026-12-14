@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p1bd
-version: 3
+version: 4
 contract_version: 1
-last_transaction_id: 35410c30d10144d6922994b136fccf84
+last_transaction_id: 59a63333bc99473a9da6080846a95620
 depends_on:
 - T-261214-jx0-z1pr
 title: 让全局弹窗首屏回到最近使用，按资源范围搜索
@@ -20,7 +20,7 @@ description: |-
   - 空查询以最近资源为主，工作动态保留轻量入口，先复用已有工作列表，独立窗口交付后由工作中心任务接管入口。
   - 全部范围跨来源查找，显式切换时保留关键词、显示有效范围，区分同名窗口、页签与会话。保留前缀、本地查询边界、中文输入法和多屏单输入焦点。
   - 使用已有索引，历史扩展另行交付。高优先级来自每次唤起都受到混排影响。
-status: in_progress
+status: in_review
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
@@ -86,4 +86,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:25+08:00
-updated_at: 2026-12-14T12:26:04+08:00
+updated_at: 2026-12-14T12:26:13+08:00
