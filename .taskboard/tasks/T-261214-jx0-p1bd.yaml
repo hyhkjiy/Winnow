@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p1bd
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: c98966f64e094ac0b5b8693c4e4231b3
+last_transaction_id: 1b80860e46524c14a0c9e6784f8b1479
 depends_on:
 - T-261214-jx0-z1pr
 title: 让全局弹窗首屏回到最近使用，按资源范围搜索
@@ -49,6 +49,7 @@ acceptance:
 - id: AC-5
   text: 模拟窗口权限缺失且有工作结果，用户能看见窗口权限提示并操作可用来源。全部工作源关闭后窗口、标签页和网站仍可搜索。
   evidence_required: true
+  checked: true
 delivery:
   status: pushed
   worktree_branch: task/t-261214-jx0-p1bd
@@ -88,4 +89,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:25+08:00
-updated_at: 2026-12-14T12:37:29+08:00
+updated_at: 2026-12-14T12:37:38+08:00
