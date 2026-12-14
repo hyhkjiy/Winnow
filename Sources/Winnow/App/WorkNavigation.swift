@@ -80,11 +80,11 @@ final class WorkNavigation: NSObject {
   }
 
   private var actionableItems: [WorkItem] {
-    WorkItem.unique(session.workItems).filter(WorkCenterSection.attention.includes)
+    WorkItem.unique(index.availableItems).filter(WorkCenterSection.attention.includes)
   }
 
   private func updateSummary() {
-    let summary = WorkMenuSummary(items: session.workItems, warning: session.workWarning)
+    let summary = WorkMenuSummary(items: index.availableItems, warning: session.workWarning)
     for (section, item) in sectionItems {
       item.title = "\(section.rawValue)   \(summary.count(section))"
     }
@@ -123,6 +123,7 @@ final class WorkNavigation: NSObject {
     if overlay.isVisible { overlay.hide() }
     if center == nil {
       center = WorkCenterWindowController { [weak self] item in self?.open(item) }
+      center?.model.bind(to: index)
     }
     updateCenter()
     center?.show()
@@ -132,7 +133,7 @@ final class WorkNavigation: NSObject {
   private func updateCenter() {
     updateSummary()
     center?.model.replace(
-      session.workItems, warning: session.workWarning,
+      index.allItems, warning: session.workWarning,
       disabled: WorkSource.allCases.filter { !index.enabled($0) })
   }
 

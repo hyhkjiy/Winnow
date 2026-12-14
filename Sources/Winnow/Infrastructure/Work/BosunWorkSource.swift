@@ -96,7 +96,11 @@ enum BosunWorkSource {
             source: .bosun, id: "bosun:\(checkout):\(id)", project: name,
             title: title, status: blocked ? .blocked : .review, updated: updated,
             assigneeLegacyFallback: ownership.isLegacy,
-            workspaceKey: scalar(fields["workspace_key"])))
+            workspaceKey: scalar(fields["workspace_key"]),
+            requestID: blocked
+              ? scalar(workBlock?["since"]).map { "block:\($0)" }
+              : reviewRequestID(
+                file: file, id: id, version: scalar(fields["version"]).flatMap(Int.init))))
       }
       if !reasons.isEmpty {
         warnings.append("\(name)：" + reasons.sorted().joined(separator: "；"))
@@ -105,6 +109,45 @@ enum BosunWorkSource {
     return WorkSourceSnapshot(
       items: items.sorted { $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated },
       warnings: warnings)
+  }
+
+  private static func reviewRequestID(file: URL, id: String, version: Int?) -> String? {
+    guard let version else { return nil }
+    let events = file.deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("events").appendingPathComponent(id)
+    guard
+      let files = try? FileManager.default.contentsOfDirectory(
+        at: events, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+    else { return nil }
+    var latest: ReviewEvent?
+    for file in files where file.pathExtension == "json" {
+      guard
+        let attributes = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+        attributes.isRegularFile == true, attributes.isSymbolicLink != true,
+        let data = try? Data(contentsOf: file),
+        let event = try? JSONDecoder().decode(ReviewEvent.self, from: data),
+        event.schema_version == 1, event.task_id == id, event.after_version <= version,
+        event.changes.status?.after == "in_review", event.changes.status?.before != "in_review",
+        latest.map({ event.after_version > $0.after_version }) ?? true
+      else { continue }
+      latest = event
+    }
+    return latest.map { "review:\($0.transaction_id)" }
+  }
+
+  private struct ReviewEvent: Decodable {
+    struct Change: Decodable {
+      struct Status: Decodable {
+        let before: String?
+        let after: String?
+      }
+      let status: Status?
+    }
+    let schema_version: Int
+    let task_id: String
+    let after_version: Int
+    let transaction_id: String
+    let changes: Change
   }
 
   // Bosun Task::resolved_assignee / Assignee::from_actor 的 schema 1 只读投影。

@@ -1,6 +1,6 @@
 import Foundation
 
-enum WorkSource: String, CaseIterable, Sendable {
+enum WorkSource: String, CaseIterable, Codable, Sendable {
   case codex = "Codex"
   case openCode = "OpenCode"
   case antigravity = "Antigravity"
@@ -64,6 +64,20 @@ struct WorkItem: Equatable, Sendable {
   var workspaceKey: String? = nil
 
   var hasUnreadResult = false
+  var requestID: String? = nil
+  var personalState: WorkPersonalState = .none
+  var hasReplyAssessment = false
+
+  var requestIdentity: WorkRequestIdentity? {
+    guard let requestID, !requestID.isEmpty else { return nil }
+    return WorkRequestIdentity(
+      source: source, resourceID: id, workspaceKey: workspaceKey, requestID: requestID)
+  }
+  var requestKey: String? { requestIdentity?.key }
+  var needsPersonalAttention: Bool {
+    status.needsAttention || factStatus == .unread || hasUnreadResult
+  }
+
   var observedStatus: WorkStatus? = nil
   var factStatus: WorkStatus { observedStatus ?? status }
 

@@ -39,12 +39,23 @@ final class CodexWorkSourceTests: XCTestCase {
     XCTAssertEqual(items.map(\.status), [.unread, .unknown])
     XCTAssertEqual(items.first?.url?.absoluteString, "codex://threads/\(id)")
     XCTAssertNil(items.first?.reply)
+    let requestKey = try XCTUnwrap(items.first?.requestKey)
+    let stateBefore = try Data(contentsOf: state)
+    let historyBefore = try Data(contentsOf: history)
     items = try CodexWorkSource.load(home: home, includeReplies: true)
     XCTAssertEqual(items.first?.reply, "请选择")
+    XCTAssertEqual(items.first?.requestKey, requestKey)
+    XCTAssertEqual(try Data(contentsOf: state), stateBefore)
+    XCTAssertEqual(try Data(contentsOf: history), historyBefore)
+    try execute(
+      state, "UPDATE threads SET name = 'Renamed', updated_at = updated_at + 1 WHERE id = '\(id)'")
+    XCTAssertEqual(
+      try CodexWorkSource.load(home: home, includeReplies: false).first?.requestKey, requestKey)
     try execute(
       history, "INSERT INTO thread_turns VALUES ('\(id)', 'inProgress', 'new', NULL, NULL, 2)")
     items = try CodexWorkSource.load(home: home, includeReplies: true)
     XCTAssertEqual(items.first?.status, .running)
+    XCTAssertNotEqual(items.first?.requestKey, requestKey)
     XCTAssertNil(items.first?.reply)
   }
 

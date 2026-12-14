@@ -1,14 +1,34 @@
+import AppKit
 import Foundation
 
 @MainActor
 final class WorkIndex {
   private let session: SearchSession
+  private let personalStore: WorkPersonalStore
+  private let now: () -> Date
+  private let schedulesPersonalRefresh: Bool
+  private var personalStorageError: Error?
+  private var expiryTimer: Timer?
+  private var wakeObserver: NSObjectProtocol?
+  private(set) var allItems: [WorkItem] = []
+  private(set) var availableItems: [WorkItem] = []
+
+  var deferredRequests: [WorkPersonalRecord] {
+    personalStore.records.values.filter {
+      $0.snoozedUntil != nil && $0.resolution != .restored
+    }.sorted { $0.changedAt > $1.changedAt }
+  }
+
+  var personalStateWarning: String {
+    personalStorageError == nil ? "" : "个人状态无法读取或保存，请检查本机存储；来源事实未改变"
+  }
   private let defaults: UserDefaults
   private var scans: [WorkSource: Task<Void, Never>] = [:]
   private var entries: [WorkSource: [WorkItem]] = [:]
   private var failures: [WorkSource: String] = [:]
   private var sourceWarnings: [WorkSource: [String]] = [:]
-  private var classifications: [String: (updated: Date, needsReply: Bool)] = [:]
+  private var classifications: [String: (updated: Date, requestKey: String?, needsReply: Bool)] =
+    [:]
   private var scoring: Task<Void, Never>?
   private var pending: [WorkItem] = []
   private var jevOffline = false
@@ -20,8 +40,25 @@ final class WorkIndex {
     session: SearchSession, defaults: UserDefaults = .standard,
     load: (@Sendable (WorkSource, Bool) throws -> [WorkItem])? = nil,
     loadSnapshot: (@Sendable (WorkSource, Bool) throws -> WorkSourceSnapshot)? = nil,
-    classify: @escaping (String) async throws -> Bool = { try await JevClassifier().needsReply($0) }
+    classify: @escaping (String) async throws -> Bool = {
+      try await JevClassifier().needsReply($0)
+    },
+    personalStore: WorkPersonalStore? = nil, now: @escaping () -> Date = Date.init,
+    schedulesPersonalRefresh: Bool = true
   ) {
+    self.now = now
+    self.schedulesPersonalRefresh = schedulesPersonalRefresh
+    if let personalStore {
+      self.personalStore = personalStore
+    } else {
+      do {
+        self.personalStore = try WorkPersonalStore(
+          fileURL: load == nil && loadSnapshot == nil ? WorkPersonalStore.defaultURL : nil)
+      } catch {
+        self.personalStore = try! WorkPersonalStore()
+        self.personalStorageError = error
+      }
+    }
     self.session = session
     self.defaults = defaults
     self.load =
@@ -31,6 +68,86 @@ final class WorkIndex {
           home: FileManager.default.homeDirectoryForCurrentUser, includeReplies: replies)
       }
     self.classify = classify
+    if schedulesPersonalRefresh {
+      wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+      ) { [weak self] _ in Task { @MainActor in self?.recheckDeferred() } }
+    }
+  }
+
+  deinit {
+    expiryTimer?.invalidate()
+    if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+  }
+
+  enum PersonalActionError: LocalizedError {
+    case unsupported, stale, invalidDate, unavailable
+    var errorDescription: String? {
+      switch self {
+      case .unsupported: "来源未提供稳定请求版本，暂不能保存这次请求的个人状态。"
+      case .stale: "请求已变化或暂不可用，请刷新后重新选择。"
+      case .invalidDate: "请选择晚于当前时间的稍后处理时间。"
+      case .unavailable: "个人状态存储不可用，本次操作未生效。"
+      }
+    }
+  }
+
+  func markViewed(_ item: WorkItem) throws {
+    let identity = try currentIdentity(item)
+    try personalStore.setViewed(identity, at: now())
+    publish()
+  }
+
+  func snooze(_ item: WorkItem, until: Date) throws {
+    let identity = try currentIdentity(item)
+    guard until.timeIntervalSince1970.isFinite, until > now() else {
+      throw PersonalActionError.invalidDate
+    }
+    try personalStore.snooze(identity, until: until, at: now(), inferred: item.status == .possible)
+    publish()
+  }
+
+  func restore(_ item: WorkItem) throws {
+    guard let identity = item.requestIdentity else { throw PersonalActionError.unsupported }
+    try restore(identity)
+  }
+
+  func restore(_ identity: WorkRequestIdentity) throws {
+    guard personalStorageError == nil else { throw PersonalActionError.unavailable }
+    guard let record = personalStore.records[identity.key],
+      record.resolution == .active || record.resolution == .pendingVerification
+    else { throw PersonalActionError.stale }
+    try personalStore.requestRestore(identity, at: now())
+    publish()
+    scans[identity.source]?.cancel()
+    scans[identity.source] = nil
+    refresh()
+  }
+
+  private func currentIdentity(_ item: WorkItem) throws -> WorkRequestIdentity {
+    guard personalStorageError == nil else { throw PersonalActionError.unavailable }
+    guard let identity = item.requestIdentity else { throw PersonalActionError.unsupported }
+    guard
+      allItems.contains(where: {
+        $0.key == item.key && $0.requestIdentity == identity && $0.needsPersonalAttention
+      }), enabled(item.source), failures[item.source] == nil
+    else { throw PersonalActionError.stale }
+    return identity
+  }
+
+  func recheckDeferred() {
+    let sources = Set(
+      deferredRequests.filter {
+        $0.snoozedUntil.map { $0 <= now() } == true
+          && ($0.resolution == .active || $0.resolution == .pendingVerification)
+      }.map { $0.identity.source })
+    for source in sources {
+      scans[source]?.cancel()
+      scans[source] = nil
+    }
+    do { try personalStore.markDue(at: now()) } catch { personalStorageError = error }
+    publish()
+    refresh()
   }
 
   var usesJev: Bool { defaults.bool(forKey: "work.useJev") }
@@ -82,7 +199,8 @@ final class WorkIndex {
           self.classifications = self.classifications.filter { key, value in
             !key.hasPrefix(source.rawValue + "/")
               || items.contains {
-                $0.key == key && $0.updated == value.updated && self.eligible($0)
+                $0.key == key && self.assessmentMatches($0, value.updated, value.requestKey)
+                  && self.eligible($0)
               }
           }
           if replies && self.usesJev {
@@ -91,6 +209,12 @@ final class WorkIndex {
             }
           }
           self.failures[source] = nil
+          if self.personalStorageError == nil {
+            do {
+              try self.personalStore.reconcile(
+                source: source, items: items.map(self.assessed), at: self.now())
+            } catch { self.personalStorageError = error }
+          }
         case .failure(let error):
           self.entries[source] = nil
           self.pending.removeAll { $0.source == source }
@@ -116,16 +240,26 @@ final class WorkIndex {
       while !pending.isEmpty {
         let item = pending.removeFirst()
         guard !Task.isCancelled, let text = item.reply else { return }
-        if classifications[item.key]?.updated == item.updated { continue }
+        if let result = classifications[item.key],
+          assessmentMatches(item, result.updated, result.requestKey)
+        {
+          continue
+        }
         do {
           let needsReply = try await self.classify(text)
           guard !Task.isCancelled else { return }
           guard
             self.entries[item.source]?.contains(where: {
-              $0.key == item.key && $0.updated == item.updated && self.eligible($0)
+              $0.key == item.key && self.assessmentMatches($0, item.updated, item.requestKey)
+                && self.eligible($0)
             }) == true
           else { continue }
-          self.classifications[item.key] = (item.updated, needsReply)
+          self.classifications[item.key] = (item.updated, item.requestKey, needsReply)
+          if self.personalStorageError == nil {
+            try self.personalStore.reconcile(
+              source: item.source,
+              items: self.entries[item.source, default: []].map(self.assessed), at: self.now())
+          }
           self.jevOffline = false
         } catch {
           guard !Task.isCancelled else { return }
@@ -140,15 +274,35 @@ final class WorkIndex {
     }
   }
 
+  private func assessmentMatches(_ item: WorkItem, _ updated: Date, _ requestKey: String?) -> Bool {
+    if let current = item.requestKey { return current == requestKey }
+    return item.updated == updated
+  }
+
+  private func assessed(_ entry: WorkItem) -> WorkItem {
+    var item = entry
+    if let result = classifications[item.key],
+      assessmentMatches(item, result.updated, result.requestKey),
+      eligible(item)
+    {
+      item.hasReplyAssessment = true
+      if result.needsReply {
+        item.observedStatus = item.status
+        item.status = .possible
+      }
+    }
+    return item
+  }
+
   private func publish() {
     let items = entries.values.flatMap { $0 }.map { entry in
       var item = entry
       item.reply = nil
-      if let result = classifications[item.key], result.updated == item.updated,
-        result.needsReply, eligible(item)
+      item = assessed(item)
+      if let identity = item.requestIdentity,
+        let record = personalStore.records[identity.key]
       {
-        item.observedStatus = item.status
-        item.status = .possible
+        item.personalState = record.state(at: now())
       }
       return item
     }.sorted { left, right in
@@ -156,6 +310,8 @@ final class WorkIndex {
       if left.updated != right.updated { return left.updated > right.updated }
       return left.key < right.key
     }
+    allItems = WorkItem.unique(items)
+    availableItems = allItems.filter { !$0.personalState.defersAction }
     var warnings = failures.map { "\($0.key.rawValue)（\($0.value)）" }.sorted()
     if jevOffline { warnings.append("jev") }
     var messages = warnings.isEmpty ? [] : ["暂不可用 · " + warnings.joined(separator: "、")]
@@ -165,6 +321,25 @@ final class WorkIndex {
       if legacyCount > 0 { notes.append("\(legacyCount) 项按旧任务规则兼容归属") }
       if !notes.isEmpty { messages.append(source.rawValue + " · " + notes.joined(separator: "；")) }
     }
-    session.replaceWork(items, warning: messages.joined(separator: "；"))
+    if !personalStateWarning.isEmpty { messages.append(personalStateWarning) }
+    session.replaceWork(
+      availableItems,
+      warning: messages.joined(separator: "；"))
+    scheduleExpiry()
+  }
+
+  private func scheduleExpiry() {
+    expiryTimer?.invalidate()
+    expiryTimer = nil
+    guard schedulesPersonalRefresh,
+      let deadline = personalStore.records.values.filter({ $0.resolution == .active })
+        .compactMap(\.snoozedUntil).filter({ $0 > now() }).min()
+    else { return }
+    expiryTimer = Timer.scheduledTimer(
+      withTimeInterval: max(0.05, deadline.timeIntervalSince(now())), repeats: false
+    ) {
+      [weak self] _ in Task { @MainActor in self?.recheckDeferred() }
+    }
+    expiryTimer?.tolerance = 0.5
   }
 }

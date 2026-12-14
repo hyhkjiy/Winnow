@@ -18,8 +18,10 @@ struct WorkCenterView: View {
           Divider()
         }
         VStack(spacing: 0) {
-          header(wide: wide)
-          Divider()
+          if wide || !showsDetail {
+            header(wide: wide)
+            Divider()
+          }
           ZStack {
             HStack(spacing: 0) {
               workList(wide: wide)
@@ -103,7 +105,7 @@ struct WorkCenterView: View {
           .labelsHidden()
           .fixedSize()
         }
-        Text("\(model.items.count) 条")
+        Text("\(model.displayedCount) 条")
           .font(.callout.monospacedDigit())
           .foregroundStyle(.secondary)
         Spacer(minLength: 0)
@@ -131,7 +133,13 @@ struct WorkCenterView: View {
       .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)))
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 10) { filters }
-        VStack(alignment: .leading, spacing: 8) { filters }
+        VStack(alignment: .leading, spacing: 8) {
+          projectFilter
+          HStack(spacing: 12) {
+            sourceFilter
+            periodFilter
+          }
+        }
       }
       if hasFilters {
         HStack(spacing: 6) {
@@ -155,18 +163,30 @@ struct WorkCenterView: View {
 
   @ViewBuilder
   private var filters: some View {
+    projectFilter
+    sourceFilter
+    periodFilter
+  }
+
+  private var projectFilter: some View {
     Picker("项目", selection: $model.project) {
       Text("全部项目").tag(nil as String?)
       ForEach(model.projects, id: \.self) { project in
         Text(project.isEmpty ? "项目未知" : project).tag(Optional(project))
       }
     }
+  }
+
+  private var sourceFilter: some View {
     Picker("来源", selection: $model.source) {
       Text("全部来源").tag(nil as WorkSource?)
       ForEach(WorkSource.allCases, id: \.rawValue) { source in
         Text(source.rawValue).tag(Optional(source))
       }
     }
+  }
+
+  private var periodFilter: some View {
     Picker("时间", selection: $model.period) {
       ForEach(Array(WorkPeriod.allCases), id: \.rawValue) { period in
         Text(period.rawValue).tag(period)
@@ -186,44 +206,86 @@ struct WorkCenterView: View {
     model.period = .all
   }
 
+  @ViewBuilder
   private func workList(wide: Bool) -> some View {
-    ZStack {
-      // Keep this List mounted beneath compact details so returning retains its scroll position.
-      List(selection: $model.selection) {
-        ForEach(model.items, id: \.key) { item in
-          workRow(item)
-            .tag(item.key)
-            .contentShape(Rectangle())
-            .onTapGesture {
-              model.selection = item.key
-              if !wide { showsDetail = true }
-            }
-            .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
-        }
-      }
-      .listStyle(.inset)
-      .onChange(of: model.selection) { _, key in
-        if !wide && key != nil { showsDetail = true }
-      }
-      if model.items.isEmpty {
-        VStack(spacing: 12) {
-          Image(systemName: "tray")
-            .font(.system(size: 30, weight: .light))
-            .foregroundStyle(.secondary)
-          Text("没有符合条件的工作")
-            .font(.headline)
-          Text("试试其他视图或调整筛选。可用内容也受下方覆盖范围影响。")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-          if hasFilters {
-            Button("清除筛选", action: clearFilters)
+    if model.section == .snoozed {
+      deferredList(wide: wide)
+    } else {
+      ZStack {
+        // Keep this List mounted beneath compact details so returning retains its scroll position.
+        List(selection: $model.selection) {
+          ForEach(model.items, id: \.key) { item in
+            workRow(item)
+              .tag(item.key)
+              .contentShape(Rectangle())
+              .onTapGesture {
+                model.selection = item.key
+                if !wide { showsDetail = true }
+              }
+              .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
           }
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .listStyle(.inset)
+        .onChange(of: model.selection) { _, key in
+          if !wide && key != nil { showsDetail = true }
+        }
+        if model.items.isEmpty {
+          VStack(spacing: 12) {
+            Image(systemName: "tray")
+              .font(.system(size: 30, weight: .light))
+              .foregroundStyle(.secondary)
+            Text("没有符合条件的工作")
+              .font(.headline)
+            Text("试试其他视图或调整筛选。可用内容也受下方覆盖范围影响。")
+              .font(.callout)
+              .foregroundStyle(.secondary)
+              .multilineTextAlignment(.center)
+            if hasFilters {
+              Button("清除筛选", action: clearFilters)
+            }
+          }
+          .padding(28)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(Color(nsColor: .controlBackgroundColor))
+        }
       }
+    }
+
+  }
+
+  private func deferredList(wide: Bool) -> some View {
+    List(selection: $model.selection) {
+      if model.deferred.isEmpty {
+        VStack(alignment: .leading, spacing: 8) {
+          Label("没有稍后处理的请求", systemImage: "clock")
+            .font(.headline)
+          Text("在请求详情中选择“稍后处理”，到期后会重新核实来源。")
+            .foregroundStyle(.secondary)
+        }.padding(.vertical, 16)
+      }
+      ForEach(model.deferred) { record in
+        VStack(alignment: .leading, spacing: 7) {
+          Text(model.item(for: record)?.title ?? record.identity.resourceID)
+            .font(.system(size: 13, weight: .semibold)).lineLimit(2)
+          Text(record.identity.source.rawValue + " · " + record.state(at: Date()).label)
+            .font(.caption).foregroundStyle(.secondary)
+          if let until = record.snoozedUntil {
+            Text(until, format: .dateTime.month().day().hour().minute())
+              .font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        .padding(.vertical, 6)
+        .tag(record.id)
+        .contentShape(Rectangle())
+        .onTapGesture {
+          model.selection = record.id
+          if !wide { showsDetail = true }
+        }
+      }
+    }
+    .listStyle(.inset)
+    .onChange(of: model.selection) { _, selection in
+      if !wide && selection != nil { showsDetail = true }
     }
   }
 
@@ -246,6 +308,9 @@ struct WorkCenterView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       HStack(spacing: 6) {
         statusBadge(item.factStatus)
+        if item.personalState != .none {
+          Text(item.personalState.label).font(.caption2).foregroundStyle(.secondary)
+        }
         if item.status == .possible {
           Text("Jev 推断")
             .font(.caption2)
@@ -279,7 +344,9 @@ struct WorkCenterView: View {
         .padding(16)
         Divider()
       }
-      if let item = model.selected {
+      if let record = model.selectedDeferred, model.section == .snoozed {
+        deferredDetail(record)
+      } else if let item = model.selected {
         ScrollView {
           VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 12) {
@@ -308,6 +375,9 @@ struct WorkCenterView: View {
                   .font(.caption)
                   .foregroundStyle(.secondary)
               }
+            }
+            detailCard("个人处置", symbol: "clock") {
+              personalActions(item)
             }
             detailCard("来源与依据", symbol: "doc.text.magnifyingglass") {
               metadata("事实状态", value: factLabel(item.factStatus))
@@ -378,6 +448,70 @@ struct WorkCenterView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
+  }
+
+  private func deferredDetail(_ record: WorkPersonalRecord) -> some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 20) {
+        Text(model.item(for: record)?.title ?? record.identity.resourceID)
+          .font(.title2.weight(.semibold)).textSelection(.enabled)
+        Text(record.state(at: Date()).label).font(.headline)
+        Text(deferredExplanation(record)).foregroundStyle(.secondary)
+        metadata("来源", value: record.identity.source.rawValue)
+        metadata("资源标识", value: record.identity.resourceID)
+        if let until = record.snoozedUntil {
+          metadata("原定处理时间", value: until.formatted(date: .abbreviated, time: .shortened))
+        }
+        if record.resolution == .active || record.resolution == .pendingVerification {
+          Button("恢复并重查来源") { model.restore(record) }
+            .buttonStyle(.borderedProminent)
+        }
+        if !model.actionMessage.isEmpty {
+          Text(model.actionMessage).foregroundStyle(.red).font(.callout)
+        }
+        Text("仅保存本机标识与时间，不发送答复，也不改变来源的已读、授权或任务状态。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading).padding(24)
+    }
+  }
+
+  private func deferredExplanation(_ record: WorkPersonalRecord) -> String {
+    switch record.state(at: Date()) {
+    case .snoozed: "这次请求暂时移出当前待办。到期或提前恢复后会重新核实来源。"
+    case .pendingVerification: "已到核实时间。来源离线、关闭或请求不在当前索引范围内时，无法确认它是否仍需处理；不会直接恢复旧请求。"
+    case .resolved: "来源已报告这次请求不再需要处理，因此没有恢复到当前待办。"
+    case .superseded: "同一资源已有新的请求版本。旧请求不会复活，新请求独立进入当前集合。"
+    default: "这次请求已恢复。来源事实状态保持独立。"
+    }
+  }
+
+  private func personalActions(_ item: WorkItem) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if item.personalState != .none {
+        Text(item.personalState.label).font(.callout)
+      }
+      if item.needsPersonalAttention {
+        HStack(spacing: 12) {
+          Button("标记已查看") { model.markViewed(item) }
+          Menu("稍后处理") {
+            Button("15 分钟后") { model.snooze(item, until: Date().addingTimeInterval(900)) }
+            Button("1 小时后") { model.snooze(item, until: Date().addingTimeInterval(3600)) }
+            Button("明天此时") { model.snooze(item, until: Date().addingTimeInterval(86400)) }
+          }
+        }
+        .disabled(item.requestKey == nil || !model.supportsPersonalActions)
+        if item.requestKey == nil {
+          Text("来源未提供稳定请求版本，暂不能保存这次请求的个人状态。")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      Text("已查看仍保留待答复事实；稍后处理只影响本机当前待办。")
+        .font(.caption).foregroundStyle(.secondary)
+      if !model.actionMessage.isEmpty {
+        Text(model.actionMessage).font(.callout).foregroundStyle(.red)
       }
     }
   }
@@ -491,6 +625,7 @@ struct WorkCenterView: View {
     case .unread: "envelope.badge"
     case .running: "play.circle"
     case .sessions: "square.stack"
+    case .snoozed: "clock"
     }
   }
 }

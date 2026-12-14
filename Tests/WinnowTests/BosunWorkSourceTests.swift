@@ -396,6 +396,34 @@ final class BosunWorkSourceTests: XCTestCase {
     )
   }
 
+  func testReviewRequestIdentityUsesLifecycleEventNotTitleOrTaskVersion() throws {
+    let repo = try directory("repo")
+    try write([project(repo)])
+    let file = try task(repo, id: "review-identity", status: "in_review", extra: "version: 5")
+    let events = file.deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("events/review-identity")
+    try FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
+    func event(_ version: Int, _ transaction: String, changes: [String: Any]) throws {
+      try JSONSerialization.data(withJSONObject: [
+        "schema_version": 1, "task_id": "review-identity", "after_version": version,
+        "transaction_id": transaction, "changes": changes,
+      ]).write(to: events.appendingPathComponent("\(version).json"))
+    }
+    try event(3, "review-A", changes: ["status": ["before": "in_progress", "after": "in_review"]])
+    try event(5, "renamed", changes: ["title": ["after": "Renamed"]])
+    let before = try Data(contentsOf: events.appendingPathComponent("3.json"))
+    let first = try XCTUnwrap(BosunWorkSource.load(home: home).first?.requestKey)
+    try task(
+      repo, id: "review-identity", status: "in_review", title: "Renamed", extra: "version: 8")
+    XCTAssertEqual(try BosunWorkSource.load(home: home).first?.requestKey, first)
+    try event(9, "review-B", changes: ["status": ["before": "in_progress", "after": "in_review"]])
+    // Future events cannot alter the identity of an older task snapshot.
+    XCTAssertEqual(try BosunWorkSource.load(home: home).first?.requestKey, first)
+    try task(repo, id: "review-identity", status: "in_review", extra: "version: 9")
+    XCTAssertNotEqual(try BosunWorkSource.load(home: home).first?.requestKey, first)
+    XCTAssertEqual(try Data(contentsOf: events.appendingPathComponent("3.json")), before)
+  }
+
   private var registry: URL {
     home.appendingPathComponent("Library/Application Support/Bosun/state.json")
   }

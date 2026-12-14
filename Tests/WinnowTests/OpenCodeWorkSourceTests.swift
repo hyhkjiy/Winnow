@@ -63,9 +63,15 @@ final class OpenCodeWorkSourceTests: XCTestCase {
     try part(3, message: "m", text: "synthetic", synthetic: true)
     let hidden = try XCTUnwrap(OpenCodeWorkSource.load(home: home, includeReplies: false).first)
     XCTAssertNil(hidden.reply)
+    let requestKey = try XCTUnwrap(hidden.requestKey)
     let visible = try XCTUnwrap(OpenCodeWorkSource.load(home: home, includeReplies: true).first)
     XCTAssertEqual(visible.status, .ended)
     XCTAssertEqual(visible.reply, String(text.suffix(1500)))
+    XCTAssertEqual(visible.requestKey, requestKey)
+    try execute(
+      "UPDATE session_v2 SET title = 'Renamed', time_updated = time_updated + 1 WHERE id = 's'")
+    XCTAssertEqual(
+      try OpenCodeWorkSource.load(home: home, includeReplies: false).first?.requestKey, requestKey)
     XCTAssertNil(visible.url)
   }
 

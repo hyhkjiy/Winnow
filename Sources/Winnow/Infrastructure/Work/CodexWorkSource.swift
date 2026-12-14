@@ -55,7 +55,10 @@ enum CodexWorkSource {
       var item = WorkItem(
         source: .codex, id: id, project: (row["cwd"] as NSString?)?.lastPathComponent ?? "",
         title: name.isEmpty ? "Codex · \(id.suffix(8))" : name, status: status, updated: updated,
-        reply: reply, url: URL(string: "codex://threads/\(id)"))
+        reply: reply, url: URL(string: "codex://threads/\(id)"),
+        requestID: turn?["turn_id"].map {
+          "turn:\($0):\(turn?["final_agent_item_id"] ?? "pending")"
+        })
       item.hasUnreadResult = row["unread"] == "1"
       return item
     }

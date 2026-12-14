@@ -122,7 +122,9 @@ enum OpenCodeWorkSource {
         source: .openCode, id: id,
         project: URL(fileURLWithPath: directory).lastPathComponent,
         title: session["title"] ?? "OpenCode", status: status,
-        updated: Date(timeIntervalSince1970: milliseconds / 1000), reply: reply, url: nil)
+        updated: Date(timeIntervalSince1970: milliseconds / 1000), reply: reply, url: nil,
+        requestID: message?["id"].map { "message:\($0)" }
+          ?? (currentIdle ? session["time_idle"].map { "idle:\($0)" } : nil))
     }
   }
 
