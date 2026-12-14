@@ -6,7 +6,7 @@ enum WinnowApp {
   static func main() {
     if CommandLine.arguments.contains("--diagnose-work") {
       let report = WorkDiagnostics.report(home: FileManager.default.homeDirectoryForCurrentUser)
-      report.lines.forEach { print($0) }
+      for line in report.lines { print(line) }
       exit(report.succeeded ? EXIT_SUCCESS : EXIT_FAILURE)
     }
     let application = NSApplication.shared

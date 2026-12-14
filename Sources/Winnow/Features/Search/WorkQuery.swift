@@ -4,6 +4,27 @@ struct WorkQuery {
   private let prefix: String
   let term: String
   var isScoped: Bool { !prefix.isEmpty }
+  var scope: SearchScope? {
+    switch prefix {
+    case "s": .sessions
+    case "t": .tasks
+    default: nil
+    }
+  }
+  var label: String? {
+    switch prefix {
+    case "s": "会话"
+    case "t": "任务"
+    case "p": "项目"
+    case "@": "工作动态"
+    case "@wait": "等待回复"
+    case "@run": "运行中"
+    case "@error": "需干预"
+    case "@review": "待验收"
+    case "@next": "待处理"
+    default: nil
+    }
+  }
 
   init(_ query: String) {
     let first = query.prefix { !$0.isWhitespace }.lowercased()
@@ -34,8 +55,16 @@ struct WorkQuery {
     }
   }
 
-  func sections(items: [WorkItem]) -> [WindowSearchNode] {
-    let home = !isScoped && term.isEmpty
+  func sections(items: [WorkItem], scope: SearchScope = .all) -> [WindowSearchNode] {
+    let items = items.filter {
+      switch scope {
+      case .sessions: $0.source != .bosun
+      case .tasks: $0.source == .bosun
+      case .all: true
+      default: false
+      }
+    }
+    let home = scope == .all && !isScoped && term.isEmpty
     let matches =
       home
       ? items.filter { $0.status.needsAttention || $0.status == .unread }

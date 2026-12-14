@@ -7,25 +7,29 @@ final class WorkIndex {
   private var scans: [WorkSource: Task<Void, Never>] = [:]
   private var entries: [WorkSource: [WorkItem]] = [:]
   private var failures: [WorkSource: String] = [:]
+  private var sourceWarnings: [WorkSource: [String]] = [:]
   private var classifications: [String: (updated: Date, needsReply: Bool)] = [:]
   private var scoring: Task<Void, Never>?
   private var pending: [WorkItem] = []
   private var jevOffline = false
   private var retryAfter = Date.distantPast
   private let classify: (String) async throws -> Bool
-  private let load: @Sendable (WorkSource, Bool) throws -> [WorkItem]
+  private let load: @Sendable (WorkSource, Bool) throws -> WorkSourceSnapshot
 
   init(
     session: SearchSession, defaults: UserDefaults = .standard,
-    load: @escaping @Sendable (WorkSource, Bool) throws -> [WorkItem] = { source, replies in
-      try source.load(
-        home: FileManager.default.homeDirectoryForCurrentUser, includeReplies: replies)
-    },
+    load: (@Sendable (WorkSource, Bool) throws -> [WorkItem])? = nil,
+    loadSnapshot: (@Sendable (WorkSource, Bool) throws -> WorkSourceSnapshot)? = nil,
     classify: @escaping (String) async throws -> Bool = { try await JevClassifier().needsReply($0) }
   ) {
     self.session = session
     self.defaults = defaults
-    self.load = load
+    self.load =
+      loadSnapshot ?? { source, replies in
+        if let load { return WorkSourceSnapshot(items: try load(source, replies)) }
+        return try source.loadSnapshot(
+          home: FileManager.default.homeDirectoryForCurrentUser, includeReplies: replies)
+      }
     self.classify = classify
   }
 
@@ -48,6 +52,7 @@ final class WorkIndex {
     pending.removeAll()
     classifications.removeAll()
     failures.removeAll()
+    sourceWarnings.removeAll()
     entries.removeAll()
     retryAfter = .distantPast
     jevOffline = false
@@ -65,7 +70,9 @@ final class WorkIndex {
         guard let self, !Task.isCancelled else { return }
         self.scans[source] = nil
         switch result {
-        case .success(let items):
+        case .success(let snapshot):
+          let items = snapshot.items
+          self.sourceWarnings[source] = snapshot.warnings
           self.pending.removeAll { $0.source == source }
           self.entries[source] = items.map { entry in
             var item = entry
@@ -88,6 +95,7 @@ final class WorkIndex {
           self.entries[source] = nil
           self.pending.removeAll { $0.source == source }
           self.failures[source] = (error as? WorkDatabase.Failure)?.kind.label ?? "读取失败"
+          self.sourceWarnings[source] = nil
         }
         self.publish()
         self.scoreReplies()
@@ -149,7 +157,13 @@ final class WorkIndex {
     }
     var warnings = failures.map { "\($0.key.rawValue)（\($0.value)）" }.sorted()
     if jevOffline { warnings.append("jev") }
-    session.replaceWork(
-      items, warning: warnings.isEmpty ? "" : "暂不可用 · " + warnings.joined(separator: "、"))
+    var messages = warnings.isEmpty ? [] : ["暂不可用 · " + warnings.joined(separator: "、")]
+    for source in WorkSource.allCases {
+      var notes = sourceWarnings[source] ?? []
+      let legacyCount = entries[source, default: []].filter(\.assigneeLegacyFallback).count
+      if legacyCount > 0 { notes.append("\(legacyCount) 项按旧任务规则兼容归属") }
+      if !notes.isEmpty { messages.append(source.rawValue + " · " + notes.joined(separator: "；")) }
+    }
+    session.replaceWork(items, warning: messages.joined(separator: "；"))
   }
 }

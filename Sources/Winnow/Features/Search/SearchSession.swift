@@ -38,6 +38,7 @@ final class WindowSearchNode: NSObject {
     case site
     case link
     case work
+    case workOverview
     case section
   }
 
@@ -103,7 +104,21 @@ final class WindowSearchNode: NSObject {
 enum SearchScope: String, CaseIterable {
   case all
   case windows
+  case tabs
   case sites
+  case sessions
+  case tasks
+
+  var label: String {
+    switch self {
+    case .all: "全部"
+    case .windows: "窗口"
+    case .tabs: "标签页"
+    case .sites: "网站"
+    case .sessions: "会话"
+    case .tasks: "任务"
+    }
+  }
 }
 
 struct WindowSearchTransliteration {
@@ -177,6 +192,7 @@ final class SearchSession: ObservableObject {
   @Published private(set) var displayEntries: [WindowSearchNode] = []
   @Published private(set) var selectedNodeID: WindowSearchNodeID?
   @Published private(set) var collapsedApplicationIDs: Set<WindowSearchNodeID> = []
+  private var hasExplicitSelection = false
   let transliterationCache: WindowSearchTransliterationCache
 
   init(transliterationCacheCapacity: Int = 4_096) {
@@ -187,6 +203,28 @@ final class SearchSession: ObservableObject {
 
   var hasQueryScopePrefix: Bool { queryScopePrefix != nil || isWorkQuery }
   var isWorkQuery: Bool { WorkQuery(query).isScoped }
+
+  var effectiveScope: SearchScope {
+    switch queryScopePrefix {
+    case .windows: return .windows
+    case .bookmarks: return .sites
+    case nil: return WorkQuery(query).scope ?? (isWorkQuery ? .all : scope)
+    }
+  }
+
+  var scopeLabel: String {
+    if queryScopePrefix == .bookmarks { return "书签" }
+    return WorkQuery(query).label ?? effectiveScope.label
+  }
+
+  var isWorkScope: Bool {
+    isWorkQuery || effectiveScope == .sessions || effectiveScope == .tasks
+  }
+
+  var needsWindowPermission: Bool {
+    phase == .accessibilityPermissionRequired
+      && (effectiveScope == .all || effectiveScope == .windows)
+  }
 
   var searchTerm: String {
     if isWorkQuery { return WorkQuery(query).term }
@@ -249,7 +287,9 @@ final class SearchSession: ObservableObject {
     let prefix = queryScopePrefix
     let hasSelectableResults = displayVisibleNodes.contains(where: \.isSelectable)
     let resultState: WindowSearchContentState = hasSelectableResults ? .results : .noMatches
-    if isWorkQuery || prefix == .bookmarks || hasSelectableResults { return resultState }
+    if hasSelectableResults || isWorkScope || effectiveScope == .tabs || effectiveScope == .sites {
+      return resultState
+    }
 
     let hasApplicableContent = prefix == nil && !allSites.isEmpty
     switch phase {
@@ -262,7 +302,7 @@ final class SearchSession: ObservableObject {
     case .failed:
       return hasApplicableContent ? resultState : .failed
     case .loaded:
-      if prefix == .windows {
+      if effectiveScope == .windows {
         return allWindows.isEmpty && unavailableApplicationCount > 0 ? .failed : resultState
       }
       if allWindows.isEmpty && allTabs.isEmpty && allSites.isEmpty {
@@ -346,6 +386,7 @@ final class SearchSession: ObservableObject {
   }
 
   func selectNode(id: WindowSearchNodeID?) {
+    hasExplicitSelection = true
     guard selectedNodeID != id else {
       return
     }
@@ -360,6 +401,7 @@ final class SearchSession: ObservableObject {
   }
 
   func selectWindow(id: UUID?) {
+    hasExplicitSelection = true
     guard let id else {
       selectedNodeID = nil
       return
@@ -373,6 +415,7 @@ final class SearchSession: ObservableObject {
   }
 
   func moveSelection(by offset: Int, enteringCollapsedNodes: Bool = false) {
+    hasExplicitSelection = true
     let nodes = displayVisibleNodes.filter(\.isSelectable)
     guard !nodes.isEmpty, offset != 0 else {
       selectedNodeID = nil
@@ -462,6 +505,8 @@ final class SearchSession: ObservableObject {
     unavailableApplicationCount = 0
     query = ""
     scope = .all
+    hasExplicitSelection = false
+    selectedNodeID = nil
     phase = .idle
     allWindows = []
     allTabs = []
@@ -475,6 +520,7 @@ final class SearchSession: ObservableObject {
     preferFirstSelection: Bool = false
   ) {
     let previousSelection = selectedNode
+    if preferFirstSelection { hasExplicitSelection = false }
     entries = makeEntries()
     displayEntries = makeDisplayEntries(from: entries)
 
@@ -489,13 +535,16 @@ final class SearchSession: ObservableObject {
 
     let selectableNodes = displayVisibleNodes.filter(\.isSelectable)
     let visibleIdentifiers = Set(selectableNodes.map(\.id))
-    if !preferFirstSelection, let selectedNodeID,
+    // An automatically selected work entry must yield to arriving recent resources.
+    // Once the user selects it, refreshes preserve that target like every other result.
+    let prefersRecentResource = selectedNodeID == .section("work-overview") && !hasExplicitSelection
+    if !preferFirstSelection, !prefersRecentResource, let selectedNodeID,
       visibleIdentifiers.contains(selectedNodeID)
     {
       return
     }
     let previousNodes = previousDisplayNodes ?? displayVisibleNodes
-    if !preferFirstSelection, let previousSelection,
+    if !preferFirstSelection, !prefersRecentResource, let previousSelection,
       let selectedIndex = previousNodes.firstIndex(where: { $0.id == previousSelection.id })
     {
       let candidates =
@@ -519,12 +568,19 @@ final class SearchSession: ObservableObject {
   }
 
   private func makeEntries() -> [WindowSearchNode] {
-    if isWorkQuery { return [] }
-    let prefix = queryScopePrefix
-    guard prefix != .bookmarks else { return [] }
+    guard !isWorkScope, effectiveScope != .sites else { return [] }
     let normalizedQuery = searchTerm
     let isSearching = !normalizedQuery.isEmpty
-    let tabs = prefix == .windows ? [] : allTabs
+    let tabs = effectiveScope == .windows ? [] : allTabs
+    if effectiveScope == .tabs {
+      return tabs.filter { tab in
+        !isSearching
+          || WindowFilter.matches(
+            tab.title, query: normalizedQuery, lowercaseQuery: normalizedQuery.lowercased(),
+            transliterationCache: transliterationCache)
+          || tab.url.localizedCaseInsensitiveContains(normalizedQuery)
+      }.map { tabNode($0, showsBreadcrumb: true) }
+    }
     let tabsByBrowser = Dictionary(grouping: tabs, by: \.browserBundleIdentifier)
     var consumedBrowsers = Set<String>()
     var nodes = WindowMenuGrouping.groups(for: filteredWindows).map { group in
@@ -569,22 +625,29 @@ final class SearchSession: ObservableObject {
 
   private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
     let filter = WorkQuery(query)
-    let work = filter.sections(items: workItems)
-    if filter.isScoped { return work }
+    let work = filter.sections(items: workItems, scope: effectiveScope)
+    if isWorkScope { return work }
     let base = standardEntries(from: logicalEntries)
-    guard scope == .all, queryScopePrefix == nil else { return base }
-    return query.isEmpty ? work + base : base + work
+    guard effectiveScope == .all, queryScopePrefix == nil else { return base }
+    if searchTerm.isEmpty {
+      let count = workItems.filter { $0.status.needsAttention || $0.status == .unread }.count
+      guard count > 0 else { return base }
+      return base + [
+        WindowSearchNode(
+          id: .section("work-overview"), kind: .workOverview,
+          displayTitle: "工作动态 · \(count) 条动态")
+      ]
+    }
+    return base + work
   }
 
   private func standardEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
     let prefix = queryScopePrefix
     let normalizedQuery = searchTerm
-    let scope: SearchScope =
-      switch prefix {
-      case .windows: .windows
-      case .bookmarks: .sites
-      case nil: self.scope
-      }
+    let scope = effectiveScope
+    if scope == .tabs {
+      return logicalEntries.isEmpty ? [] : [section("tabs", "切换标签页", logicalEntries)]
+    }
     let linkURL = prefix == nil ? WebURLDetector.url(from: normalizedQuery) : nil
     guard prefix != nil || scope == .sites || !allSites.isEmpty || linkURL != nil else {
       return logicalEntries
@@ -609,6 +672,8 @@ final class SearchSession: ObservableObject {
       case .sites:
         return rankedSites.isEmpty
           ? [] : [section("sites", "打开网站", rankedSites.map { siteNode($0.site) })]
+      case .tabs, .sessions, .tasks:
+        return []
       case .all:
         let knownRecentSites = SiteSearchIndex.recent(allSites, usage: siteUsage, limit: 3)
         let recentSites =

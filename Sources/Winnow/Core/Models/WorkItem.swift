@@ -15,6 +15,11 @@ enum WorkSource: String, CaseIterable, Sendable {
     }
   }
 
+  func loadSnapshot(home: URL, includeReplies: Bool) throws -> WorkSourceSnapshot {
+    if self == .bosun { return try BosunWorkSource.snapshot(home: home) }
+    return WorkSourceSnapshot(items: try load(home: home, includeReplies: includeReplies))
+  }
+
   func load(home: URL, includeReplies: Bool) throws -> [WorkItem] {
     switch self {
     case .codex: try CodexWorkSource.load(home: home, includeReplies: includeReplies)
@@ -55,6 +60,13 @@ struct WorkItem: Equatable, Sendable {
   let updated: Date
   var reply: String? = nil
   var url: URL? = nil
+  var assigneeLegacyFallback = false
+  var workspaceKey: String? = nil
 
   var key: String { "\(source.rawValue)/\(id)" }
+}
+
+struct WorkSourceSnapshot: Sendable {
+  var items: [WorkItem]
+  var warnings: [String] = []
 }
