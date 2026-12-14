@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "transaction_id": "x4s0-observation-20261214-1219",
+  "task_id": "T-261214-jx0-x4s0",
+  "operation": "task_comment",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s1591a18f103c07f715ed8",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s1591a18f103c07f715ed8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c5-2182-7051-91b7-95586834a3f6",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:19:24+08:00",
+  "note": "添加评论",
+  "before_version": 2,
+  "after_version": 3,
+  "changes": {},
+  "body": "## 调查进度与初步阻塞（非验收）\n\n已按 sync → list query x4s0 → get+packet → in_progress → sync → packet 执行。仅只读调查，无代码/配置改动、无创建审批、无替用户回答、无新委派。\n\n环境：macOS 27.2.1 (26B131)；实际桌面宿主 /Applications/ChatGPT.app，bundle com.openai.codex，26.1204.51411 build 36969；桌面线程记录 cli_version 0.176.0-alpha.10；PATH 中独立 codex-cli 为 0.145.0，二者不可混同。\n\n已实测：只读 mode=ro 打开 ~/.codex/state_5.sqlite 与 thread_history_1.sqlite；本项目桌面根线程可读 thread_id、turn_id、status、完成时间、未读标记，不读 item_json/正文。当前根线程末尾 6257 的最新轮为 inProgress。根线程末尾 e0a0 的 SQLite 最新轮却为 interrupted（1797215345），而桌面专用 wait_threads 返回同一线程 idle/latestTurn completed（1797220266，轮次末尾 fc40）。同一线程本地投影与桌面加载态实际不一致，不能只靠 SQLite 最新行认定当前业务状态。\n\n静态依据：CodexWorkSource.swift 当前仅将 completed+unread、failed、近120秒 inProgress 映射为状态；CodexWorkSourceTests 为手造 SQLite，不能替代真实等待/审批/解除实验。\n\n阻塞：cua.getApp(\"Codex\") 返回 Computer Use is not allowed to use the app 'com.openai.codex' for safety reasons。已停止该 UI 路线，未绕过。无法截图对照原界面或验证链接最终线程可操作。契约/packet 未提供可控等待输入、审批及相近标题测试线程；不创建真实授权补样本。AC-1～4 均未勾选，后续提交部分交接。"
+}

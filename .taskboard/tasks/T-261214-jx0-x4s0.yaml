@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-x4s0
-version: 2
+version: 3
 contract_version: 1
-last_transaction_id: tx-20261214T041802Z-18f05addaa305500
+last_transaction_id: x4s0-observation-20261214-1219
 title: 实测 Codex 既有桌面会话的等待信号与指定线程跳转能力
 description: |-
   ## 目标
@@ -55,4 +55,4 @@ last_actor:
     host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:11:44+08:00
-updated_at: 2026-12-14T12:18:02+08:00
+updated_at: 2026-12-14T12:19:24+08:00
