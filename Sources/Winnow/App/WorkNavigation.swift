@@ -26,7 +26,6 @@ final class WorkNavigation: NSObject {
     hide: { [weak self] in
       guard let self else { return }
       if overlay.isVisible { overlay.hide() }
-      center?.window?.orderOut(nil)
       notice.close()
     },
     present: { [weak self] in self?.present($0) })

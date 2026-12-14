@@ -58,6 +58,28 @@ final class WorkNavigationFlowTests: XCTestCase {
     XCTAssertEqual(harness.shown.last?.1, new.key)
   }
 
+  func testNativeRequestIdentitySurvivesMetadataChangesButNewRequestReenters() async {
+    let harness = Harness()
+    var a = item("A")
+    a.requestID = "request-A"
+    let b = item("B")
+    harness.flow.next([a, b])
+    let changed = WorkItem(
+      source: a.source, id: a.id, project: a.project, title: "已改名", status: .blocked,
+      updated: a.updated.addingTimeInterval(60), requestID: a.requestID)
+    harness.flow.next([changed, b])
+    XCTAssertEqual(harness.shown.map { $0.1 }, [a.key, b.key])
+    var newRequest = changed
+    newRequest.requestID = "request-B"
+    harness.flow.next([newRequest, b])
+    XCTAssertEqual(harness.shown.map { $0.1 }, [a.key, b.key, newRequest.key])
+    // Reverting metadata or re-observing an older native request does not revisit either one.
+    harness.flow.next([a, newRequest, b])
+    await harness.settle()
+    XCTAssertEqual(harness.restores, 1)
+    XCTAssertEqual(harness.shown.count, 3)
+  }
+
   func testFailedLinkRetainsCluesAndRetryButNextAdvances() async {
     let harness = Harness()
     harness.result = .failed("链接处理失败")

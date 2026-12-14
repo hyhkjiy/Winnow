@@ -27,9 +27,9 @@ struct WorkNavigationFeedback {
 /// A batch records attempted request versions, never source resolution or successful positioning.
 @MainActor
 final class WorkNavigationFlow {
-  private struct RequestVersion: Hashable {
-    let updated: Date
-    let status: WorkStatus
+  private enum RequestVersion: Hashable {
+    case native(String)
+    case fallback(updated: Date, status: WorkStatus)
   }
 
   private(set) var isBusy = false
@@ -152,7 +152,8 @@ final class WorkNavigationFlow {
   }
 
   private func version(_ item: WorkItem) -> RequestVersion {
-    RequestVersion(updated: item.updated, status: item.factStatus)
+    if let key = item.requestKey { return .native(key) }
+    return .fallback(updated: item.updated, status: item.factStatus)
   }
 
   private func skip(_ item: WorkItem) {

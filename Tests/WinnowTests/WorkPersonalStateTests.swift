@@ -134,6 +134,47 @@ final class WorkPersonalStateTests: XCTestCase {
     XCTAssertEqual(index.availableItems.count, 1)
   }
 
+  func testDeferredRecordChangesRefreshCenterWhenAvailableItemsStayEmpty() async throws {
+    let clock = Clock()
+    let a = item("A")
+    let source = Source([a])
+    let store = try WorkPersonalStore()
+    let session = SearchSession()
+    let index = index(source, store: store, clock: clock, session: session)
+    let model = WorkCenterModel()
+    model.bind(to: index)
+    model.section = .snoozed
+    var notifications = 0
+    session.onWorkChanged = {
+      notifications += 1
+      model.replace(index.allItems, warning: session.workWarning, disabled: [])
+    }
+    index.refresh()
+    try await eventually { index.allItems.count == 1 }
+    try index.snooze(a, until: clock.date.addingTimeInterval(10))
+    let beforeChange = notifications
+    try index.snooze(a, until: clock.date.addingTimeInterval(20))
+    XCTAssertTrue(session.workItems.isEmpty)
+    XCTAssertEqual(notifications, beforeChange + 1)
+    XCTAssertEqual(model.deferred.first?.snoozedUntil, clock.date.addingTimeInterval(20))
+    try index.restore(a)
+    XCTAssertEqual(model.deferred.first?.resolution, .pendingVerification)
+    try await eventually { index.availableItems.count == 1 }
+    try index.snooze(a, until: clock.date.addingTimeInterval(10))
+    source.replace([])
+    index.refresh()
+    try await eventually { index.allItems.isEmpty }
+    let beforeExpiry = notifications
+    clock.date += 11
+    index.recheckDeferred()
+    XCTAssertTrue(session.workItems.isEmpty)
+    XCTAssertTrue(session.workAlert.isEmpty)
+    XCTAssertEqual(notifications, beforeExpiry + 1)
+    XCTAssertEqual(model.deferred.first?.resolution, .pendingVerification)
+    XCTAssertEqual(
+      model.deferred.first?.state(at: clock.date), .pendingVerification(since: clock.date))
+  }
+
   func testEarlyRestoreRechecksSourceBeforeReturningRequest() async throws {
     let clock = Clock()
     let a = item("A")

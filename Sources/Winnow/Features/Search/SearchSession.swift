@@ -343,9 +343,16 @@ final class SearchSession: ObservableObject {
   var onWorkChanged: (() -> Void)?
   var showWorkCenter: (() -> Void)?
 
-  func replaceWork(_ items: [WorkItem], warning: String = "", information: String = "") {
+  func replaceWork(
+    _ items: [WorkItem], warning: String = "", information: String = "",
+    notifyUnchanged: Bool = false
+  ) {
     let message = [warning, information].filter { !$0.isEmpty }.joined(separator: "；")
-    guard items != workItems || message != workWarning || warning != workAlert else { return }
+    guard items != workItems || message != workWarning || warning != workAlert else {
+      // The work center also shows deferred records that are absent from search/menu items.
+      if notifyUnchanged { onWorkChanged?() }
+      return
+    }
     let previous = displayVisibleNodes
     workItems = items
     workWarning = message

@@ -8,6 +8,7 @@ final class WorkIndex {
   private let now: () -> Date
   private let schedulesPersonalRefresh: Bool
   private var personalStorageError: Error?
+  private var publishedPersonalRecords: [String: WorkPersonalRecord] = [:]
   private var expiryTimer: Timer?
   private var wakeObserver: NSObjectProtocol?
   private(set) var allItems: [WorkItem] = []
@@ -295,6 +296,7 @@ final class WorkIndex {
   }
 
   private func publish() {
+    let previousDeferredItems = allItems.filter { $0.personalState.defersAction }
     let items = entries.values.flatMap { $0 }.map { entry in
       var item = entry
       item.reply = nil
@@ -322,8 +324,13 @@ final class WorkIndex {
     if !personalStateWarning.isEmpty { messages.append(personalStateWarning) }
     let legacyCount = allItems.filter(\.assigneeLegacyFallback).count
     let information = legacyCount == 0 ? "" : "Bosun · \(legacyCount) 项按旧任务规则兼容归属"
+    let centerChanged =
+      allItems.filter { $0.personalState.defersAction } != previousDeferredItems
+      || publishedPersonalRecords != personalStore.records
+    publishedPersonalRecords = personalStore.records
     session.replaceWork(
-      availableItems, warning: messages.joined(separator: "；"), information: information)
+      availableItems, warning: messages.joined(separator: "；"), information: information,
+      notifyUnchanged: centerChanged)
     scheduleExpiry()
   }
 
