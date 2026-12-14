@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-7590
-version: 4
+version: 5
 contract_version: 1
-last_transaction_id: e1de9c59c8b84bd6ad636a237eaa8e2a
+last_transaction_id: 6b5ab48f6aa74a6ca332d117e3d93864
 depends_on:
 - T-261214-jx0-p1bd
 title: 主动搜索时按项目、标题或原生 ID 找回历史会话和任务
@@ -34,6 +34,7 @@ acceptance:
 - id: AC-1
   text: 为可检索来源构造超过 30 条会话和一个非待处理历史任务，按项目、标题与原生 ID 找到边界外的目标，按 ID 核对无重复、无串项目。
   evidence_required: true
+  checked: true
 - id: AC-2
   text: 主动检索历史后清空查询，最近资源及待处理数量没有被旧记录污染。通过调用记录确认空查询和定时刷新不触发全历史扫描。
   evidence_required: true
@@ -131,14 +132,14 @@ delivery:
   updated_at: 2026-12-14T12:38:53+08:00
 last_actor:
   type: agent
-  id: codex:sfe1118f104eaa9997378
+  id: codex:s11d0618f104fbfeae7ca8
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: sfe1118f104eaa9997378
+  session_id: s11d0618f104fbfeae7ca8
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:13:42+08:00
-updated_at: 2026-12-14T12:39:02+08:00
+updated_at: 2026-12-14T12:40:27+08:00

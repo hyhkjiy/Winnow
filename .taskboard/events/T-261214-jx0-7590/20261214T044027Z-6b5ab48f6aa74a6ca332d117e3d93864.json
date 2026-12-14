@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "transaction_id": "6b5ab48f6aa74a6ca332d117e3d93864",
+  "task_id": "T-261214-jx0-7590",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s11d0618f104fbfeae7ca8",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s11d0618f104fbfeae7ca8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:40:27+08:00",
+  "note": "勾选验收项 AC-1",
+  "before_version": 4,
+  "after_version": 5,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "为可检索来源构造超过 30 条会话和一个非待处理历史任务，按项目、标题与原生 ID 找到边界外的目标，按 ID 核对无重复、无串项目。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "主动检索历史后清空查询，最近资源及待处理数量没有被旧记录污染。通过调用记录确认空查询和定时刷新不触发全历史扫描。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "令旧查询晚于新查询返回，再关闭来源或关闭弹窗，过期结果不会覆盖当前查询或重新出现。来源受限时可见覆盖提示，显式工作查询无结果时留在本机。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "为可检索来源构造超过 30 条会话和一个非待处理历史任务，按项目、标题与原生 ID 找到边界外的目标，按 ID 核对无重复、无串项目。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "主动检索历史后清空查询，最近资源及待处理数量没有被旧记录污染。通过调用记录确认空查询和定时刷新不触发全历史扫描。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "令旧查询晚于新查询返回，再关闭来源或关闭弹窗，过期结果不会覆盖当前查询或重新出现。来源受限时可见覆盖提示，显式工作查询无结果时留在本机。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-1",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-1",
+        "summary": "三个会话来源均命中近期 30 条以外的目标，任务历史覆盖非待办，核对工作区、原生 ID 及标题项目匹配。",
+        "command": "make test · WorkHistorySourceTests / WorkHistorySearchTests",
+        "result": "三个会话来源均命中近期 30 条以外的目标，任务历史覆盖非待办，核对工作区、原生 ID 及标题项目匹配。",
+        "commit": "8aed2beb6eed79dd0d13001e77842fac337492c3",
+        "observed_at": "2026-12-14T04:40:27+00:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-1\",\"summary\":\"三个会话来源均命中近期 30 条以外的目标，任务历史覆盖非待办，核对工作区、原生 ID 及标题项目匹配。\",\"command\":\"make test · WorkHistorySourceTests / WorkHistorySearchTests\",\"result\":\"三个会话来源均命中近期 30 条以外的目标，任务历史覆盖非待办，核对工作区、原生 ID 及标题项目匹配。\",\"commit\":\"8aed2beb6eed79dd0d13001e77842fac337492c3\",\"observed_at\":\"2026-12-14T04:40:27+00:00\"}"
+}
