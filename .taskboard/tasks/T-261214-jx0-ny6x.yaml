@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-ny6x
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: d7fd2490a99d4e00b3ff0c3928b53917
+last_transaction_id: 0399b046776d4a5ea8e25a534f8cd837
 depends_on:
 - T-261214-jx0-52ga
 - T-261214-jx0-7590
@@ -40,6 +40,7 @@ acceptance:
 - id: AC-3
   text: 原会话已失效或来源关闭时，用户能识别限制并继续查看任务。禁用 Bosun 后独立会话仍能搜索，导航不改变任务及验收状态。
   evidence_required: true
+  checked: true
 delivery:
   status: pushed
   worktree_branch: task/t-261214-jx0-ny6x
@@ -81,4 +82,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:14:04+08:00
-updated_at: 2026-12-14T12:52:31+08:00
+updated_at: 2026-12-14T12:52:40+08:00
