@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "transaction_id": "d224a227e23a4023940906ba0a5efd46",
+  "task_id": "T-261214-jx0-zpck",
+  "operation": "delivery_update",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s8de218f104a9b750ab80",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s8de218f104a9b750ab80",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:34:14+08:00",
+  "note": "菜单主计数与分类复用工作中心谓词及身份去重。合成三请求含同时未读及重复样本，主计数 3→2→空，分类 ID 一致，单源异常零项仍有提示。make test、make verify 通过。真实外部应用输入法组词和焦点待复验，稍后与连续处理由依赖分支联调。",
+  "before_version": 2,
+  "after_version": 3,
+  "changes": {
+    "delivery": {
+      "before": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-zpck",
+        "updated_at": "2026-12-14T12:31:11+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-zpck",
+        "merge_commit": "8a73e14819d0358ec3225b89a72501bfa17a0bda",
+        "pushed_commit": "8a73e14819d0358ec3225b89a72501bfa17a0bda",
+        "change_manifest": {
+          "base_commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+          "head_commit": "80e40f95b361d08bfc308e84ce92123849b95d3e",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/AppDelegate.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/StatusItemController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkCenterModel.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkMenuSummary.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkNavigation.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/CodexWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkMenuSummaryTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "80e40f95b361d08bfc308e84ce92123849b95d3e",
+              "subject": "feat(app): 菜单栏按明确请求计数并直达工作中心分类"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:34:14+08:00"
+      }
+    }
+  }
+}
