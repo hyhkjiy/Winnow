@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-7590
-version: 2
+version: 3
 contract_version: 1
-last_transaction_id: f42ec72ac73a40669f8cbfe7ab64eff1
+last_transaction_id: e97323fe595f4455b64c74b751cac932
 depends_on:
 - T-261214-jx0-p1bd
 title: 主动搜索时按项目、标题或原生 ID 找回历史会话和任务
@@ -41,20 +41,104 @@ acceptance:
   text: 令旧查询晚于新查询返回，再关闭来源或关闭弹窗，过期结果不会覆盖当前查询或重新出现。来源受限时可见覆盖提示，显式工作查询无结果时留在本机。
   evidence_required: true
 delivery:
-  status: worktree
+  status: pushed
   worktree_branch: task/t-261214-jx0-7590
-  updated_at: 2026-12-14T12:26:35+08:00
+  merge_commit: 8aed2beb6eed79dd0d13001e77842fac337492c3
+  pushed_commit: 8aed2beb6eed79dd0d13001e77842fac337492c3
+  change_manifest:
+    base_commit: 94dc32961f369694672b078c3042498411835def
+    head_commit: 8aed2beb6eed79dd0d13001e77842fac337492c3
+    changed_files:
+    - status: M
+      path: Sources/Winnow/App/AppDelegate.swift
+    - status: M
+      path: Sources/Winnow/App/AppEnvironment.swift
+    - status: M
+      path: Sources/Winnow/App/StatusItemController.swift
+    - status: A
+      path: Sources/Winnow/App/WorkCenterModel.swift
+    - status: A
+      path: Sources/Winnow/App/WorkCenterView.swift
+    - status: A
+      path: Sources/Winnow/App/WorkCenterWindowController.swift
+    - status: A
+      path: Sources/Winnow/App/WorkDiagnostics.swift
+    - status: M
+      path: Sources/Winnow/App/WorkIndex.swift
+    - status: A
+      path: Sources/Winnow/App/WorkMenuSummary.swift
+    - status: M
+      path: Sources/Winnow/App/WorkNavigation.swift
+    - status: M
+      path: Sources/Winnow/Core/Models/WorkItem.swift
+    - status: M
+      path: Sources/Winnow/Features/Overlay/SearchPanelViewController.swift
+    - status: M
+      path: Sources/Winnow/Features/Search/SearchSession.swift
+    - status: A
+      path: Sources/Winnow/Features/Search/WorkHistoryQuery.swift
+    - status: A
+      path: Sources/Winnow/Features/Search/WorkHistorySearch.swift
+    - status: M
+      path: Sources/Winnow/Features/Search/WorkQuery.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/Work/AntigravityWorkSource.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/Work/CodexWorkSource.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/Work/OpenCodeWorkSource.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/Work/WorkDatabase.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/WorkHistorySource.swift
+    - status: M
+      path: Sources/Winnow/WinnowApp.swift
+    - status: M
+      path: Tests/WinnowTests/AntigravityWorkSourceTests.swift
+    - status: M
+      path: Tests/WinnowTests/BosunWorkSourceTests.swift
+    - status: M
+      path: Tests/WinnowTests/LauncherScopeTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkCenterTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkDatabaseTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkDiagnosticsTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkHistorySearchTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkHistorySourceTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkMenuSummaryTests.swift
+    - status: M
+      path: Tests/WinnowTests/WorkSearchTests.swift
+    ignored_build_cache:
+    - .build/
+    commits:
+    - oid: 8aed2beb6eed79dd0d13001e77842fac337492c3
+      subject: 'feat(search): 按项目标题和原生标识检索本地工作历史'
+    - oid: 8a73e14819d0358ec3225b89a72501bfa17a0bda
+      subject: 'chore(repo): 合入菜单栏按明确请求计数并直达工作中心分类'
+    - oid: 3b76946044d6cefd8eb4e67a46593395c5777937
+      subject: 'chore(repo): 同步最新主线并保留 Antigravity 修复'
+    - oid: ab12f361b952c83eaca3aa1cbe4a2dff9ec8a95b
+      subject: 'chore(repo): 合入 main 并保留工作来源快照与警告'
+    - oid: 8432dd3508a90805d84ad968348ec58da2c5bfa2
+      subject: 'fix(search): 修复 Antigravity 只读读取间歇失败'
+  updated_at: 2026-12-14T12:38:53+08:00
 last_actor:
   type: agent
-  id: codex:s128e618f1043eeed9dfb0
+  id: codex:sfe1118f104eaa9997378
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s128e618f1043eeed9dfb0
+  session_id: sfe1118f104eaa9997378
   client_session:
     provider: codex
-    id: 01a272c6-9f1a-7a61-b695-f7f43f5a4e80
-    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:13:42+08:00
-updated_at: 2026-12-14T12:26:35+08:00
+updated_at: 2026-12-14T12:38:53+08:00
