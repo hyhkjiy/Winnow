@@ -1,0 +1,63 @@
+schema_version: 1
+id: T-261214-jx0-kgaf
+version: 1
+contract_version: 1
+last_transaction_id: 307d481684a1429d92c781911f998270
+depends_on:
+- T-261214-jx0-52ga
+title: 连续处理时跳过无法直达的目标并返回出发窗口
+description: |-
+  ## 现状
+
+  预览 `WorkNavigation.next()` 每次选择首个未访问事项。只能打开应用的候选会被反复选中，打开应用成功又可能被误算为到达现场。
+
+  ## 目标
+
+  在工作中心可用后，按普通优先级打通多项目用户的连续处理路径。复用菜单与可选 `Ctrl+Shift+Space`，默认遍历明确请求和需干预事项，其他动态仍可主动查看。
+
+  ## 范围与约束
+
+  - 记录本批出发窗口与已跳过的请求版本。支持中途返回，批次结束清理本轮记录。新请求可再次入队。
+  - 对可直达、仅可打开应用、失败或定位未确认给出不同反馈。保留可复制的目标线索，实际解除以来源为准。
+  - 返回前核验原窗口身份。注意同应用多窗口、已关闭、跨屏和连续按键。
+status: todo
+priority: normal
+assignee:
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+workspace_key: github.com/hyhkjiy/Winnow
+base_commit: 24de4bc
+target_branch: main
+worktree_policy: create
+requires_git_delivery: true
+branch: task/t-261214-jx0-kgaf
+acceptance:
+- id: AC-1
+  text: 构造 A 仅能打开应用、B 支持指定链接、C 普通未读。连续按快捷键能从 A 提示前进到 B，C 留在未读视图，A 可在工作中心继续处理。
+  evidence_required: true
+- id: AC-2
+  text: 模拟应用启动成功但无目标回执、链接失败和快速重复按键，检查未误报定位或解除，保留重试入口且无重复跳转。
+  evidence_required: true
+- id: AC-3
+  text: 在 macOS 同应用打开两个窗口，从指定窗口出发，分别在中途返回及遍历结束后返回，核对实际焦点为原窗口。关闭原窗口时明确提示降级。
+  evidence_required: true
+- id: AC-4
+  text: 同一会话 A 本轮跳过后产生新请求，刷新可选中新请求，旧请求不会卡住遍历。空队列或仅有普通未读时提供可解释反馈。
+  evidence_required: true
+delivery:
+  status: pending
+  worktree_branch: task/t-261214-jx0-kgaf
+  updated_at: 2026-12-14T12:11:13+08:00
+last_actor:
+  type: agent
+  id: codex-mcp-client:s701518f1032a6ba80dc0
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+  client_name: codex-mcp-client
+  session_id: s701518f1032a6ba80dc0
+  client_session:
+    provider: codex
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: mcp_meta
+created_at: 2026-12-14T12:11:13+08:00
+updated_at: 2026-12-14T12:11:13+08:00
