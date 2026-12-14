@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-a9t4
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: 10b1507d88df42f7b94e222c9177aa59
+last_transaction_id: 6b8f0037606b4ccf840513224ef33bcd
 depends_on:
 - T-261214-jx0-zpck
 - T-261214-jx0-h6q6
@@ -19,13 +19,13 @@ description: |-
   - 以 Winnow 预览基线任务 `T-261214-jx0-z1pr` 的交付提交为对照，锁定含上述前置成果的待测提交。按 [产品文档](docs/product.md) 的记录方法选取可比较时段。
   - 在 macOS 使用相同的窗口、标签、书签、历史会话和待处理样本，覆盖空闲、动态密集、双屏、多窗口及单源异常。可控样本与真实日常记录分列。
   - 在 Bosun 交付脱敏数据、复现条件、结论和剩余缺口。只记录计数、时长及失败原因。
-status: todo
+status: in_progress
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
 workspace_key: github.com/hyhkjiy/Winnow
-base_commit: 24de4bc
+base_commit: '8905090'
 target_branch: main
 worktree_policy: create
 requires_git_delivery: false
@@ -49,14 +49,14 @@ delivery:
   updated_at: 2026-12-14T12:14:29+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
-  display_name: james (codex-mcp-client)
+  id: codex:s967e18f1057e4526bf60
+  display_name: james (codex)
   email: hyhkjiy@163.com
-  client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  client_name: codex
+  session_id: s967e18f1057e4526bf60
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: mcp_meta
+    source: client_env
 created_at: 2026-12-14T12:14:29+08:00
-updated_at: 2026-12-14T12:14:29+08:00
+updated_at: 2026-12-14T12:49:27+08:00
