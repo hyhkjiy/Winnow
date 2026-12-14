@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-kgaf
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: 29a7607f5e6e463a901b9dcea3387cf8
+last_transaction_id: 847c249d5f71427381ac7037479648a4
 depends_on:
 - T-261214-jx0-52ga
 title: 连续处理时跳过无法直达的目标并返回出发窗口
@@ -39,6 +39,7 @@ acceptance:
 - id: AC-2
   text: 模拟应用启动成功但无目标回执、链接失败和快速重复按键，检查未误报定位或解除，保留重试入口且无重复跳转。
   evidence_required: true
+  checked: true
 - id: AC-3
   text: 在 macOS 同应用打开两个窗口，从指定窗口出发，分别在中途返回及遍历结束后返回，核对实际焦点为原窗口。关闭原窗口时明确提示降级。
   evidence_required: true
@@ -126,4 +127,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:11:13+08:00
-updated_at: 2026-12-14T12:40:52+08:00
+updated_at: 2026-12-14T12:41:02+08:00
