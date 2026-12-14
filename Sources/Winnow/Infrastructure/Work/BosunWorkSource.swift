@@ -2,22 +2,29 @@ import Foundation
 
 enum BosunWorkSource {
   static func load(home: URL) throws -> [WorkItem] {
+    try snapshot(home: home).items
+  }
+
+  static func snapshot(home: URL) throws -> WorkSourceSnapshot {
     let dataDirectory = home.appendingPathComponent("Library/Application Support/Bosun")
     let registry = dataDirectory.appendingPathComponent("state.json")
-    guard FileManager.default.fileExists(atPath: registry.path) else { return [] }
+    guard FileManager.default.fileExists(atPath: registry.path) else {
+      return WorkSourceSnapshot(items: [])
+    }
     let state = try JSONDecoder().decode(State.self, from: Data(contentsOf: registry))
-    guard state.schemaVersion == 2 else { return [] }
+    guard state.schemaVersion == 2 else {
+      return WorkSourceSnapshot(items: [], warnings: ["不支持的注册表版本"])
+    }
     var seen = Set<String>()
     var items: [WorkItem] = []
+    var warnings: [String] = []
     let dates = ISO8601DateFormatter()
     let fractionalDates = ISO8601DateFormatter()
     fractionalDates.formatOptions.insert(.withFractionalSeconds)
     for project in state.projects {
       let name = project.name.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !name.isEmpty, project.path.hasPrefix("/"),
-        let email = project.gitUser?.email?.trimmingCharacters(in: .whitespacesAndNewlines),
-        !email.isEmpty
-      else { continue }
+      guard !name.isEmpty, project.path.hasPrefix("/") else { continue }
+      let email = project.gitUser?.email?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       let path = URL(fileURLWithPath: project.path).standardizedFileURL
       var isDirectory: ObjCBool = false
       guard FileManager.default.fileExists(atPath: path.path, isDirectory: &isDirectory),
@@ -30,11 +37,19 @@ enum BosunWorkSource {
         isDirectory.boolValue, seen.insert(repository.path).inserted
       else { continue }
       let checkout = checkoutName(repository)
-      let tasks = dataDirectory.appendingPathComponent("ledger/\(checkout)/.taskboard/tasks")
+      let ledger = dataDirectory.appendingPathComponent("ledger/\(checkout)")
+      let tasks = ledger.appendingPathComponent(".taskboard/tasks")
+      var reasons = Set<String>()
+      if email.isEmpty { reasons.insert("无法确认本人身份") }
       guard
         let files = try? FileManager.default.contentsOfDirectory(
           at: tasks, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-      else { continue }
+      else {
+        if !reasons.isEmpty {
+          warnings.append("\(name)：" + reasons.sorted().joined(separator: "；"))
+        }
+        continue
+      }
       for file in files where file.pathExtension == "yaml" {
         guard
           let attributes = try? file.resourceValues(forKeys: [
@@ -42,42 +57,115 @@ enum BosunWorkSource {
           ]),
           attributes.isRegularFile == true, attributes.isSymbolicLink != true,
           let contents = try? String(contentsOf: file, encoding: .utf8),
+          !hasConflictMarkers(contents),
           let fields = fields(contents),
           scalar(fields["schema_version"]) == "1",
           let id = scalar(fields["id"]), id == file.deletingPathExtension().lastPathComponent,
+          let status = scalar(fields["status"])
+        else {
+          reasons.insert("存在冲突、损坏或不支持的任务记录")
+          continue
+        }
+        if ["done", "canceled", "archived"].contains(status) { continue }
+        guard ["backlog", "todo", "in_progress", "in_review"].contains(status),
           let title = scalar(fields["title"]), !title.isEmpty,
-          let assignee = fields["assignee"],
-          let owner = scalar(children(assignee)?["email"]),
-          owner.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(email)
-            == .orderedSame,
-          let status = scalar(fields["status"]),
-          ["backlog", "todo", "in_progress", "in_review"].contains(status),
           let timestamp = scalar(fields["updated_at"]),
           let updated = fractionalDates.date(from: timestamp) ?? dates.date(from: timestamp)
-        else { continue }
+        else {
+          reasons.insert("存在冲突、损坏或不支持的任务记录")
+          continue
+        }
         if let workspace = project.workspaceKey,
           scalar(fields["workspace_key"]) != workspace
         {
+          if scalar(fields["workspace_key"]) == nil { reasons.insert("无法确认任务工作区") }
           continue
         }
+        let ownership = ownership(fields)
+        guard let owner = ownership.email else {
+          if ownership == .unresolved { reasons.insert("存在无法解析的负责人") }
+          continue
+        }
+        guard !email.isEmpty, matchesEmail(owner, email) else { continue }
         let workBlock = fields["work_block"].flatMap(children)
-        let handoff = fields["partial_handoff"].flatMap(children)
-        let blocked =
-          scalar(workBlock?["reason"]).map { !$0.isEmpty } == true
-          || (status == "in_review"
-            && (scalar(handoff?["blocked_summary"]).map { !$0.isEmpty } == true
-              || scalar(handoff?["unblock_or_handoff"]).map { !$0.isEmpty } == true
-              || hasList(handoff?["blocked_items"])
-              || hasList(handoff?["missing_capabilities"])
-              || blockedAcceptance(fields["acceptance"])))
+        // 与 Bosun 原生收件箱一致：交接/验收回执不替代任务的显式 work_block。
+        let blocked = scalar(workBlock?["reason"]).map { !$0.isEmpty } == true
         guard blocked || status == "in_review" else { continue }
         items.append(
           WorkItem(
-            source: .bosun, id: "bosun:\(checkout):\(id)", project: name, title: title,
-            status: blocked ? .blocked : .review, updated: updated))
+            source: .bosun, id: "bosun:\(checkout):\(id)", project: name,
+            title: title, status: blocked ? .blocked : .review, updated: updated,
+            assigneeLegacyFallback: ownership.isLegacy,
+            workspaceKey: scalar(fields["workspace_key"])))
+      }
+      if !reasons.isEmpty {
+        warnings.append("\(name)：" + reasons.sorted().joined(separator: "；"))
       }
     }
-    return items.sorted { $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated }
+    return WorkSourceSnapshot(
+      items: items.sorted { $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated },
+      warnings: warnings)
+  }
+
+  // Bosun Task::resolved_assignee / Assignee::from_actor 的 schema 1 只读投影。
+  // 显式未分配不回退；只有缺失或 null 的旧负责人允许 human/agent 兼容归属。
+  enum Ownership: Equatable {
+    case explicit(String)
+    case legacy(String)
+    case unassigned
+    case unresolved
+
+    var email: String? {
+      switch self {
+      case .explicit(let email), .legacy(let email): email
+      case .unassigned, .unresolved: nil
+      }
+    }
+
+    var isLegacy: Bool {
+      if case .legacy = self { return true }
+      return false
+    }
+  }
+
+  static func ownership(_ fields: [String: [String]]) -> Ownership {
+    if let assignee = fields["assignee"], !isNull(assignee) {
+      if assignee == ["{}"] { return .unassigned }
+      guard let values = children(assignee) else { return .unresolved }
+      guard let raw = values["email"] else { return .unassigned }
+      guard let email = scalar(raw) else { return .unresolved }
+      return email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? .unassigned : .explicit(email)
+    }
+    guard let actor = fields["last_actor"].flatMap(children),
+      let kind = scalar(actor["type"])
+    else { return .unresolved }
+    if kind == "system" { return .unassigned }
+    guard ["human", "agent"].contains(kind) else { return .unresolved }
+    guard let raw = actor["email"], !isNull(raw) else { return .unassigned }
+    guard let email = scalar(raw) else { return .unresolved }
+    return email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? .unassigned : .legacy(email)
+  }
+
+  private static func isNull(_ lines: [String]) -> Bool {
+    lines == ["null"] || lines == ["~"] || lines == [""]
+  }
+
+  private static func matchesEmail(_ left: String, _ right: String) -> Bool {
+    func normalized(_ value: String) -> [UInt8] {
+      value.trimmingCharacters(in: .whitespacesAndNewlines).utf8.map {
+        (65...90).contains($0) ? $0 + 32 : $0
+      }
+    }
+    return normalized(left) == normalized(right)
+  }
+
+  private static func hasConflictMarkers(_ contents: String) -> Bool {
+    // 读取快照时顺带检查本地冲突标记；不启动 Git，也不声称已核实远端同步状态。
+    contents.components(separatedBy: .newlines).contains {
+      $0.hasPrefix("<<<<<<< ") || $0 == "=======" || $0.hasPrefix(">>>>>>> ")
+    }
   }
 
   private static func checkoutName(_ repository: URL) -> String {
@@ -142,29 +230,6 @@ enum BosunWorkSource {
       !["null", "~"].contains(value), !value.contains(" #"), !value.contains(": ")
     else { return nil }
     return value
-  }
-
-  private static func hasList(_ lines: [String]?) -> Bool {
-    guard let lines, lines.first == "" else { return false }
-    return lines.dropFirst().contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("- ") }
-  }
-
-  private static func blockedAcceptance(_ lines: [String]?) -> Bool {
-    guard let lines, lines.first == "" else { return false }
-    let entries = lines.dropFirst().joined(separator: "\n").components(separatedBy: "\n- ")
-    return entries.contains { entry in
-      let entry = entry.hasPrefix("- ") ? String(entry.dropFirst(2)) : entry
-      guard
-        let fields = children(
-          [""]
-            + entry.components(separatedBy: "\n").map {
-              $0.hasPrefix("  ") ? $0 : "  " + $0
-            }), scalar(fields["checked"]) == "false"
-      else { return false }
-      return scalar(fields["blocked_reason"]).map { !$0.isEmpty } == true
-        || scalar(fields["unblock_hint"]).map { !$0.isEmpty } == true
-        || hasList(fields["missing_capabilities"])
-    }
   }
 
   private struct State: Decodable {
