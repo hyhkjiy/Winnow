@@ -21,7 +21,7 @@ final class WorkSearchTests: XCTestCase {
     XCTAssertEqual(session.contentState, .results)
     XCTAssertTrue(session.displayVisibleNodes.compactMap(\.work).isEmpty)
     XCTAssertEqual(session.selectedNode?.kind, .workOverview)
-    XCTAssertEqual(session.selectedNode?.displayTitle, "工作动态 · 2 条动态")
+    XCTAssertEqual(session.selectedNode?.displayTitle, "工作中心 · 2 条动态")
     XCTAssertNil(CloseCommandTarget(node: try XCTUnwrap(session.selectedNode)))
     for (query, expected) in [
       ("s codex alpha", [waiting]), ("@wait alpha", [waiting]), ("@run", [running]),

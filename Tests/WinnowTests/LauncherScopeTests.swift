@@ -19,7 +19,7 @@ final class LauncherScopeTests: XCTestCase {
     session.replaceSites(with: [site])
     session.replaceWindows(with: [recent])
     XCTAssertEqual(session.displayEntries.first?.displayTitle, "最近使用")
-    XCTAssertEqual(session.displayEntries.last?.displayTitle, "工作动态 · 6 条动态")
+    XCTAssertEqual(session.displayEntries.last?.displayTitle, "工作中心 · 6 条动态")
     XCTAssertEqual(session.displayVisibleNodes.compactMap(\.work).count, 0)
     XCTAssertNotEqual(session.selectedNode?.kind, .workOverview)
     let controller = SearchPanelViewController(session: session, recordSearchHint: { false })
@@ -39,6 +39,8 @@ final class LauncherScopeTests: XCTestCase {
     controller.view.layoutSubtreeIfNeeded()
     try capture(controller.view, name: "home")
     let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    var opens = 0
+    session.showWorkCenter = { opens += 1 }
     session.selectNode(id: session.displayEntries.last?.id)
     session.replaceSites(with: [site, SiteItem(title: "New site", url: "https://new.example")])
     XCTAssertEqual(session.selectedNode?.kind, .workOverview)
@@ -47,8 +49,8 @@ final class LauncherScopeTests: XCTestCase {
       controller.control(
         search, textView: NSTextView(),
         doCommandBy: #selector(NSResponder.insertNewline(_:))))
-    XCTAssertEqual(session.query, "@next")
-    XCTAssertEqual(session.displayVisibleNodes.compactMap(\.work).count, 6)
+    XCTAssertEqual(opens, 1)
+    XCTAssertEqual(session.query, "")
     session.setScope(.tasks)
     session.reset()
     XCTAssertEqual(session.query, "")
@@ -226,13 +228,17 @@ final class LauncherScopeTests: XCTestCase {
       controller.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
     XCTAssertGreaterThan(scopes.frame.width, 0)
     let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    var showedCenter = false
+    session.showWorkCenter = { showedCenter = true }
     var opened: WorkItem?
     controller.onOpenWork = { opened = $0 }
     XCTAssertTrue(
       controller.control(
         search, textView: NSTextView(),
         doCommandBy: #selector(NSResponder.insertNewline(_:))))
-    XCTAssertEqual(session.query, "@next")
+    XCTAssertTrue(showedCenter)
+    XCTAssertNil(opened)
+    session.updateQuery("@next")
     XCTAssertTrue(
       controller.control(
         search, textView: NSTextView(),

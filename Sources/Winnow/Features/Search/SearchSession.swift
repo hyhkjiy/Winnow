@@ -337,11 +337,15 @@ final class SearchSession: ObservableObject {
     rebuildEntries(previousDisplayNodes: previousDisplayNodes)
   }
 
+  var onWorkChanged: (() -> Void)?
+  var showWorkCenter: (() -> Void)?
+
   func replaceWork(_ items: [WorkItem], warning: String = "") {
     guard items != workItems || warning != workWarning else { return }
     let previous = displayVisibleNodes
     workItems = items
     workWarning = warning
+    onWorkChanged?()
     rebuildEntries(previousDisplayNodes: previous)
   }
 
@@ -631,11 +635,11 @@ final class SearchSession: ObservableObject {
     guard effectiveScope == .all, queryScopePrefix == nil else { return base }
     if searchTerm.isEmpty {
       let count = workItems.filter { $0.status.needsAttention || $0.status == .unread }.count
-      guard count > 0 else { return base }
+      guard count > 0 || showWorkCenter != nil else { return base }
       return base + [
         WindowSearchNode(
           id: .section("work-overview"), kind: .workOverview,
-          displayTitle: "工作动态 · \(count) 条动态")
+          displayTitle: count == 0 ? "工作中心" : "工作中心 · \(count) 条动态")
       ]
     }
     return base + work

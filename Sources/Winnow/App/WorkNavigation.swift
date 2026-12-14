@@ -6,6 +6,7 @@ final class WorkNavigation: NSObject {
   private let environment: AppEnvironment
   private let index: WorkIndex
   private let nextKey = GlobalHotKeyManager(identifier: 2)
+  private var center: WorkCenterWindowController?
   private var timer: Timer?
   private var visited: [String: Date] = [:]
   private var origin: NSRunningApplication?
@@ -20,6 +21,8 @@ final class WorkNavigation: NSObject {
   }
 
   func start() {
+    session.showWorkCenter = { [weak self] in self?.showAll() }
+    session.onWorkChanged = { [weak self] in self?.updateCenter() }
     overlay.onShowWork = { [weak self] in self?.index.refresh() }
     overlay.onOpenWork = { [weak self] work in self?.open(work) }
     nextKey.onPressed = { [weak self] in self?.next() }
@@ -38,7 +41,7 @@ final class WorkNavigation: NSObject {
 
   private func configureMenu() {
     menu.removeAllItems()
-    menu.addItem(withTitle: "查看全部工作  @", action: #selector(showAll), keyEquivalent: "")
+    menu.addItem(withTitle: "打开工作中心", action: #selector(showAll), keyEquivalent: "")
     menu.addItem(withTitle: "处理下一个", action: #selector(next), keyEquivalent: "")
     menu.addItem(withTitle: "返回原窗口", action: #selector(goBack), keyEquivalent: "")
     let shortcut = menu.addItem(
@@ -75,12 +78,23 @@ final class WorkNavigation: NSObject {
     let source = (sender.representedObject as? String).flatMap(WorkSource.init(rawValue:))
     index.toggle(source)
     sender.state = (source.map(index.enabled) ?? index.usesJev) ? .on : .off
+    updateCenter()
     visited.removeAll()
   }
 
   @objc private func showAll() {
-    if !overlay.isVisible { overlay.show() }
-    session.updateQuery("@")
+    if overlay.isVisible { overlay.hide() }
+    if center == nil {
+      center = WorkCenterWindowController { [weak self] item in self?.open(item) }
+    }
+    updateCenter()
+    center?.show()
+    index.refresh()
+  }
+
+  private func updateCenter() {
+    center?.model.replace(session.workItems, warning: session.workWarning,
+      disabled: WorkSource.allCases.filter { !index.enabled($0) })
   }
 
   @objc private func next() {
