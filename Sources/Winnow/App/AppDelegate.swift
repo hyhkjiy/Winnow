@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     environment.hotKeyManager.onPressed = { [weak self] in
       self?.environment.overlayCoordinator.toggle()
     }
-    work.start()
+    work.onSummary = { [weak self] summary in self?.statusItemController?.updateWork(summary) }
 
     statusItemController = StatusItemController(
       workMenu: work.menu,
@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
     )
 
+    work.start()
     let registration = environment.hotKeyManager.registerDefault()
     if case .failure(let status) = registration {
       PrivacyLogger.app.error("Global hot key registration failed with status \(status)")

@@ -52,10 +52,12 @@ enum CodexWorkSource {
         ).first?["text"]
       }
       let name = row["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      return WorkItem(
+      var item = WorkItem(
         source: .codex, id: id, project: (row["cwd"] as NSString?)?.lastPathComponent ?? "",
         title: name.isEmpty ? "Codex · \(id.suffix(8))" : name, status: status, updated: updated,
         reply: reply, url: URL(string: "codex://threads/\(id)"))
+      item.hasUnreadResult = row["unread"] == "1"
+      return item
     }
   }
 }

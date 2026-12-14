@@ -14,7 +14,7 @@ enum WorkCenterSection: String, CaseIterable {
     case .attention: item.factStatus == .waiting || item.factStatus == .blocked
     case .possible: item.status == .possible
     case .review: item.factStatus == .review
-    case .unread: item.factStatus == .unread
+    case .unread: item.factStatus == .unread || item.hasUnreadResult
     case .running: item.factStatus == .running
     case .sessions: item.source != .bosun
     }
@@ -56,7 +56,7 @@ final class WorkCenterModel: ObservableObject {
   var selected: WorkItem? { items.first { $0.key == selection } }
 
   func replace(_ updated: [WorkItem], warning: String, disabled: [WorkSource]) {
-    snapshot = updated
+    snapshot = WorkItem.unique(updated)
     var messages = ["每个会话来源最多 30 条近期记录 · Bosun 仅含关注事项"]
     if !disabled.isEmpty {
       messages.append("已关闭 · " + disabled.map(\.rawValue).joined(separator: "、"))
@@ -64,6 +64,15 @@ final class WorkCenterModel: ObservableObject {
     if !warning.isEmpty { messages.append(warning) }
     coverage = messages.joined(separator: "\n")
     filter()
+  }
+
+  func focus(_ target: WorkCenterSection, selecting key: String? = nil) {
+    query = ""
+    project = nil
+    source = nil
+    period = .all
+    section = target
+    if let key, items.contains(where: { $0.key == key }) { selection = key }
   }
 
   private func filter() {

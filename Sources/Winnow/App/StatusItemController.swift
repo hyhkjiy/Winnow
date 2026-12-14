@@ -53,6 +53,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
   }
 
+  func updateWork(_ summary: WorkMenuSummary) {
+    guard let button = statusItem.button else { return }
+    let badge = summary.badge
+    statusItem.length = badge.isEmpty ? NSStatusItem.squareLength : NSStatusItem.variableLength
+    button.imagePosition = button.image == nil ? .noImage : (badge.isEmpty ? .imageOnly : .imageLeading)
+    button.title = (button.image == nil ? "W" : "") + badge
+    button.toolTip = ["Winnow · 待我处理 \(summary.count(.attention))", summary.warning]
+      .filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+
   private func configureButton() {
     guard let button = statusItem.button else {
       return
