@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "transaction_id": "9a7ea64baa54432e84b1c28125419dda",
+  "task_id": "T-261214-jx0-z1pr",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s595a18f103f5b7a2e760",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s595a18f103f5b7a2e760",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:21:47+08:00",
+  "note": "勾选验收项 AC-4",
+  "before_version": 7,
+  "after_version": 8,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "校验补丁散列及其在 24de4bc 上的应用结果，按文件核对合入版本与补丁差异，给出 25 个文件的覆盖依据和主线适配说明。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "从干净检出运行 make test 和 make verify，记录版本、预览测试结果及应用包校验结果，确认构建无需原目录的未跟踪文件。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "用构建产物运行 --diagnose-work，逐源输出计数或明确的不可用结果。用夹具复核单源失败时其他来源和窗口搜索可用，诊断不调用 Jev 或启动外部应用。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-4",
+          "text": "核对 README 的预览说明与 docs/product.md 目标设计可相互访问，已实现的混排首页与目标独立窗口有明确区分。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "校验补丁散列及其在 24de4bc 上的应用结果，按文件核对合入版本与补丁差异，给出 25 个文件的覆盖依据和主线适配说明。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "从干净检出运行 make test 和 make verify，记录版本、预览测试结果及应用包校验结果，确认构建无需原目录的未跟踪文件。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "用构建产物运行 --diagnose-work，逐源输出计数或明确的不可用结果。用夹具复核单源失败时其他来源和窗口搜索可用，诊断不调用 Jev 或启动外部应用。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-4",
+          "text": "核对 README 的预览说明与 docs/product.md 目标设计可相互访问，已实现的混排首页与目标独立窗口有明确区分。",
+          "evidence_required": true,
+          "checked": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-4",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-4",
+        "summary": "产品文档双向链接和目标设计核验。",
+        "command": "git show fafd48e:README.md 和 git show fafd48e:docs/product.md",
+        "result": "README 指向 docs/product.md，回链 #work-inbox-preview 有对应标题；正文区分当前混排和目标独立窗口。",
+        "commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+        "observed_at": "2026-12-14T04:21:47.493618+00:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-4\",\"summary\":\"产品文档双向链接和目标设计核验。\",\"command\":\"git show fafd48e:README.md 和 git show fafd48e:docs/product.md\",\"result\":\"README 指向 docs/product.md，回链 #work-inbox-preview 有对应标题；正文区分当前混排和目标独立窗口。\",\"commit\":\"fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b\",\"observed_at\":\"2026-12-14T04:21:47.493618+00:00\"}"
+}
