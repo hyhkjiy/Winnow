@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p1bd
-version: 2
+version: 3
 contract_version: 1
-last_transaction_id: tx-20261214T041948Z-18f122af72d26fd0
+last_transaction_id: 35410c30d10144d6922994b136fccf84
 depends_on:
 - T-261214-jx0-z1pr
 title: 让全局弹窗首屏回到最近使用，按资源范围搜索
@@ -48,20 +48,42 @@ acceptance:
   text: 模拟窗口权限缺失且有工作结果，用户能看见窗口权限提示并操作可用来源。全部工作源关闭后窗口、标签页和网站仍可搜索。
   evidence_required: true
 delivery:
-  status: worktree
+  status: pushed
   worktree_branch: task/t-261214-jx0-p1bd
-  updated_at: 2026-12-14T12:19:48+08:00
+  merge_commit: 94dc32961f369694672b078c3042498411835def
+  pushed_commit: 94dc32961f369694672b078c3042498411835def
+  change_manifest:
+    base_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
+    head_commit: 94dc32961f369694672b078c3042498411835def
+    changed_files:
+    - status: M
+      path: Sources/Winnow/Features/Overlay/SearchPanelViewController.swift
+    - status: M
+      path: Sources/Winnow/Features/Search/SearchSession.swift
+    - status: M
+      path: Sources/Winnow/Features/Search/WorkQuery.swift
+    - status: M
+      path: Tests/WinnowTests/BrowserTabSearchTests.swift
+    - status: A
+      path: Tests/WinnowTests/LauncherScopeTests.swift
+    - status: M
+      path: Tests/WinnowTests/WorkSearchTests.swift
+    ignored_build_cache:
+    - .build/
+    commits:
+    - oid: 94dc32961f369694672b078c3042498411835def
+      subject: 'feat(search): 恢复最近资源首屏并支持六类搜索范围'
+  updated_at: 2026-12-14T12:26:04+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s214f18f103da30a600f0
-  display_name: james (codex-mcp-client)
+  id: codex:s119d618f10437b6f1b9d0
+  display_name: james (codex)
   email: hyhkjiy@163.com
-  client_name: codex-mcp-client
-  session_id: s214f18f103da30a600f0
+  client_name: codex
+  session_id: s119d618f10437b6f1b9d0
   client_session:
     provider: codex
-    id: 01a272c6-9f1a-7a61-b695-f7f43f5a4e80
-    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: mcp_meta
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: client_env
 created_at: 2026-12-14T12:09:25+08:00
-updated_at: 2026-12-14T12:19:48+08:00
+updated_at: 2026-12-14T12:26:04+08:00

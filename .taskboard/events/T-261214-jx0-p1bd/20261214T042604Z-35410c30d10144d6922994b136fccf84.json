@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "transaction_id": "35410c30d10144d6922994b136fccf84",
+  "task_id": "T-261214-jx0-p1bd",
+  "operation": "delivery_update",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s119d618f10437b6f1b9d0",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s119d618f10437b6f1b9d0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:26:04+08:00",
+  "note": "六范围、首屏、前缀、刷新选择及权限降级测试通过，主线 make test 250/250、make verify 通过。三屏 AppKit 探针中 0/6 条工作首项均 Link1，查询命中预期。测试宿主 keyWindow 数为 0，真实单焦点、中文输入法、全局热键与 Ctrl+Q 尚待交互复验。",
+  "before_version": 2,
+  "after_version": 3,
+  "changes": {
+    "delivery": {
+      "before": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-p1bd",
+        "updated_at": "2026-12-14T12:19:48+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-p1bd",
+        "merge_commit": "94dc32961f369694672b078c3042498411835def",
+        "pushed_commit": "94dc32961f369694672b078c3042498411835def",
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "94dc32961f369694672b078c3042498411835def",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/WorkQuery.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BrowserTabSearchTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "94dc32961f369694672b078c3042498411835def",
+              "subject": "feat(search): 恢复最近资源首屏并支持六类搜索范围"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:26:04+08:00"
+      }
+    }
+  }
+}
