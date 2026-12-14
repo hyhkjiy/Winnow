@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-h6q6
-version: 8
+version: 9
 contract_version: 1
-last_transaction_id: 29f38bfdc2674a38b1cf9c57b18983b3
+last_transaction_id: f917269d0137440293304c0e64bbd6cf
 depends_on:
 - T-261214-jx0-52ga
 title: 按单次请求保存已查看和稍后处理，到期或有新请求时重新提醒
@@ -16,7 +16,7 @@ description: |-
   - 个人状态绑定来源、资源与具体请求或结果版本，保留到本机重启后。已查看保留仍待答复的事实，稍后处理暂时移出当前待办，在独立视图中可查。
   - 统一向菜单栏和连续处理提供当前可处理集合。到期重查、来源暂不可用、来源已解除、新请求替换旧请求都要有可解释的结果。
   - 仅保存必要标识和时间等本机元数据。原生答复、已读回执、任务流转和验收由来源负责。
-status: in_review
+status: done
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -49,6 +49,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-h6q6
   merge_commit: 62e8b8bf6e05442b5986e5911db11febf6b11568
   pushed_commit: 62e8b8bf6e05442b5986e5911db11febf6b11568
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 b0695f5c12d0 追溯
   change_manifest:
     base_commit: 573f59ccd93196003879fd0633b5a9daf0ddcc47
     head_commit: 62e8b8bf6e05442b5986e5911db11febf6b11568
@@ -157,14 +160,14 @@ delivery:
   updated_at: 2026-12-14T12:47:48+08:00
 last_actor:
   type: agent
-  id: codex:scc4e18f105a115060c50
+  id: codex:sec5418f105b786ed53a8
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: scc4e18f105a115060c50
+  session_id: sec5418f105b786ed53a8
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:10:21+08:00
-updated_at: 2026-12-14T12:52:22+08:00
+updated_at: 2026-12-14T12:53:33+08:00
