@@ -1,0 +1,95 @@
+{
+  "owner": "hyhkjiy@163.com",
+  "device": "046ac1bcad3a67d1852657ec00f531a1",
+  "platform": "macos",
+  "computer_name": "James的MacBook Pro",
+  "enabled": true,
+  "clients": [
+    {
+      "client": "Codex",
+      "configuration": "已配置",
+      "connected": "2026-12-14T03:58:36.657421+00:00"
+    },
+    {
+      "client": "Claude Code",
+      "configuration": "未配置",
+      "connected": null
+    },
+    {
+      "client": "DSH",
+      "configuration": "已配置",
+      "connected": null
+    },
+    {
+      "client": "Antigravity",
+      "configuration": "已配置",
+      "connected": "2026-12-14T04:04:35.117537+00:00"
+    },
+    {
+      "client": "OpenCode",
+      "configuration": "已配置",
+      "connected": "2026-12-14T04:04:39.439443+00:00"
+    }
+  ],
+  "task_agents": [],
+  "harness_health": [
+    {
+      "kind": "codex",
+      "instance_id": "codex-67063-1795430198278950000-0",
+      "status": "ready",
+      "supports_dispatch": true,
+      "controlled_chat": true,
+      "version": "0.176.0-alpha.10",
+      "detail": "已检测到本机 Codex 登录凭据",
+      "checked_at": "2026-12-14T04:04:50.846953+00:00"
+    },
+    {
+      "kind": "antigravity",
+      "instance_id": "antigravity-91916-1796871967365769000-1",
+      "status": "unauthenticated",
+      "supports_dispatch": true,
+      "controlled_chat": true,
+      "version": "1.5.30",
+      "detail": "Antigravity 尚未登录，请先在终端运行 agy 完成登录",
+      "checked_at": "2026-12-14T04:04:50.846953+00:00"
+    },
+    {
+      "kind": "opencode",
+      "instance_id": "opencode-20207-1796865462548733000-0",
+      "status": "ready",
+      "supports_dispatch": true,
+      "controlled_chat": true,
+      "version": "2.5.1",
+      "detail": "已检测到本机 OpenCode 登录凭据",
+      "checked_at": "2026-12-14T04:04:50.846953+00:00"
+    },
+    {
+      "kind": "claude",
+      "instance_id": "claude-40859-1796871169635990000-2",
+      "status": "unauthenticated",
+      "supports_dispatch": true,
+      "controlled_chat": true,
+      "version": "2.1.331",
+      "detail": "Claude Code 登录态检查失败，请先在终端运行 claude auth login",
+      "checked_at": "2026-12-14T04:04:50.846953+00:00"
+    }
+  ],
+  "capabilities": [
+    "adb",
+    "android_sdk",
+    "git",
+    "java",
+    "node",
+    "python3"
+  ],
+  "persona": "适合macOS开发与调试",
+  "execution_ceiling": "task_worktree",
+  "max_concurrent": 2,
+  "active_load": {
+    "active_count": 0
+  },
+  "last_seen_at": "2026-12-14T04:04:56.908578+00:00",
+  "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
+  "short_code": "jx0",
+  "updated": "2026-12-14T04:04:56.956205+00:00"
+}
