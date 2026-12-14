@@ -1209,7 +1209,7 @@ final class SearchPanelViewController: NSViewController,
   private func updateShortcutHint() {
     shortcutLabel.isHidden = session.contentState != .results
     if session.selectedNode?.kind == .workOverview {
-      shortcutLabel.stringValue = "↵ 查看工作动态    ⇥ 下一项    esc 关闭"
+      shortcutLabel.stringValue = "↵ 打开工作中心    ⇥ 下一项    esc 关闭"
       return
     }
     if let work = session.selectedNode?.work {
@@ -1265,8 +1265,7 @@ final class SearchPanelViewController: NSViewController,
   private func activateSelectedWindow() {
     guard isPrimary else { return }
     if session.selectedNode?.kind == .workOverview {
-      session.updateQuery("@next")
-      focusSearchField()
+      session.showWorkCenter?()
       return
     }
     if let work = session.selectedNode?.work {

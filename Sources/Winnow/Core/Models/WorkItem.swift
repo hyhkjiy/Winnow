@@ -56,5 +56,8 @@ struct WorkItem: Equatable, Sendable {
   var reply: String? = nil
   var url: URL? = nil
 
+  var observedStatus: WorkStatus? = nil
+  var factStatus: WorkStatus { observedStatus ?? status }
+
   var key: String { "\(source.rawValue)/\(id)" }
 }

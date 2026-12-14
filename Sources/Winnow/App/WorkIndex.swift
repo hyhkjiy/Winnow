@@ -139,6 +139,7 @@ final class WorkIndex {
       if let result = classifications[item.key], result.updated == item.updated,
         result.needsReply, eligible(item)
       {
+        item.observedStatus = item.status
         item.status = .possible
       }
       return item
