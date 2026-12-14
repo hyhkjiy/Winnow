@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p0zy
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: p0zy-partial-review-20261214
+last_transaction_id: p0zy-ac2-runtime-json-20261214
 depends_on:
 - T-261214-jx0-z1pr
 title: 用固定样本验证本机 Jev 对需回复事项的判断效果
@@ -46,6 +46,7 @@ acceptance:
 - id: AC-2
   text: 分别验证关闭开关、服务离线和返回无效数据，记录是否发出请求、原始状态是否可用、是否提示不可用及恢复表现。
   evidence_required: true
+  checked: true
 - id: AC-3
   text: 在 Bosun 给出脱敏复现步骤、样本局限和继续使用或调整的建议。提交真实评分证据，模拟响应只用于故障场景。
   evidence_required: true
@@ -80,7 +81,6 @@ partial_handoff:
   unblock_or_handoff: 提供/恢复已授权可信本机Jev与已有模型，记录模型版本和启动命令，在同一基线上重跑固定A–F；禁止用故障夹具代替评分。
   remaining_acceptance_ids:
   - AC-1
-  - AC-2
   - AC-3
 last_actor:
   type: agent
@@ -95,4 +95,4 @@ last_actor:
     host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:12:26+08:00
-updated_at: 2026-12-14T12:22:44+08:00
+updated_at: 2026-12-14T12:23:16+08:00
