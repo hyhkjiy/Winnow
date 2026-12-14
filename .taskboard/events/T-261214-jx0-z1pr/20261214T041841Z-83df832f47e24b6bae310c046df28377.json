@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "transaction_id": "83df832f47e24b6bae310c046df28377",
+  "task_id": "T-261214-jx0-z1pr",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s701518f1032a6ba80dc0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s701518f1032a6ba80dc0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:18:41+08:00",
+  "note": "主线 faf d48e（完整 SHA 见交付记录），隔离检出的补丁、测试与打包通过，单源故障夹具及文档链接已检查。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    }
+  }
+}
