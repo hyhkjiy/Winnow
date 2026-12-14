@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "transaction_id": "c46beea35b684308b67979468b6f2806",
+  "task_id": "T-261214-jx0-ny6x",
+  "operation": "delivery_update",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s7f9a18f1056f6da4f718",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s7f9a18f1056f6da4f718",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:48:23+08:00",
+  "note": "任务按提供方、原生 ID、工作区标识关联会话。测试覆盖历史 30 条外、一对多去重、同名跨项目与禁用来源。本机台账只读核实 1 个 Codex 目标，460 宽渲染通过，未实际点击外部跳转。主线 make test 和 make verify 通过。",
+  "before_version": 2,
+  "after_version": 3,
+  "changes": {
+    "delivery": {
+      "before": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-ny6x",
+        "updated_at": "2026-12-14T12:39:36+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-ny6x",
+        "merge_commit": "8905090ec78302b0bebadcc68f40342610f29c51",
+        "pushed_commit": "8905090ec78302b0bebadcc68f40342610f29c51",
+        "change_manifest": {
+          "base_commit": "2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f",
+          "head_commit": "7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkAssociationView.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Features/Search/WorkAssociationSearch.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunSessionReferences.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/WorkAssociationWorkspace.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkAssociationTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5",
+              "subject": "feat(work): 按显式标识关联任务历史会话"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:48:23+08:00"
+      }
+    }
+  }
+}

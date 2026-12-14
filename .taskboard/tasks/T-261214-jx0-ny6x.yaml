@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-ny6x
-version: 2
+version: 3
 contract_version: 1
-last_transaction_id: 0981cac35bfd4380ba1a60758a165718
+last_transaction_id: c46beea35b684308b67979468b6f2806
 depends_on:
 - T-261214-jx0-52ga
 - T-261214-jx0-7590
@@ -40,20 +40,44 @@ acceptance:
   text: 原会话已失效或来源关闭时，用户能识别限制并继续查看任务。禁用 Bosun 后独立会话仍能搜索，导航不改变任务及验收状态。
   evidence_required: true
 delivery:
-  status: worktree
+  status: pushed
   worktree_branch: task/t-261214-jx0-ny6x
-  updated_at: 2026-12-14T12:39:36+08:00
+  merge_commit: 8905090ec78302b0bebadcc68f40342610f29c51
+  pushed_commit: 8905090ec78302b0bebadcc68f40342610f29c51
+  change_manifest:
+    base_commit: 2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f
+    head_commit: 7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5
+    changed_files:
+    - status: A
+      path: Sources/Winnow/App/WorkAssociationView.swift
+    - status: M
+      path: Sources/Winnow/App/WorkCenterView.swift
+    - status: A
+      path: Sources/Winnow/Features/Search/WorkAssociationSearch.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/BosunSessionReferences.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/WorkAssociationWorkspace.swift
+    - status: A
+      path: Tests/WinnowTests/WorkAssociationTests.swift
+    ignored_build_cache:
+    - .build/
+    commits:
+    - oid: 7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5
+      subject: 'feat(work): 按显式标识关联任务历史会话'
+  updated_at: 2026-12-14T12:48:23+08:00
 last_actor:
   type: agent
-  id: codex:s110fa18f104f4d87e9038
+  id: codex:s7f9a18f1056f6da4f718
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s110fa18f104f4d87e9038
+  session_id: s7f9a18f1056f6da4f718
   client_session:
     provider: codex
-    id: 01a272cd-8193-7173-b093-3f15423ae35d
-    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:14:04+08:00
-updated_at: 2026-12-14T12:39:36+08:00
+updated_at: 2026-12-14T12:48:23+08:00
