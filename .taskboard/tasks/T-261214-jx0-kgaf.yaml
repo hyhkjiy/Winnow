@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-kgaf
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: 307d481684a1429d92c781911f998270
+last_transaction_id: 984e760edaab48fab2ddcedf974f2292
 depends_on:
 - T-261214-jx0-52ga
 title: 连续处理时跳过无法直达的目标并返回出发窗口
@@ -20,13 +20,13 @@ description: |-
   - 记录本批出发窗口与已跳过的请求版本。支持中途返回，批次结束清理本轮记录。新请求可再次入队。
   - 对可直达、仅可打开应用、失败或定位未确认给出不同反馈。保留可复制的目标线索，实际解除以来源为准。
   - 返回前核验原窗口身份。注意同应用多窗口、已关闭、跨屏和连续按键。
-status: todo
+status: in_progress
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
 workspace_key: github.com/hyhkjiy/Winnow
-base_commit: 24de4bc
+base_commit: 573f59c
 target_branch: main
 worktree_policy: create
 requires_git_delivery: true
@@ -45,19 +45,20 @@ acceptance:
   text: 同一会话 A 本轮跳过后产生新请求，刷新可选中新请求，旧请求不会卡住遍历。空队列或仅有普通未读时提供可解释反馈。
   evidence_required: true
 delivery:
-  status: pending
+  status: worktree
   worktree_branch: task/t-261214-jx0-kgaf
-  updated_at: 2026-12-14T12:11:13+08:00
+  updated_at: 2026-12-14T12:31:19+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
-  display_name: james (codex-mcp-client)
+  id: codex:s3b0218f104810fe97930
+  display_name: james (codex)
   email: hyhkjiy@163.com
-  client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  client_name: codex
+  session_id: s3b0218f104810fe97930
   client_session:
     provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: mcp_meta
+    id: 01a272d0-d14e-79c0-8695-3668cabbc02d
+    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: client_env
 created_at: 2026-12-14T12:11:13+08:00
-updated_at: 2026-12-14T12:11:13+08:00
+updated_at: 2026-12-14T12:31:19+08:00

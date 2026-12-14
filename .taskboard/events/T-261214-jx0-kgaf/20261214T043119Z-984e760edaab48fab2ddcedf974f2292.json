@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "transaction_id": "984e760edaab48fab2ddcedf974f2292",
+  "task_id": "T-261214-jx0-kgaf",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s3b0218f104810fe97930",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s3b0218f104810fe97930",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272d0-d14e-79c0-8695-3668cabbc02d",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:31:19+08:00",
+  "note": "按 Bosun 依赖编排由 Codex 在本机实施。",
+  "before_version": 1,
+  "after_version": 2,
+  "changes": {
+    "status": {
+      "before": "todo",
+      "after": "in_progress"
+    },
+    "delivery": {
+      "before": {
+        "status": "pending",
+        "worktree_branch": "task/t-261214-jx0-kgaf",
+        "updated_at": "2026-12-14T12:11:13+08:00"
+      },
+      "after": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-kgaf",
+        "updated_at": "2026-12-14T12:31:19+08:00"
+      }
+    },
+    "base_commit": {
+      "before": "24de4bc",
+      "after": "573f59c"
+    }
+  }
+}
