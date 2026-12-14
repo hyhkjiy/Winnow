@@ -1,13 +1,48 @@
 import Foundation
 
 enum AntigravityWorkSource {
-  static func load(home: URL, includeReplies: Bool) throws -> [WorkItem] {
+  private static let cacheLock = NSLock()
+  private static var fallbackCache: (url: URL, version: WorkDatabase.Version, items: [WorkItem])?
+
+  static func load(
+    home: URL, includeReplies: Bool,
+    snapshot: (URL) throws -> WorkDatabase = { try WorkDatabase(snapshotOf: $0) }
+  ) throws -> [WorkItem] {
     let url = home.appendingPathComponent(".gemini/antigravity/conversation_summaries.db")
-    guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-    let database = try WorkDatabase(url: url)
+    guard try WorkDatabase.exists(at: url) else { return [] }
+    do {
+      return try load(database: WorkDatabase(url: url))
+    } catch let failure as WorkDatabase.Failure where failure.canRetryWithSnapshot {
+      // Only a failed read-only open/WAL access needs a private copy. Normal refreshes
+      // query metadata directly; busy, schema and corrupt errors are not copied away.
+      let version = try WorkDatabase.version(of: url)
+      if let items = cacheLock.withLock({
+        fallbackCache.flatMap { $0.url == url && $0.version == version ? $0.items : nil }
+      }) {
+        return items
+      }
+      let items = try load(database: snapshot(url))
+      if try WorkDatabase.version(of: url) == version {
+        cacheLock.withLock { fallbackCache = (url, version, items) }
+      }
+      return items
+    }
+  }
+
+  private static func load(database: WorkDatabase) throws -> [WorkItem] {
+    try requireColumns(
+      [
+        "conversation_id", "title", "workspace_uris", "last_modified_time",
+        "parent_conversation_id", "nesting_depth",
+      ],
+      table: "conversation_summaries", database: database)
     let hasParents = try !database.rows(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'conversation_parents'"
     ).isEmpty
+    if hasParents {
+      try requireColumns(
+        ["conversation_id", "parent_id"], table: "conversation_parents", database: database)
+    }
     let parentFilter =
       hasParents
       ? "AND NOT EXISTS (SELECT 1 FROM conversation_parents p WHERE p.conversation_id = s.conversation_id AND COALESCE(p.parent_id, '') != '')"
@@ -41,6 +76,15 @@ enum AntigravityWorkSource {
         project: projectName(row["workspace_uris"]),
         title: title.isEmpty ? "Antigravity 会话" : title,
         status: .unknown, updated: updated, reply: nil, url: nil)
+    }
+  }
+
+  private static func requireColumns(
+    _ required: Set<String>, table: String, database: WorkDatabase
+  ) throws {
+    let columns = Set(try database.rows("PRAGMA table_info(\(table))").compactMap { $0["name"] })
+    guard required.isSubset(of: columns) else {
+      throw WorkDatabase.Failure(kind: .unsupportedSchema, operation: .prepare)
     }
   }
 

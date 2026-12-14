@@ -5,22 +5,9 @@ enum WinnowApp {
   @MainActor
   static func main() {
     if CommandLine.arguments.contains("--diagnose-work") {
-      var failed = false
-      for source in WorkSource.allCases {
-        do {
-          let items = try source.load(
-            home: FileManager.default.homeDirectoryForCurrentUser, includeReplies: false)
-          let counts = Dictionary(grouping: items, by: \.status)
-          let summary = WorkStatus.allCases.compactMap { status in
-            counts[status].map { "\(status.label) \($0.count)" }
-          }
-          print("\(source.rawValue) \(items.count) · \(summary.joined(separator: " · "))")
-        } catch {
-          print("\(source.rawValue) 读取失败")
-          failed = true
-        }
-      }
-      exit(failed ? EXIT_FAILURE : EXIT_SUCCESS)
+      let report = WorkDiagnostics.report(home: FileManager.default.homeDirectoryForCurrentUser)
+      report.lines.forEach { print($0) }
+      exit(report.succeeded ? EXIT_SUCCESS : EXIT_FAILURE)
     }
     let application = NSApplication.shared
     if let option = CommandLine.arguments.firstIndex(of: "--diagnose-windows"),

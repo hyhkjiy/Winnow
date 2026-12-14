@@ -1,33 +1,110 @@
+import Darwin
 import Foundation
 import SQLite3
 
 final class WorkDatabase {
-  private let handle: OpaquePointer
+  struct Failure: Error, Equatable {
+    enum Kind: String {
+      case inaccessible, busy, unsupportedSchema, corrupt, readFailed
 
-  init(url: URL) throws {
-    var connection: OpaquePointer?
-    guard sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
-      let connection
-    else {
-      sqlite3_close(connection)
-      throw CocoaError(.fileReadUnknown)
+      var label: String {
+        switch self {
+        case .inaccessible: "无法访问"
+        case .busy: "暂时占用"
+        case .unsupportedSchema: "结构不支持"
+        case .corrupt: "数据损坏"
+        case .readFailed: "读取失败"
+        }
+      }
     }
-    handle = connection
-    sqlite3_busy_timeout(handle, 100)
+
+    enum Operation: String { case open, snapshot, prepare, bind, step }
+
+    let kind: Kind
+    let operation: Operation
+    var sqliteCode: Int32? = nil
+
+    var canRetryWithSnapshot: Bool {
+      guard let sqliteCode else { return false }
+      return sqliteCode & 0xff == SQLITE_CANTOPEN || sqliteCode & 0xff == SQLITE_READONLY
+    }
+
+    // Never retain SQLite messages, SQL, values or paths in a diagnostic error.
+    static func capture(_ handle: OpaquePointer?, operation: Operation) -> Self {
+      let code = sqlite3_extended_errcode(handle)
+      let kind: Kind
+      switch code & 0xff {
+      case SQLITE_BUSY, SQLITE_LOCKED: kind = .busy
+      case SQLITE_CANTOPEN, SQLITE_PERM, SQLITE_AUTH, SQLITE_READONLY: kind = .inaccessible
+      case SQLITE_CORRUPT, SQLITE_NOTADB: kind = .corrupt
+      default: kind = .readFailed
+      }
+      return Self(kind: kind, operation: operation, sqliteCode: code)
+    }
   }
 
-  deinit { sqlite3_close(handle) }
+  private let handle: OpaquePointer
+  private let snapshotDirectory: URL?
+
+  convenience init(url: URL) throws {
+    try self.init(url: url, snapshotDirectory: nil)
+  }
+
+  // Copy the main file AND its journal from a stable interval. SQLite may create/rebuild
+  // WAL sidecars even for a read-only connection; that must only happen in our private copy.
+  convenience init(snapshotOf url: URL) throws {
+    let directory = try Self.makeSnapshot(of: url)
+    do {
+      try self.init(
+        url: directory.appendingPathComponent("metadata.db"), snapshotDirectory: directory)
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
+    }
+  }
+
+  private init(url: URL, snapshotDirectory: URL?) throws {
+    var connection: OpaquePointer?
+    // readonly_shm keeps the fast path from updating the source WAL index/read marks.
+    let path = snapshotDirectory == nil ? url.absoluteString + "?mode=ro&readonly_shm=1" : url.path
+    let flags =
+      snapshotDirectory == nil
+      ? SQLITE_OPEN_READONLY | SQLITE_OPEN_URI : SQLITE_OPEN_READWRITE
+    guard sqlite3_open_v2(path, &connection, flags, nil) == SQLITE_OK, let connection else {
+      let error = Failure.capture(connection, operation: .open)
+      sqlite3_close(connection)
+      throw error
+    }
+    sqlite3_busy_timeout(connection, 100)
+    // READWRITE is limited to our copy for WAL recovery. Queries remain read-only.
+    if sqlite3_exec(connection, "PRAGMA query_only = ON", nil, nil, nil) != SQLITE_OK {
+      let error = Failure.capture(connection, operation: .prepare)
+      sqlite3_close(connection)
+      throw error
+    }
+    handle = connection
+    self.snapshotDirectory = snapshotDirectory
+  }
+
+  deinit {
+    sqlite3_close(handle)
+    if let snapshotDirectory { try? FileManager.default.removeItem(at: snapshotDirectory) }
+  }
 
   func rows(_ sql: String, bindings: [String] = []) throws -> [[String: String]] {
     var statement: OpaquePointer?
-    guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-      throw CocoaError(.fileReadCorruptFile)
-    }
+    let prepared = sqlite3_prepare_v2(handle, sql, -1, &statement, nil)
     defer { sqlite3_finalize(statement) }
+    guard prepared == SQLITE_OK, let statement else {
+      throw Failure.capture(handle, operation: .prepare)
+    }
+    guard sqlite3_stmt_readonly(statement) != 0 else {
+      throw Failure(kind: .readFailed, operation: .prepare, sqliteCode: SQLITE_READONLY)
+    }
     let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     for (offset, text) in bindings.enumerated() {
       guard sqlite3_bind_text(statement, Int32(offset + 1), text, -1, transient) == SQLITE_OK else {
-        throw CocoaError(.fileReadUnknown)
+        throw Failure.capture(handle, operation: .bind)
       }
     }
     var result: [[String: String]] = []
@@ -42,8 +119,93 @@ final class WorkDatabase {
           }
         }
         result.append(row)
-      default: throw CocoaError(.fileReadUnknown)
+      default: throw Failure.capture(handle, operation: .step)
       }
     }
+  }
+
+  static func exists(at url: URL) throws -> Bool { try stamp(url) != nil }
+
+  struct Version: Equatable {
+    fileprivate let source: URL
+    fileprivate let files: [Stamp?]
+  }
+
+  private static let suffixes = ["", "-wal", "-journal"]
+
+  static func version(of url: URL) throws -> Version {
+    let source = url.resolvingSymlinksInPath()
+    return try Version(
+      source: source,
+      files: suffixes.map {
+        try stamp(URL(fileURLWithPath: source.path + $0))
+      })
+  }
+
+  fileprivate struct Stamp: Equatable {
+    let device: Int32
+    let inode: UInt64
+    let size: Int64
+    let modifiedSeconds: Int64
+    let modifiedNanoseconds: Int64
+    let changedSeconds: Int64
+    let changedNanoseconds: Int64
+  }
+
+  private static func stamp(_ url: URL) throws -> Stamp? {
+    var info = stat()
+    guard stat(url.path, &info) == 0 else {
+      if errno == ENOENT { return nil }
+      throw Failure(kind: .inaccessible, operation: .snapshot)
+    }
+    guard info.st_mode & S_IFMT == S_IFREG else {
+      throw Failure(kind: .inaccessible, operation: .snapshot)
+    }
+    return Stamp(
+      device: info.st_dev, inode: UInt64(info.st_ino), size: info.st_size,
+      modifiedSeconds: Int64(info.st_mtimespec.tv_sec),
+      modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec),
+      changedSeconds: Int64(info.st_ctimespec.tv_sec),
+      changedNanoseconds: Int64(info.st_ctimespec.tv_nsec))
+  }
+
+  private static func makeSnapshot(of url: URL) throws -> URL {
+    for _ in 0..<3 {
+      let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+        UUID().uuidString)
+      do {
+        try FileManager.default.createDirectory(
+          at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let before = try version(of: url)
+        let files = suffixes.map { URL(fileURLWithPath: before.source.path + $0) }
+        guard before.files[0] != nil else {
+          throw Failure(kind: .inaccessible, operation: .snapshot)
+        }
+        do {
+          for (index, file) in files.enumerated() where before.files[index] != nil {
+            let suffix = suffixes[index]
+            let copy = directory.appendingPathComponent("metadata.db" + suffix)
+            // Reading bytes also handles symlinks without copying a link back to the source.
+            try Data(contentsOf: file).write(to: copy)
+            try FileManager.default.setAttributes(
+              [.posixPermissions: 0o600], ofItemAtPath: copy.path)
+          }
+        } catch {
+          // A sidecar can disappear during checkpoint/rotation. Retry only a changed source.
+          if try version(of: url) == before { throw error }
+          try? FileManager.default.removeItem(at: directory)
+          continue
+        }
+        if try version(of: url) == before {
+          return directory
+        }
+        try? FileManager.default.removeItem(at: directory)
+      } catch {
+        try? FileManager.default.removeItem(at: directory)
+        if let failure = error as? Failure { throw failure }
+        throw Failure(kind: .inaccessible, operation: .snapshot)
+      }
+    }
+    throw Failure(kind: .busy, operation: .snapshot)
   }
 }

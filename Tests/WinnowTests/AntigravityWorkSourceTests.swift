@@ -16,6 +16,8 @@ final class AntigravityWorkSourceTests: XCTestCase {
   override func tearDownWithError() throws {
     if let database { sqlite3_close(database) }
     database = nil
+    try? FileManager.default.setAttributes(
+      [.posixPermissions: 0o700], ofItemAtPath: databaseURL.deletingLastPathComponent().path)
     try FileManager.default.removeItem(at: home)
   }
 
@@ -87,7 +89,238 @@ final class AntigravityWorkSourceTests: XCTestCase {
   func testIncompatibleSchemaThrowsInsteadOfAppearingEmpty() throws {
     try createDatabase()
     try execute("DROP TABLE conversation_summaries;")
-    XCTAssertThrowsError(try AntigravityWorkSource.load(home: home, includeReplies: false))
+    XCTAssertThrowsError(try AntigravityWorkSource.load(home: home, includeReplies: false)) {
+      error in
+      XCTAssertEqual((error as? WorkDatabase.Failure)?.kind, .unsupportedSchema)
+    }
+  }
+
+  func testOrdinaryRefreshDoesNotCopyDatabaseOrWAL() throws {
+    try createDatabase()
+    try insertSession()
+    for _ in 0..<3 {
+      let items = try AntigravityWorkSource.load(
+        home: home, includeReplies: false,
+        snapshot: { _ in
+          XCTFail("A successful metadata query must not copy the source")
+          throw WorkDatabase.Failure(kind: .readFailed, operation: .snapshot)
+        })
+      XCTAssertEqual(items.map(\.id), ["top"])
+    }
+    try execute("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;")
+    try execute(
+      "UPDATE conversation_summaries SET title = 'Changed' WHERE conversation_id = 'top';")
+    let items = try AntigravityWorkSource.load(
+      home: home, includeReplies: false,
+      snapshot: { _ in
+        XCTFail("A readable live WAL must not be copied")
+        throw WorkDatabase.Failure(kind: .readFailed, operation: .snapshot)
+      })
+    XCTAssertEqual(items.first?.title, "Changed")
+    try execute("ALTER TABLE conversation_summaries RENAME COLUMN nesting_depth TO old_depth;")
+    XCTAssertThrowsError(
+      try AntigravityWorkSource.load(
+        home: home, includeReplies: false,
+        snapshot: { _ in
+          XCTFail("An unsupported schema must not trigger a copy")
+          throw WorkDatabase.Failure(kind: .readFailed, operation: .snapshot)
+        })
+    ) { error in
+      XCTAssertEqual((error as? WorkDatabase.Failure)?.kind, .unsupportedSchema)
+    }
+  }
+
+  func testEmptyTableIsSuccessfulButMissingFieldAndParentSchemaAreNot() throws {
+    try createDatabase()
+    XCTAssertTrue(try AntigravityWorkSource.load(home: home, includeReplies: false).isEmpty)
+    try execute("ALTER TABLE conversation_summaries RENAME COLUMN nesting_depth TO old_depth;")
+    assertFailure(.unsupportedSchema)
+    try execute("ALTER TABLE conversation_summaries RENAME COLUMN old_depth TO nesting_depth;")
+    try execute("CREATE TABLE conversation_parents (conversation_id TEXT);")
+    assertFailure(.unsupportedSchema)
+    try execute("ALTER TABLE conversation_parents ADD COLUMN parent_id TEXT;")
+    XCTAssertTrue(try AntigravityWorkSource.load(home: home, includeReplies: false).isEmpty)
+  }
+
+  func testReadOnlyWALDatabaseWithoutSidecarsLoadsWithoutCreatingThem() throws {
+    try createDatabase()
+    try insertSession()
+    try execute("PRAGMA journal_mode = WAL;")
+    sqlite3_close(database)
+    database = nil
+    XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path + "-wal"))
+    let before = try Data(contentsOf: databaseURL)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o444], ofItemAtPath: databaseURL.path)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o555], ofItemAtPath: databaseURL.deletingLastPathComponent().path)
+    var copies = 0
+    for _ in 0..<3 {
+      let items = try AntigravityWorkSource.load(
+        home: home, includeReplies: false,
+        snapshot: { url in
+          copies += 1
+          return try WorkDatabase(snapshotOf: url)
+        })
+      XCTAssertEqual(items.map(\.id), ["top"])
+    }
+    XCTAssertEqual(copies, 1, "An unchanged fallback must not recopy the database on every refresh")
+    XCTAssertEqual(try Data(contentsOf: databaseURL), before)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path + "-wal"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path + "-shm"))
+  }
+
+  func testCommittedWALRecordsAreIncludedWithoutChangingSourceData() throws {
+    try createDatabase()
+    try execute("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;")
+    try execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    try insertSession()
+    let urls = ["", "-wal"].map { URL(fileURLWithPath: databaseURL.path + $0) }
+    let before = try urls.map { try Data(contentsOf: $0) }
+    let items = try AntigravityWorkSource.load(home: home, includeReplies: true)
+    XCTAssertEqual(items.map(\.id), ["top"])
+    XCTAssertEqual(items.first?.status, .unknown)
+    XCTAssertNil(items.first?.reply)
+    XCTAssertEqual(try urls.map { try Data(contentsOf: $0) }, before)
+  }
+
+  func testFallbackCacheInvalidatesAfterSourceUpdateAndPermissionFailure() throws {
+    try createDatabase()
+    try insertSession()
+    try execute("PRAGMA journal_mode = WAL;")
+    sqlite3_close(database)
+    database = nil
+    var copies = 0
+    let snapshot: (URL) throws -> WorkDatabase = { url in
+      copies += 1
+      return try WorkDatabase(snapshotOf: url)
+    }
+    XCTAssertEqual(
+      try AntigravityWorkSource.load(home: home, includeReplies: false, snapshot: snapshot).first?
+        .title, "Private title")
+    XCTAssertEqual(copies, 1)
+    XCTAssertEqual(sqlite3_open(databaseURL.path, &database), SQLITE_OK)
+    try execute(
+      "UPDATE conversation_summaries SET title = 'Updated' WHERE conversation_id = 'top';")
+    try execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    XCTAssertEqual(sqlite3_close(database), SQLITE_OK)
+    database = nil
+    // Reproduce missing sidecars only after checkpointing and closing this fixture.
+    for suffix in ["-wal", "-shm"] {
+      let file = URL(fileURLWithPath: databaseURL.path + suffix)
+      if FileManager.default.fileExists(atPath: file.path) {
+        try FileManager.default.removeItem(at: file)
+      }
+    }
+    XCTAssertEqual(
+      try AntigravityWorkSource.load(home: home, includeReplies: false, snapshot: snapshot).first?
+        .title, "Updated")
+    XCTAssertEqual(copies, 2)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o000], ofItemAtPath: databaseURL.path)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
+    }
+    assertFailure(.inaccessible)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
+    XCTAssertEqual(
+      try AntigravityWorkSource.load(home: home, includeReplies: false, snapshot: snapshot).first?
+        .title, "Updated")
+    XCTAssertEqual(copies, 3)
+  }
+
+  func testUnreadableDatabaseRecoversWithoutAppearingEmpty() throws {
+    try createDatabase()
+    try insertSession()
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o000], ofItemAtPath: databaseURL.path)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
+    }
+    assertFailure(.inaccessible)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
+    XCTAssertEqual(
+      try AntigravityWorkSource.load(home: home, includeReplies: false).map(\.id), ["top"])
+  }
+
+  @MainActor
+  func testIndexIsolatesAntigravityFailureAndClearsItAfterRecovery() async throws {
+    try createDatabase()
+    try insertSession()
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let session = SearchSession()
+    let window = WindowItem(processIdentifier: 1, applicationName: "Editor", title: "Window")
+    session.replaceWindows(with: [window])
+    let fixtureHome = try XCTUnwrap(home)
+    let index = WorkIndex(
+      session: session, defaults: defaults,
+      load: { source, _ in
+        if source == .antigravity {
+          return try AntigravityWorkSource.load(home: fixtureHome, includeReplies: false)
+        }
+        return [
+          WorkItem(
+            source: source, id: "other", project: "demo", title: "Test", status: .unread,
+            updated: Date())
+        ]
+      })
+    index.refresh()
+    try await eventually { session.workItems.count == 4 }
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o000], ofItemAtPath: databaseURL.path)
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
+    }
+    index.refresh()
+    try await eventually { session.workWarning == "暂不可用 · Antigravity（无法访问）" }
+    XCTAssertEqual(session.workItems.count, 3)
+    XCTAssertFalse(session.workItems.contains { $0.source == .antigravity })
+    session.updateQuery("w Window")
+    XCTAssertEqual(session.visibleWindows, [window])
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
+    index.refresh()
+    try await eventually { session.workItems.count == 4 && session.workWarning.isEmpty }
+    XCTAssertEqual(session.visibleWindows, [window])
+    XCTAssertEqual(session.workItems.first { $0.source == .antigravity }?.id, "top")
+  }
+
+  private func insertSession() throws {
+    try execute("CREATE TABLE conversation_parents (conversation_id TEXT, parent_id TEXT);")
+    try execute(
+      """
+      INSERT INTO conversation_summaries VALUES
+      ('top', 'Private title', '[]', '2026-12-14 02:00:00+00:00', '', 0, '', 'Private body'),
+      ('child', 'Child', '[]', '2026-12-14 02:00:00+00:00', 'top', 1, '', ''),
+      ('mapped', 'Child', '[]', '2026-12-14 02:00:00+00:00', '', 0, '', '');
+      INSERT INTO conversation_parents VALUES ('mapped', 'top');
+      """)
+  }
+
+  private func assertFailure(
+    _ kind: WorkDatabase.Failure.Kind, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    XCTAssertThrowsError(
+      try AntigravityWorkSource.load(home: home, includeReplies: false), file: file, line: line
+    ) { error in
+      XCTAssertEqual((error as? WorkDatabase.Failure)?.kind, kind, file: file, line: line)
+    }
+  }
+
+  @MainActor
+  private func eventually(_ match: () -> Bool) async throws {
+    for _ in 0..<100 {
+      if match() { return }
+      try await Task.sleep(nanoseconds: 10_000_000)
+    }
+    XCTFail("Index did not publish expected results")
   }
 
   private var databaseURL: URL {

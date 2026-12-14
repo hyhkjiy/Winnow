@@ -6,7 +6,7 @@ final class WorkIndex {
   private let defaults: UserDefaults
   private var scans: [WorkSource: Task<Void, Never>] = [:]
   private var entries: [WorkSource: [WorkItem]] = [:]
-  private var failures: Set<WorkSource> = []
+  private var failures: [WorkSource: String] = [:]
   private var classifications: [String: (updated: Date, needsReply: Bool)] = [:]
   private var scoring: Task<Void, Never>?
   private var pending: [WorkItem] = []
@@ -83,11 +83,11 @@ final class WorkIndex {
               self.eligible($0) && $0.reply != nil && self.classifications[$0.key] == nil
             }
           }
-          self.failures.remove(source)
-        case .failure:
+          self.failures[source] = nil
+        case .failure(let error):
           self.entries[source] = nil
           self.pending.removeAll { $0.source == source }
-          self.failures.insert(source)
+          self.failures[source] = (error as? WorkDatabase.Failure)?.kind.label ?? "读取失败"
         }
         self.publish()
         self.scoreReplies()
@@ -147,7 +147,7 @@ final class WorkIndex {
       if left.updated != right.updated { return left.updated > right.updated }
       return left.key < right.key
     }
-    var warnings = failures.map(\.rawValue).sorted()
+    var warnings = failures.map { "\($0.key.rawValue)（\($0.value)）" }.sorted()
     if jevOffline { warnings.append("jev") }
     session.replaceWork(
       items, warning: warnings.isEmpty ? "" : "暂不可用 · " + warnings.joined(separator: "、"))
