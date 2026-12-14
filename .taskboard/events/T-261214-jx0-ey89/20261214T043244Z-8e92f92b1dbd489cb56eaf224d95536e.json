@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "transaction_id": "8e92f92b1dbd489cb56eaf224d95536e",
+  "task_id": "T-261214-jx0-ey89",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s64cf18f104922eeefc68",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s64cf18f104922eeefc68",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:32:44+08:00",
+  "note": "实机复现 SQLite prepare CANTOPEN，WAL/SHM 缺失时私有快照回退，30 次刷新正常库复制 0 次、故障固定样本 1 次。238 条记录排除 11 条子会话，最近 30 条与独立查询一致。诊断四源恢复成功。主线 make test 275 项含 1 跳过、0 失败，签名通过。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    }
+  }
+}

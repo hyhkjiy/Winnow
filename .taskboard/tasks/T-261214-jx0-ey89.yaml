@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-ey89
-version: 3
+version: 4
 contract_version: 1
-last_transaction_id: 85cc189e9a43415788ada6fbec075066
+last_transaction_id: 8e92f92b1dbd489cb56eaf224d95536e
 depends_on:
 - T-261214-jx0-z1pr
 title: 恢复 Antigravity 会话元数据读取并区分故障与空结果
@@ -18,7 +18,7 @@ description: |-
   ## 范围与约束
 
   从 `AntigravityWorkSource`、`WorkDatabase` 和工作索引的错误传播定位。仅使用只读元数据，保留父子会话过滤，执行状态缺乏依据时显示未知。避免改写来源或在诊断中输出正文、标题和个人路径。
-status: in_progress
+status: in_review
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -114,4 +114,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:12:52+08:00
-updated_at: 2026-12-14T12:32:33+08:00
+updated_at: 2026-12-14T12:32:44+08:00
