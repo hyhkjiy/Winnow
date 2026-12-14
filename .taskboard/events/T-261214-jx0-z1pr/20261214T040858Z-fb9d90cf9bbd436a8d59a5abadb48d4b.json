@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "transaction_id": "fb9d90cf9bbd436a8d59a5abadb48d4b",
+  "task_id": "T-261214-jx0-z1pr",
+  "operation": "task_create",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s701518f1032a6ba80dc0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s701518f1032a6ba80dc0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:08:58+08:00",
+  "note": "创建任务",
+  "before_version": null,
+  "after_version": 1,
+  "changes": {
+    "status": {
+      "after": "todo"
+    },
+    "title": {
+      "after": "将工作动态预览与产品设计交付到可复现的主线基线"
+    },
+    "task_type": {
+      "after": null
+    },
+    "tags": {
+      "after": []
+    },
+    "preferred_devices": {
+      "after": []
+    },
+    "preferred_cli": {
+      "after": null
+    },
+    "preferred_model": {
+      "after": null
+    },
+    "routing_reason": {
+      "after": null
+    },
+    "depends_on": {
+      "after": []
+    },
+    "description": {
+      "after": "## 现状\n\n`main` 在 `24de4bcacea988fd9b17a4323e1865e6e6718f97` 尚无工作动态预览。多设备执行者检出该版本会缺少四个来源、导航、测试和产品设计。优先完成这项交付，让下游能直接复用。\n\n## 目标\n\n把已有预览、配套测试、README 预览说明和 `docs/product.md` 交付到主线。保留预览与目标设计的差异说明。\n\n## 依赖与验证条件\n\n- 在保存原项目的设备执行。用 `git rev-parse --git-common-dir` 定位公共 Git 目录，其中有 `winnow-preview-24de4bc.patch`，SHA-256 为 `759ec3acfc1b00154f5b64657f393184c8e9338f3b2ca207150f36db922190d6`。换设备须先取得同一补丁。\n- 补丁已在临时索引按上述基线校验，共 25 个文件。隔离检出后先核对主线是否已吸收等价修改，再按差异整合，保护原工作区和 README 的看板说明。\n\n## 范围与约束\n\n预览含可独立开关的 Codex、OpenCode、Antigravity、Bosun 本地快照，工作前缀查询、可选本机 Jev、连续导航和诊断。对照补丁核验预览行为。后续界面拆分、来源能力扩展各有独立交付。"
+    },
+    "non_goals": {
+      "after": []
+    },
+    "acceptance": {
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "校验补丁散列及其在 24de4bc 上的应用结果，按文件核对合入版本与补丁差异，给出 25 个文件的覆盖依据和主线适配说明。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "从干净检出运行 make test 和 make verify，记录版本、预览测试结果及应用包校验结果，确认构建无需原目录的未跟踪文件。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "用构建产物运行 --diagnose-work，逐源输出计数或明确的不可用结果。用夹具复核单源失败时其他来源和窗口搜索可用，诊断不调用 Jev 或启动外部应用。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "核对 README 的预览说明与 docs/product.md 目标设计可相互访问，已实现的混排首页与目标独立窗口有明确区分。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "contract_version": {
+      "after": 1
+    },
+    "priority": {
+      "after": "high"
+    },
+    "assignee": {
+      "after": {
+        "display_name": "james (codex-mcp-client)",
+        "email": "hyhkjiy@163.com"
+      }
+    },
+    "target_branch": {
+      "after": "main"
+    },
+    "worktree_policy": {
+      "after": "create"
+    },
+    "requires_git_delivery": {
+      "after": true
+    },
+    "auto_run": {
+      "after": false
+    },
+    "capability_policy": {
+      "after": null
+    }
+  }
+}
