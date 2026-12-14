@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "transaction_id": "2d485bf2a6a249d09f0534225d281c90",
+  "task_id": "T-261214-jx0-ey89",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s1488318f10517c7b491a8",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s1488318f10517c7b491a8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:42:07+08:00",
+  "note": "逐项核对验收证据，已确认交付提交包含在远端主线。",
+  "before_version": 7,
+  "after_version": 8,
+  "changes": {
+    "status": {
+      "before": "in_review",
+      "after": "done"
+    },
+    "delivery": {
+      "before": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-ey89",
+        "merge_commit": "3b76946044d6cefd8eb4e67a46593395c5777937",
+        "pushed_commit": "3b76946044d6cefd8eb4e67a46593395c5777937",
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "3b76946044d6cefd8eb4e67a46593395c5777937",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterModel.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterWindowController.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkDiagnostics.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkNavigation.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/WorkQuery.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/AntigravityWorkSource.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/WorkDatabase.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/WinnowApp.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/AntigravityWorkSourceTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BosunWorkSourceTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BrowserTabSearchTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkCenterTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkDatabaseTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkDiagnosticsTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "3b76946044d6cefd8eb4e67a46593395c5777937",
+              "subject": "chore(repo): 同步最新主线并保留 Antigravity 修复"
+            },
+            {
+              "oid": "ab12f361b952c83eaca3aa1cbe4a2dff9ec8a95b",
+              "subject": "chore(repo): 合入 main 并保留工作来源快照与警告"
+            },
+            {
+              "oid": "8432dd3508a90805d84ad968348ec58da2c5bfa2",
+              "subject": "fix(search): 修复 Antigravity 只读读取间歇失败"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:32:33+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-ey89",
+        "merge_commit": "3b76946044d6cefd8eb4e67a46593395c5777937",
+        "pushed_commit": "3b76946044d6cefd8eb4e67a46593395c5777937",
+        "verification": {
+          "state": "verified",
+          "detail": "已核实合并与推送提交均可从远端目标分支 main 的 2d6a9bd9a7bd 追溯"
+        },
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "3b76946044d6cefd8eb4e67a46593395c5777937",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterModel.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterWindowController.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkDiagnostics.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkNavigation.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/WorkQuery.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/AntigravityWorkSource.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/WorkDatabase.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/WinnowApp.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/AntigravityWorkSourceTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BosunWorkSourceTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BrowserTabSearchTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkCenterTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkDatabaseTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkDiagnosticsTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "3b76946044d6cefd8eb4e67a46593395c5777937",
+              "subject": "chore(repo): 同步最新主线并保留 Antigravity 修复"
+            },
+            {
+              "oid": "ab12f361b952c83eaca3aa1cbe4a2dff9ec8a95b",
+              "subject": "chore(repo): 合入 main 并保留工作来源快照与警告"
+            },
+            {
+              "oid": "8432dd3508a90805d84ad968348ec58da2c5bfa2",
+              "subject": "fix(search): 修复 Antigravity 只读读取间歇失败"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:32:33+08:00"
+      }
+    }
+  }
+}

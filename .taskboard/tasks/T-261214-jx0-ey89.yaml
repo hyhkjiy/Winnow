@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-ey89
-version: 7
+version: 8
 contract_version: 1
-last_transaction_id: 9caeb59ecc1c46a8bcc313e78c803f1f
+last_transaction_id: 2d485bf2a6a249d09f0534225d281c90
 depends_on:
 - T-261214-jx0-z1pr
 title: 恢复 Antigravity 会话元数据读取并区分故障与空结果
@@ -18,7 +18,7 @@ description: |-
   ## 范围与约束
 
   从 `AntigravityWorkSource`、`WorkDatabase` 和工作索引的错误传播定位。仅使用只读元数据，保留父子会话过滤，执行状态缺乏依据时显示未知。避免改写来源或在诊断中输出正文、标题和个人路径。
-status: in_review
+status: done
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -47,6 +47,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-ey89
   merge_commit: 3b76946044d6cefd8eb4e67a46593395c5777937
   pushed_commit: 3b76946044d6cefd8eb4e67a46593395c5777937
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 2d6a9bd9a7bd 追溯
   change_manifest:
     base_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
     head_commit: 3b76946044d6cefd8eb4e67a46593395c5777937
@@ -107,14 +110,14 @@ delivery:
   updated_at: 2026-12-14T12:32:33+08:00
 last_actor:
   type: agent
-  id: codex:sc4de18f104c8a0fc5bd0
+  id: codex:s1488318f10517c7b491a8
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: sc4de18f104c8a0fc5bd0
+  session_id: s1488318f10517c7b491a8
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:12:52+08:00
-updated_at: 2026-12-14T12:38:05+08:00
+updated_at: 2026-12-14T12:42:07+08:00
