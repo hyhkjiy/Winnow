@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-52ga
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: 01a9b983f3aa4290930e8b15949e994a
+last_transaction_id: 3206c8024fb04a9c96cca54b2a28840b
 depends_on:
 - T-261214-jx0-p1bd
 title: 用独立工作中心持续浏览、筛选并定位跨项目工作
@@ -46,6 +46,7 @@ acceptance:
 - id: AC-5
   text: 关闭一个来源、模拟另一个来源读取失败或结果受限，其余内容可用，详情和空视图明确标出覆盖范围。
   evidence_required: true
+  checked: true
 delivery:
   status: pushed
   worktree_branch: task/t-261214-jx0-52ga
@@ -95,4 +96,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:54+08:00
-updated_at: 2026-12-14T12:37:03+08:00
+updated_at: 2026-12-14T12:37:11+08:00
