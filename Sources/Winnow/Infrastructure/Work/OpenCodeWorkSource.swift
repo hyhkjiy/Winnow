@@ -1,7 +1,9 @@
 import Foundation
 
 enum OpenCodeWorkSource {
-  static func load(home: URL, includeReplies: Bool) throws -> [WorkItem] {
+  static func load(home: URL, includeReplies: Bool, history query: WorkHistoryQuery? = nil) throws
+    -> [WorkItem]
+  {
     let url = home.appendingPathComponent(".local/share/opencode/opencode.db")
     guard FileManager.default.fileExists(atPath: url.path) else { return [] }
     let database = try WorkDatabase(url: url)
@@ -12,20 +14,34 @@ enum OpenCodeWorkSource {
           AND name IN ('session_v2', 'session_message', 'session_part')
         """
       ).compactMap { $0["name"] })
-    guard tables.contains("session_v2") else { return [] }
-    let sessions = try database.rows(
-      """
+    guard tables.contains("session_v2") else {
+      if query != nil { throw CocoaError(.fileReadCorruptFile) }
+      return []
+    }
+    let select = """
       SELECT id, directory, title, time_updated, idle_outcome, time_idle, time_busy, time_viewed
       FROM session_v2
       WHERE parent_id IS NULL AND time_archived IS NULL
-      ORDER BY time_updated DESC, id DESC LIMIT 30
-      """)
+      """
+    let sessions =
+      try query.map {
+        try $0.rows(
+          in: database, select: select, id: "id", title: "title", workspace: "directory",
+          order: "time_updated DESC, id DESC")
+      } ?? database.rows(select + " ORDER BY time_updated DESC, id DESC LIMIT 30")
     let now = Date().timeIntervalSince1970 * 1000
     return try sessions.compactMap { session in
       guard let id = session["id"], let directory = session["directory"],
         let rawUpdated = session["time_updated"],
         let milliseconds = Double(rawUpdated), milliseconds.isFinite
       else { return nil }
+      if query != nil {
+        return WorkItem(
+          source: .openCode, id: id,
+          project: URL(fileURLWithPath: directory).lastPathComponent,
+          title: session["title"] ?? "OpenCode", status: .unknown,
+          updated: Date(timeIntervalSince1970: milliseconds / 1000), workspaces: [directory])
+      }
       let message =
         tables.contains("session_message")
         ? try database.rows(
@@ -122,7 +138,8 @@ enum OpenCodeWorkSource {
         source: .openCode, id: id,
         project: URL(fileURLWithPath: directory).lastPathComponent,
         title: session["title"] ?? "OpenCode", status: status,
-        updated: Date(timeIntervalSince1970: milliseconds / 1000), reply: reply, url: nil)
+        updated: Date(timeIntervalSince1970: milliseconds / 1000), reply: reply, url: nil,
+        workspaces: [directory])
     }
   }
 

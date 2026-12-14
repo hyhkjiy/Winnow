@@ -292,6 +292,48 @@ final class AntigravityWorkSourceTests: XCTestCase {
     XCTAssertEqual(session.workItems.first { $0.source == .antigravity }?.id, "top")
   }
 
+  func testHistoryKeepsSnapshotFallbackAndDoesNotReuseRecentOrOtherQueryResults() throws {
+    try createDatabase()
+    try insertSession()
+    for index in 0..<35 {
+      try execute(
+        "INSERT INTO conversation_summaries VALUES ('new-\(index)', 'Recent', '[]', '2026-12-15T02:00:00Z', '', 0, '', '')"
+      )
+    }
+    try execute("PRAGMA journal_mode = WAL;")
+    sqlite3_close(database)
+    database = nil
+    let before = try Data(contentsOf: databaseURL)
+    var copies = 0
+    let snapshot: (URL) throws -> WorkDatabase = { url in
+      copies += 1
+      return try WorkDatabase(snapshotOf: url)
+    }
+    let recent = try AntigravityWorkSource.load(
+      home: home, includeReplies: false, snapshot: snapshot)
+    XCTAssertEqual(recent.count, 30)
+    XCTAssertFalse(recent.contains { $0.id == "top" })
+    let query = try XCTUnwrap(WorkHistoryQuery("s top", scope: .all))
+    for _ in 0..<2 {
+      let old = try AntigravityWorkSource.load(
+        home: home, includeReplies: false, history: query, snapshot: snapshot)
+      XCTAssertEqual(old.map(\.id), ["top"])
+    }
+    XCTAssertEqual(copies, 2)
+    let missing = try XCTUnwrap(WorkHistoryQuery("s missing", scope: .all))
+    XCTAssertTrue(
+      try AntigravityWorkSource.load(
+        home: home, includeReplies: false, history: missing, snapshot: snapshot
+      ).isEmpty)
+    XCTAssertEqual(
+      try AntigravityWorkSource.load(home: home, includeReplies: false, snapshot: snapshot).count,
+      30)
+    XCTAssertEqual(copies, 4)
+    XCTAssertEqual(try Data(contentsOf: databaseURL), before)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path + "-wal"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path + "-shm"))
+  }
+
   private func insertSession() throws {
     try execute("CREATE TABLE conversation_parents (conversation_id TEXT, parent_id TEXT);")
     try execute(
