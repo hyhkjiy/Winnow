@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "transaction_id": "eceec3ad8f19481e8085fcafa2a894f7",
+  "task_id": "T-261214-jx0-kgaf",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s10e4918f104f44533c6b8",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s10e4918f104f44533c6b8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:39:43+08:00",
+  "note": "连续处理明确请求，按版本跳过、区分链接已发送和落点、失败可重试、核验原窗口身份。主线 make test 和签名通过。注入 A 仅应用、B 链接、C 未读验证顺序，模拟焦点恢复、窗口关闭与 PID 复用降级。缺真实 AX 权限，同应用多窗口实际焦点和耗时尚待复验。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    }
+  }
+}
