@@ -63,6 +63,7 @@ struct WorkItem: Equatable, Sendable {
   var assigneeLegacyFallback = false
   var workspaceKey: String? = nil
 
+  var hasUnreadResult = false
   var observedStatus: WorkStatus? = nil
   var factStatus: WorkStatus { observedStatus ?? status }
 

@@ -3,6 +3,9 @@ import AppKit
 @MainActor
 final class WorkNavigation: NSObject {
   let menu = NSMenu(title: "工作动态")
+  var onSummary: ((WorkMenuSummary) -> Void)?
+  private var sectionItems: [WorkCenterSection: NSMenuItem] = [:]
+  private let coverageItem = NSMenuItem()
   private let environment: AppEnvironment
   private let index: WorkIndex
   private let nextKey = GlobalHotKeyManager(identifier: 2)
@@ -42,6 +45,14 @@ final class WorkNavigation: NSObject {
   private func configureMenu() {
     menu.removeAllItems()
     menu.addItem(withTitle: "打开工作中心", action: #selector(showAll), keyEquivalent: "")
+    for section in WorkMenuSummary.sections {
+      let item = menu.addItem(
+        withTitle: section.rawValue, action: #selector(showSection(_:)), keyEquivalent: "")
+      item.representedObject = section
+      sectionItems[section] = item
+    }
+    menu.addItem(coverageItem)
+    menu.addItem(.separator())
     menu.addItem(withTitle: "处理下一个", action: #selector(next), keyEquivalent: "")
     menu.addItem(withTitle: "返回原窗口", action: #selector(goBack), keyEquivalent: "")
     let shortcut = menu.addItem(
@@ -65,6 +76,32 @@ final class WorkNavigation: NSObject {
     jev.toolTip = "最近一天的 Codex、OpenCode 助手末条回复末尾最多 1500 字符，仅发送至 127.0.0.1:8000。"
     jev.state = index.usesJev ? .on : .off
     for item in menu.items { item.target = self }
+    updateSummary()
+  }
+
+  private var actionableItems: [WorkItem] {
+    WorkItem.unique(session.workItems).filter(WorkCenterSection.attention.includes)
+  }
+
+  private func updateSummary() {
+    let summary = WorkMenuSummary(items: session.workItems, warning: session.workWarning)
+    for (section, item) in sectionItems {
+      item.title = "\(section.rawValue)   \(summary.count(section))"
+    }
+    coverageItem.title =
+      summary.warning.isEmpty ? "会话范围 · 每个来源最近 30 条" : "⚠ " + String(summary.warning.prefix(42))
+    coverageItem.toolTip = summary.warning.isEmpty ? nil : summary.warning
+    onSummary?(summary)
+  }
+
+  @objc private func showSection(_ sender: NSMenuItem) {
+    guard let section = sender.representedObject as? WorkCenterSection else { return }
+    showCenter(section)
+  }
+
+  private func showCenter(_ section: WorkCenterSection, selecting key: String? = nil) {
+    showAll()
+    center?.model.focus(section, selecting: key)
   }
 
   @objc private func toggleKey() {
@@ -93,7 +130,9 @@ final class WorkNavigation: NSObject {
   }
 
   private func updateCenter() {
-    center?.model.replace(session.workItems, warning: session.workWarning,
+    updateSummary()
+    center?.model.replace(
+      session.workItems, warning: session.workWarning,
       disabled: WorkSource.allCases.filter { !index.enabled($0) })
   }
 
@@ -122,8 +161,8 @@ final class WorkNavigation: NSObject {
       }
     }
     guard
-      let item = session.workItems.first(where: {
-        ($0.status.needsAttention || $0.status == .unread) && visited[$0.key] != $0.updated
+      let item = actionableItems.first(where: {
+        visited[$0.key] != $0.updated
       })
     else {
       if visited.isEmpty {
