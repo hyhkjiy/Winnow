@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-z1pr
-version: 2
+version: 3
 contract_version: 1
-last_transaction_id: 818b5f3c445340abb712314caf7dd213
+last_transaction_id: 8588ec4f8f354c5bb9455f27f8106bc6
 title: 将工作动态预览与产品设计交付到可复现的主线基线
 description: |-
   ## 现状
@@ -46,9 +46,70 @@ acceptance:
   text: 核对 README 的预览说明与 docs/product.md 目标设计可相互访问，已实现的混排首页与目标独立窗口有明确区分。
   evidence_required: true
 delivery:
-  status: worktree
+  status: pushed
   worktree_branch: task/t-261214-jx0-z1pr
-  updated_at: 2026-12-14T12:16:59+08:00
+  merge_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
+  pushed_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
+  change_manifest:
+    base_commit: 24de4bcacea988fd9b17a4323e1865e6e6718f97
+    head_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
+    changed_files:
+    - status: M
+      path: README.md
+    - status: M
+      path: Sources/Winnow/App/AppDelegate.swift
+    - status: M
+      path: Sources/Winnow/App/StatusItemController.swift
+    - status: A
+      path: Sources/Winnow/App/WorkIndex.swift
+    - status: A
+      path: Sources/Winnow/App/WorkNavigation.swift
+    - status: A
+      path: Sources/Winnow/Core/Models/WorkItem.swift
+    - status: M
+      path: Sources/Winnow/Features/Overlay/OverlayCoordinator.swift
+    - status: M
+      path: Sources/Winnow/Features/Overlay/SearchPanelViewController.swift
+    - status: M
+      path: Sources/Winnow/Features/Search/SearchSession.swift
+    - status: A
+      path: Sources/Winnow/Features/Search/WorkQuery.swift
+    - status: M
+      path: Sources/Winnow/Infrastructure/HotKey/GlobalHotKeyManager.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/AntigravityWorkSource.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/CodexWorkSource.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/JevClassifier.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/OpenCodeWorkSource.swift
+    - status: A
+      path: Sources/Winnow/Infrastructure/Work/WorkDatabase.swift
+    - status: M
+      path: Sources/Winnow/WinnowApp.swift
+    - status: A
+      path: Tests/WinnowTests/AntigravityWorkSourceTests.swift
+    - status: A
+      path: Tests/WinnowTests/BosunWorkSourceTests.swift
+    - status: A
+      path: Tests/WinnowTests/CodexWorkSourceTests.swift
+    - status: A
+      path: Tests/WinnowTests/JevClassifierTests.swift
+    - status: A
+      path: Tests/WinnowTests/OpenCodeWorkSourceTests.swift
+    - status: A
+      path: Tests/WinnowTests/WorkSearchTests.swift
+    - status: A
+      path: docs/product.md
+    ignored_build_cache:
+    - .build/
+    commits:
+    - oid: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
+      subject: 'feat(app): 接入本地工作动态预览与跨项目导航'
+  updated_at: 2026-12-14T12:18:25+08:00
 last_actor:
   type: agent
   id: codex-mcp-client:s701518f1032a6ba80dc0
@@ -61,4 +122,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:08:58+08:00
-updated_at: 2026-12-14T12:16:59+08:00
+updated_at: 2026-12-14T12:18:25+08:00

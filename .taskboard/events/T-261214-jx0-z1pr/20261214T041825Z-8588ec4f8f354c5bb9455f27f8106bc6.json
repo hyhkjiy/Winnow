@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "transaction_id": "8588ec4f8f354c5bb9455f27f8106bc6",
+  "task_id": "T-261214-jx0-z1pr",
+  "operation": "delivery_update",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s701518f1032a6ba80dc0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s701518f1032a6ba80dc0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:18:25+08:00",
+  "note": "补丁 SHA-256 逐字匹配，25 文件原样合入，原目录额外的 README 看板说明保留在工作区。隔离检出 make test 246/246，make verify 签名与 plist 通过，--diagnose-work 四源计数 30/30/30/2。",
+  "before_version": 2,
+  "after_version": 3,
+  "changes": {
+    "delivery": {
+      "before": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-z1pr",
+        "updated_at": "2026-12-14T12:16:59+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-z1pr",
+        "merge_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+        "pushed_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+        "change_manifest": {
+          "base_commit": "24de4bcacea988fd9b17a4323e1865e6e6718f97",
+          "head_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "README.md"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/AppDelegate.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/StatusItemController.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkNavigation.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/OverlayCoordinator.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Features/Search/WorkQuery.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/HotKey/GlobalHotKeyManager.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/AntigravityWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/CodexWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/JevClassifier.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/OpenCodeWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/WorkDatabase.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/WinnowApp.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/AntigravityWorkSourceTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/BosunWorkSourceTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/CodexWorkSourceTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/JevClassifierTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/OpenCodeWorkSourceTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "docs/product.md"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+              "subject": "feat(app): 接入本地工作动态预览与跨项目导航"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:18:25+08:00"
+      }
+    }
+  }
+}
