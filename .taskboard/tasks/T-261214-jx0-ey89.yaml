@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-ey89
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: debdbf91a32347088166c7835c9759ef
+last_transaction_id: ey89-codex-claim-20261214
 depends_on:
 - T-261214-jx0-z1pr
 title: 恢复 Antigravity 会话元数据读取并区分故障与空结果
@@ -18,13 +18,13 @@ description: |-
   ## 范围与约束
 
   从 `AntigravityWorkSource`、`WorkDatabase` 和工作索引的错误传播定位。仅使用只读元数据，保留父子会话过滤，执行状态缺乏依据时显示未知。避免改写来源或在诊断中输出正文、标题和个人路径。
-status: todo
+status: in_progress
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
 workspace_key: github.com/hyhkjiy/Winnow
-base_commit: 24de4bc
+base_commit: fafd48e
 target_branch: main
 worktree_policy: create
 requires_git_delivery: true
@@ -40,19 +40,20 @@ acceptance:
   text: 注入单源故障，其他工作来源及普通窗口搜索仍能响应；核查诊断输出仅含必要的匿名统计和错误类别。
   evidence_required: true
 delivery:
-  status: pending
+  status: worktree
   worktree_branch: task/t-261214-jx0-ey89
-  updated_at: 2026-12-14T12:12:52+08:00
+  updated_at: 2026-12-14T12:20:01+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
+  id: codex-mcp-client:s2c0d18f103de791dbe50
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
   client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  session_id: s2c0d18f103de791dbe50
   client_session:
     provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    id: 01a272c6-f3c2-78b3-90ca-8b847195f55a
+    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:12:52+08:00
-updated_at: 2026-12-14T12:12:52+08:00
+updated_at: 2026-12-14T12:20:01+08:00

@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "transaction_id": "ey89-codex-claim-20261214",
+  "task_id": "T-261214-jx0-ey89",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s2c0d18f103de791dbe50",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s2c0d18f103de791dbe50",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c6-f3c2-78b3-90ca-8b847195f55a",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:20:01+08:00",
+  "note": "按用户授权在 Codex 实施；仅任务分支提交，合入、推送及交付登记由用户负责。",
+  "before_version": 1,
+  "after_version": 2,
+  "changes": {
+    "status": {
+      "before": "todo",
+      "after": "in_progress"
+    },
+    "delivery": {
+      "before": {
+        "status": "pending",
+        "worktree_branch": "task/t-261214-jx0-ey89",
+        "updated_at": "2026-12-14T12:12:52+08:00"
+      },
+      "after": {
+        "status": "worktree",
+        "worktree_branch": "task/t-261214-jx0-ey89",
+        "updated_at": "2026-12-14T12:20:01+08:00"
+      }
+    },
+    "base_commit": {
+      "before": "24de4bc",
+      "after": "fafd48e"
+    }
+  }
+}
