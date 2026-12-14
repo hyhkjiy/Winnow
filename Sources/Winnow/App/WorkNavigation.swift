@@ -100,7 +100,7 @@ final class WorkNavigation: NSObject {
   }
 
   private func updateSummary() {
-    let summary = WorkMenuSummary(items: session.workItems, warning: session.workWarning)
+    let summary = WorkMenuSummary(items: session.workItems, warning: session.workAlert)
     for (section, item) in sectionItems {
       item.title = "\(section.rawValue)   \(summary.count(section))"
     }

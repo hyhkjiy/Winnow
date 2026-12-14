@@ -359,6 +359,7 @@ final class BosunWorkSourceTests: XCTestCase {
     try await eventually { !session.workWarning.contains("无法解析的负责人") }
     XCTAssertEqual(session.workItems.count, 4)
     XCTAssertTrue(session.workWarning.contains("旧任务规则兼容归属"))
+    XCTAssertTrue(session.workAlert.isEmpty)
     index.toggle(.bosun)
     try await eventually { session.workItems.count == 3 }
     XCTAssertTrue(session.workItems.allSatisfy { $0.source != .bosun })

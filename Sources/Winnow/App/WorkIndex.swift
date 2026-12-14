@@ -160,11 +160,11 @@ final class WorkIndex {
     if jevOffline { warnings.append("jev") }
     var messages = warnings.isEmpty ? [] : ["暂不可用 · " + warnings.joined(separator: "、")]
     for source in WorkSource.allCases {
-      var notes = sourceWarnings[source] ?? []
-      let legacyCount = entries[source, default: []].filter(\.assigneeLegacyFallback).count
-      if legacyCount > 0 { notes.append("\(legacyCount) 项按旧任务规则兼容归属") }
+      let notes = sourceWarnings[source] ?? []
       if !notes.isEmpty { messages.append(source.rawValue + " · " + notes.joined(separator: "；")) }
     }
-    session.replaceWork(items, warning: messages.joined(separator: "；"))
+    let legacyCount = items.filter(\.assigneeLegacyFallback).count
+    let information = legacyCount == 0 ? "" : "Bosun · \(legacyCount) 项按旧任务规则兼容归属"
+    session.replaceWork(items, warning: messages.joined(separator: "；"), information: information)
   }
 }
