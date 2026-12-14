@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-z1pr
-version: 8
+version: 9
 contract_version: 1
-last_transaction_id: 9a7ea64baa54432e84b1c28125419dda
+last_transaction_id: 5622a3b6e11147579de7f2e16b1b22d8
 title: 将工作动态预览与产品设计交付到可复现的主线基线
 description: |-
   ## 现状
@@ -21,7 +21,7 @@ description: |-
   ## 范围与约束
 
   预览含可独立开关的 Codex、OpenCode、Antigravity、Bosun 本地快照，工作前缀查询、可选本机 Jev、连续导航和诊断。对照补丁核验预览行为。后续界面拆分、来源能力扩展各有独立交付。
-status: in_review
+status: done
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
@@ -54,6 +54,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-z1pr
   merge_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
   pushed_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 fafd48ecbe1e 追溯
   change_manifest:
     base_commit: 24de4bcacea988fd9b17a4323e1865e6e6718f97
     head_commit: fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b
@@ -116,14 +119,14 @@ delivery:
   updated_at: 2026-12-14T12:18:25+08:00
 last_actor:
   type: agent
-  id: codex:s595a18f103f5b7a2e760
+  id: codex:s714f18f104004f701860
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s595a18f103f5b7a2e760
+  session_id: s714f18f104004f701860
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:08:58+08:00
-updated_at: 2026-12-14T12:21:47+08:00
+updated_at: 2026-12-14T12:22:06+08:00
