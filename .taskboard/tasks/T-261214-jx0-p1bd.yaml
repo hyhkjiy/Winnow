@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p1bd
-version: 4
+version: 5
 contract_version: 1
-last_transaction_id: 59a63333bc99473a9da6080846a95620
+last_transaction_id: 844a48263d47425c9bf9ac3f077a9959
 depends_on:
 - T-261214-jx0-z1pr
 title: 让全局弹窗首屏回到最近使用，按资源范围搜索
@@ -38,6 +38,7 @@ acceptance:
 - id: AC-2
   text: 用同名窗口、标签页、书签、会话及任务夹具测试，全部能找到各类型，逐一切换五个限定范围后关键词保留且只出现相应目标，bm 仅返回书签。
   evidence_required: true
+  checked: true
 - id: AC-3
   text: 覆盖 w、bm、s、t、p、@ 系列和会话、任务范围的空匹配，回车不会发起网页搜索。普通查询保留既有网页回退行为。
   evidence_required: true
@@ -76,14 +77,14 @@ delivery:
   updated_at: 2026-12-14T12:26:04+08:00
 last_actor:
   type: agent
-  id: codex:s119d618f10437b6f1b9d0
+  id: codex:sc4de18f104c8a0fc5bd0
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s119d618f10437b6f1b9d0
+  session_id: sc4de18f104c8a0fc5bd0
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:09:25+08:00
-updated_at: 2026-12-14T12:26:13+08:00
+updated_at: 2026-12-14T12:37:20+08:00
