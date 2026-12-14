@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-h6q6
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: b1a86605c9c847d3827bdbbf2696508a
+last_transaction_id: 84208d3e80e94dd5a37368f985b807fd
 depends_on:
 - T-261214-jx0-52ga
 title: 按单次请求保存已查看和稍后处理，到期或有新请求时重新提醒
@@ -39,6 +39,7 @@ acceptance:
 - id: AC-3
   text: A 暂缓期间在同一会话产生请求 B，B 立即进入可处理集合。重复读取同一请求或只变更标题不会产生新提醒。
   evidence_required: true
+  checked: true
 - id: AC-4
   text: 核对本地存储及来源写入记录，操作不保存回复正文，不改变外部阅读、授权和任务状态。
   evidence_required: true
@@ -165,4 +166,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:10:21+08:00
-updated_at: 2026-12-14T12:52:05+08:00
+updated_at: 2026-12-14T12:52:13+08:00
