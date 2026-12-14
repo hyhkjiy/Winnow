@@ -327,6 +327,9 @@ struct WorkCenterView: View {
                   .textSelection(.enabled)
               }
             }
+            if item.source == .bosun {
+              WorkAssociationView(task: item, open: open)
+            }
             detailCard("定位能力", symbol: "arrow.up.forward.app") {
               Text(
                 item.url == nil

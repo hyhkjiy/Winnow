@@ -187,7 +187,7 @@ enum BosunWorkSource {
     }
   }
 
-  private static func checkoutName(_ repository: URL) -> String {
+  static func checkoutName(_ repository: URL) -> String {
     var hash: UInt64 = 0xcbf2_9ce4_8422_2325
     for byte in repository.path.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
     let raw = repository.lastPathComponent.unicodeScalars.map { character -> String in
@@ -201,7 +201,7 @@ enum BosunWorkSource {
     return "\(slug)-\(String(format: "%016llx", hash))"
   }
 
-  private static func fields(_ text: String) -> [String: [String]]? {
+  static func fields(_ text: String) -> [String: [String]]? {
     var result: [String: [String]] = [:]
     var current: String?
     for line in text.components(separatedBy: .newlines) {
@@ -226,7 +226,7 @@ enum BosunWorkSource {
     return result
   }
 
-  private static func children(_ lines: [String]) -> [String: [String]]? {
+  static func children(_ lines: [String]) -> [String: [String]]? {
     guard lines.first == "" else { return nil }
     return fields(
       lines.dropFirst().map { line in
@@ -234,7 +234,7 @@ enum BosunWorkSource {
       }.joined(separator: "\n"))
   }
 
-  private static func scalar(_ lines: [String]?) -> String? {
+  static func scalar(_ lines: [String]?) -> String? {
     guard let lines, lines.count == 1, let value = lines.first, !value.isEmpty else { return nil }
     if value.hasPrefix("\"") {
       return try? JSONDecoder().decode(String.self, from: Data(value.utf8))
