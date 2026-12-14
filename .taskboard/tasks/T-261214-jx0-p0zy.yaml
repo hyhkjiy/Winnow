@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p0zy
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: 2a1a20ad20ce45329fb4f872be333e42
+last_transaction_id: p0zy-codex-local-validation-20261214
 depends_on:
 - T-261214-jx0-z1pr
 title: 用固定样本验证本机 Jev 对需回复事项的判断效果
@@ -23,13 +23,13 @@ description: |-
   ## 依赖与验证条件
 
   使用可信本机 Jev 和合成回复，记录模型、应用提交与配置。只做证据交付，使用本机服务的显式开关，避免采集用户会话。
-status: todo
+status: in_progress
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
 workspace_key: github.com/hyhkjiy/Winnow
-base_commit: 24de4bc
+base_commit: fafd48e
 target_branch: main
 worktree_policy: create
 requires_git_delivery: false
@@ -50,14 +50,15 @@ delivery:
   updated_at: 2026-12-14T12:12:26+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
+  id: codex-mcp-client:s2c5418f103deab0f76d8
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
   client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  session_id: s2c5418f103deab0f76d8
   client_session:
     provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    id: 01a272c6-f40d-71b2-b619-a3e944e13bb0
+    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:12:26+08:00
-updated_at: 2026-12-14T12:12:26+08:00
+updated_at: 2026-12-14T12:19:54+08:00

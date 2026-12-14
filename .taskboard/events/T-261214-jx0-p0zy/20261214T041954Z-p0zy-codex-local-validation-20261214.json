@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "transaction_id": "p0zy-codex-local-validation-20261214",
+  "task_id": "T-261214-jx0-p0zy",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s2c5418f103deab0f76d8",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s2c5418f103deab0f76d8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c6-f40d-71b2-b619-a3e944e13bb0",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:19:54+08:00",
+  "note": "按用户授权由 Codex 在指定 execution_root 执行固定合成样本本地 Jev 实测；不改项目代码、不委派。",
+  "before_version": 1,
+  "after_version": 2,
+  "changes": {
+    "status": {
+      "before": "todo",
+      "after": "in_progress"
+    },
+    "base_commit": {
+      "before": "24de4bc",
+      "after": "fafd48e"
+    }
+  }
+}
