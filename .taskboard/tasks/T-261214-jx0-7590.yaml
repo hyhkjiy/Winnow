@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-7590
-version: 7
+version: 8
 contract_version: 1
-last_transaction_id: c896dfd783ec4a7c9bc1340da7f89599
+last_transaction_id: 34eebda7a7a5473b82324478d61da68d
 depends_on:
 - T-261214-jx0-p1bd
 title: 主动搜索时按项目、标题或原生 ID 找回历史会话和任务
@@ -19,7 +19,7 @@ description: |-
 
   - 支持全部、会话、任务范围及 `s`、`t`、`p` 前缀。精确 ID 直接查找，项目与标题支持关键词。保留来源、工作区和原生身份。
   - 首页和后台刷新维持轻量。处理快速改词、关闭来源、结果去重和受限来源。只读取经授权的本机元数据，正文语义检索留在范围外。
-status: in_review
+status: done
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -48,6 +48,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-7590
   merge_commit: 8aed2beb6eed79dd0d13001e77842fac337492c3
   pushed_commit: 8aed2beb6eed79dd0d13001e77842fac337492c3
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 2d6a9bd9a7bd 追溯
   change_manifest:
     base_commit: 94dc32961f369694672b078c3042498411835def
     head_commit: 8aed2beb6eed79dd0d13001e77842fac337492c3
@@ -134,14 +137,14 @@ delivery:
   updated_at: 2026-12-14T12:38:53+08:00
 last_actor:
   type: agent
-  id: codex:s11d0618f104fbfeae7ca8
+  id: codex:s1488318f10517c7b491a8
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s11d0618f104fbfeae7ca8
+  session_id: s1488318f10517c7b491a8
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:13:42+08:00
-updated_at: 2026-12-14T12:40:44+08:00
+updated_at: 2026-12-14T12:42:34+08:00
