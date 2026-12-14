@@ -19,7 +19,9 @@ final class WorkSearchTests: XCTestCase {
       updated: date)
     session.replaceWork([running, waiting, review])
     XCTAssertEqual(session.contentState, .results)
-    XCTAssertEqual(session.displayVisibleNodes.compactMap(\.work), [waiting, review])
+    XCTAssertTrue(session.displayVisibleNodes.compactMap(\.work).isEmpty)
+    XCTAssertEqual(session.selectedNode?.kind, .workOverview)
+    XCTAssertEqual(session.selectedNode?.displayTitle, "工作动态 · 2 条动态")
     XCTAssertNil(CloseCommandTarget(node: try XCTUnwrap(session.selectedNode)))
     for (query, expected) in [
       ("s codex alpha", [waiting]), ("@wait alpha", [waiting]), ("@run", [running]),
@@ -124,9 +126,12 @@ final class WorkSearchTests: XCTestCase {
       classify: { _ in throw URLError(.cannotConnectToHost) })
     index.toggle(nil)
     try await eventually {
-      outline.numberOfRows == 2 && controller.view.subviews.compactMap { $0 as? NSTextField }
-        .contains { !$0.isHidden && $0.stringValue.contains("jev") }
+      outline.numberOfRows == 1
+        && controller.view.subviews.compactMap { $0 as? NSTextField }
+          .contains { !$0.isHidden && $0.stringValue.contains("jev") }
     }
+    session.updateQuery("@next")
+    try await eventually { outline.numberOfRows == 2 }
     let node = try XCTUnwrap(session.selectedNode)
     XCTAssertEqual(node.work?.status, .unread)
     XCTAssertNil(node.work?.reply)

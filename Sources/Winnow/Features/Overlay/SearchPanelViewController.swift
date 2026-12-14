@@ -342,6 +342,8 @@ final class SearchPanelViewController: NSViewController,
   private let session: SearchSession
   private let searchField = WindowSearchField()
   private let scopeChip = NSButton()
+  private let scopeControl = NSSegmentedControl()
+  private let permissionButton = NSButton(title: "授予窗口权限", target: nil, action: nil)
   private let outlineView = WindowResultsOutlineView()
   private let scrollView = WindowResultsScrollView()
   private let statusContainer = NSView()
@@ -404,6 +406,14 @@ final class SearchPanelViewController: NSViewController,
     rootView.addSubview(searchField)
     configureScopeChip()
     rootView.addSubview(scopeChip)
+    configureScopeControl()
+    rootView.addSubview(scopeControl)
+    permissionButton.bezelStyle = .inline
+    permissionButton.font = .systemFont(ofSize: 11)
+    permissionButton.target = self
+    permissionButton.action = #selector(requestWindowPermission)
+    permissionButton.translatesAutoresizingMaskIntoConstraints = false
+    rootView.addSubview(permissionButton)
     rootView.addSubview(scrollView)
     rootView.addSubview(statusContainer)
     freshnessLabel.font = .systemFont(ofSize: 11)
@@ -455,6 +465,11 @@ final class SearchPanelViewController: NSViewController,
       scopeChip.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
       scopeChip.heightAnchor.constraint(equalToConstant: 24),
 
+      scopeControl.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
+      scopeControl.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
+      scopeControl.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+      scopeControl.heightAnchor.constraint(equalToConstant: 28),
+
       scrollView.leadingAnchor.constraint(
         equalTo: rootView.leadingAnchor,
         constant: 12
@@ -464,18 +479,21 @@ final class SearchPanelViewController: NSViewController,
         constant: -12
       ),
       scrollView.topAnchor.constraint(
-        equalTo: searchField.bottomAnchor,
-        constant: 16
+        equalTo: scopeControl.bottomAnchor,
+        constant: 12
       ),
       resultsBottom,
       separator.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
       separator.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
-      separator.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
+      separator.topAnchor.constraint(equalTo: scopeControl.bottomAnchor, constant: 6),
       shortcutLabel.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
       shortcutLabel.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
       shortcutLabel.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -14),
       freshnessLabel.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
-      freshnessLabel.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
+      freshnessLabel.trailingAnchor.constraint(
+        equalTo: permissionButton.leadingAnchor, constant: -8),
+      permissionButton.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
+      permissionButton.centerYAnchor.constraint(equalTo: freshnessLabel.centerYAnchor),
       freshnessLabel.bottomAnchor.constraint(equalTo: shortcutLabel.topAnchor, constant: -5),
 
       statusContainer.leadingAnchor.constraint(
@@ -487,8 +505,8 @@ final class SearchPanelViewController: NSViewController,
         constant: -20
       ),
       statusContainer.topAnchor.constraint(
-        equalTo: searchField.bottomAnchor,
-        constant: 16
+        equalTo: scopeControl.bottomAnchor,
+        constant: 12
       ),
       statusContainer.bottomAnchor.constraint(
         equalTo: rootView.bottomAnchor,
@@ -678,29 +696,34 @@ final class SearchPanelViewController: NSViewController,
     case .site where node.site?.source == .user: cell.setBadge("网站", color: .systemPurple)
     case .site: cell.setBadge("书签", color: .systemOrange)
     case .link: cell.setBadge("链接", color: .systemGreen)
+    case .workOverview: cell.setBadge("工作", color: .systemIndigo)
     case .work:
       if let work = node.work {
-        let color: NSColor = switch work.status {
-        case .blocked, .waiting: .systemRed
-        case .possible, .review: .systemOrange
-        case .running: .systemGreen
-        case .unread: .systemBlue
-        case .unknown, .ended: .systemGray
-        }
+        let color: NSColor =
+          switch work.status {
+          case .blocked, .waiting: .systemRed
+          case .possible, .review: .systemOrange
+          case .running: .systemGreen
+          case .unread: .systemBlue
+          case .unknown, .ended: .systemGray
+          }
         cell.setBadge(work.status.label, color: color)
       }
     case .section: break
     }
     var details: [String] = []
     if let work = node.work {
-      details = [work.source.rawValue, work.project].filter { !$0.isEmpty }
+      details = [work.source == .bosun ? "任务" : "会话", work.source.rawValue, work.project].filter {
+        !$0.isEmpty
+      }
       if work.source == .bosun, let taskID = work.id.split(separator: ":").last {
         details.append(String(taskID))
       }
       if work.status == .possible { details.append("jev 推测") }
       details.append(work.updated.formatted(.relative(presentation: .named)))
-      details.append(work.url == nil ? "仅打开应用" : "直达会话")
+      details.append(work.url == nil ? "仅打开应用" : (work.source == .bosun ? "直达任务" : "直达会话"))
     }
+    if node.kind == .workOverview { details = ["查看需要关注的会话与任务"] }
     if let tab = node.tab {
       if let breadcrumb = node.breadcrumb { details.append(breadcrumb) }
       details.append(tab.url)
@@ -755,7 +778,10 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func iconName(for node: WindowSearchNode) -> String {
-    if let item = node.work { return item.source == .bosun ? "checklist" : "bubble.left.and.text.bubble.right" }
+    if node.kind == .workOverview { return "tray" }
+    if let item = node.work {
+      return item.source == .bosun ? "checklist" : "bubble.left.and.text.bubble.right"
+    }
     if node.site != nil { return "globe" }
     if node.linkURL != nil { return "arrow.up.right.square" }
     if node.tab != nil { return "globe" }
@@ -783,7 +809,7 @@ final class SearchPanelViewController: NSViewController,
     searchField.isBezeled = true
     searchField.drawsBackground = false
     searchField.focusRingType = .none
-    searchField.setAccessibilityLabel("搜索窗口、标签、书签、网站或网址")
+    searchField.setAccessibilityLabel("搜索窗口、标签页、网站、会话或任务")
     searchField.setAccessibilityHelp("输入 w 加空格搜索窗口，输入 bm 加空格搜索书签")
     searchField.translatesAutoresizingMaskIntoConstraints = false
     searchField.onMoveSelection = { [weak self] offset in
@@ -824,11 +850,27 @@ final class SearchPanelViewController: NSViewController,
     scopeChip.translatesAutoresizingMaskIntoConstraints = false
   }
 
+  private func configureScopeControl() {
+    scopeControl.segmentCount = SearchScope.allCases.count
+    scopeControl.segmentStyle = .rounded
+    scopeControl.trackingMode = .selectOne
+    scopeControl.segmentDistribution = .fillEqually
+    for (index, scope) in SearchScope.allCases.enumerated() {
+      scopeControl.setLabel(scope.label, forSegment: index)
+    }
+    scopeControl.setAccessibilityLabel("搜索范围")
+    scopeControl.target = self
+    scopeControl.action = #selector(changeScope)
+    scopeControl.translatesAutoresizingMaskIntoConstraints = false
+  }
+
   private func updateScopeChip() {
-    let showsChip = session.scope != .all && !session.hasQueryScopePrefix
+    scopeControl.selectedSegment = SearchScope.allCases.firstIndex(of: session.effectiveScope) ?? 0
+    let showsChip = session.effectiveScope != .all || session.hasQueryScopePrefix
     scopeChip.isHidden = !showsChip
     if showsChip {
-      scopeChip.title = session.scope == .windows ? "仅窗口 ×" : "仅网站 ×"
+      scopeChip.title = "仅\(session.scopeLabel) ×"
+      scopeChip.setAccessibilityLabel("当前范围：\(session.scopeLabel)，清除范围")
       searchFieldTrailingConstraint?.isActive = false
       searchFieldTrailingToChipConstraint?.isActive = true
     } else {
@@ -838,10 +880,41 @@ final class SearchPanelViewController: NSViewController,
     }
   }
 
+  private func applyScope(_ scope: SearchScope) {
+    if !isPrimary { onRequestPrimary?() }
+    guard isPrimary else {
+      updateScopeChip()
+      return
+    }
+    if let editor = view.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
+      updateScopeChip()
+      return
+    }
+    hoveredSelectionID = nil
+    revealSelectionOnNextRender = true
+    if session.hasQueryScopePrefix { session.updateQuery(session.searchTerm) }
+    session.setScope(scope)
+    updateScopeChip()
+    updateShortcutHint()
+    focusSearchField()
+  }
+
+  @objc
+  private func changeScope() {
+    guard SearchScope.allCases.indices.contains(scopeControl.selectedSegment) else { return }
+    applyScope(SearchScope.allCases[scopeControl.selectedSegment])
+  }
+
   @objc
   private func clearScope() {
-    session.setScope(.all)
-    updateScopeChip()
+    applyScope(.all)
+  }
+
+  @objc
+  private func requestWindowPermission() {
+    if !isPrimary { onRequestPrimary?() }
+    guard isPrimary else { return }
+    onRequestAccessibility?()
   }
 
   private func configureOutlineView() {
@@ -1006,14 +1079,18 @@ final class SearchPanelViewController: NSViewController,
       guard let item = outlineView.item(atRow: row) else { return height }
       return height + self.outlineView(outlineView, heightOfRowByItem: item) + 2
     }
-    let workWarning = session.isWorkQuery || session.query.isEmpty ? session.workWarning : ""
+    let workWarning =
+      session.isWorkScope || session.effectiveScope == .all ? session.workWarning : ""
+    let needsWindowPermission = session.needsWindowPermission
+    permissionButton.isHidden = !needsWindowPermission
     let hasDiscoveryWarning =
-      session.unavailableApplicationCount > 0 || !session.unavailableBrowsers.isEmpty || !workWarning.isEmpty
+      needsWindowPermission || session.unavailableApplicationCount > 0
+      || !session.unavailableBrowsers.isEmpty || !workWarning.isEmpty
     let footerHeight: CGFloat = hasDiscoveryWarning ? 58 : 38
     resultsBottomConstraint?.constant = -footerHeight
     let height =
       session.contentState == .results
-      ? max(180, resultHeight + 72 + footerHeight) : 240
+      ? max(180, resultHeight + 110 + footerHeight) : 240
     if preferredHeight != height {
       preferredHeight = height
       onPreferredHeightChange?(height)
@@ -1021,6 +1098,7 @@ final class SearchPanelViewController: NSViewController,
 
     let contentState = session.contentState
     var discoveryWarnings: [String] = []
+    if needsWindowPermission { discoveryWarnings.append("窗口不可用：需要辅助功能权限。") }
     if !workWarning.isEmpty { discoveryWarnings.append(workWarning) }
     if session.unavailableApplicationCount > 0 {
       discoveryWarnings.append(
@@ -1061,8 +1139,8 @@ final class SearchPanelViewController: NSViewController,
       statusLabel.stringValue = "No switchable windows or tabs found"
     case .noMatches:
       statusLabel.stringValue =
-        session.isWorkQuery ? "已接入的工作来源中没有匹配项" :
-        webSearchQuery.map { "没有匹配；↵ 用默认浏览器搜索 “\($0)”" } ?? "没有匹配"
+        session.isWorkScope
+        ? "已接入的工作来源中没有匹配项" : webSearchQuery.map { "没有匹配；↵ 用默认浏览器搜索 “\($0)”" } ?? "没有匹配"
     case .accessibilityPermissionRequired:
       statusLabel.stringValue =
         "Accessibility permission is required to find windows."
@@ -1130,8 +1208,13 @@ final class SearchPanelViewController: NSViewController,
 
   private func updateShortcutHint() {
     shortcutLabel.isHidden = session.contentState != .results
+    if session.selectedNode?.kind == .workOverview {
+      shortcutLabel.stringValue = "↵ 查看工作动态    ⇥ 下一项    esc 关闭"
+      return
+    }
     if let work = session.selectedNode?.work {
-      let action = work.url == nil ? "打开 \(work.source.rawValue)" : "前往会话"
+      let action =
+        work.url == nil ? "打开 \(work.source.rawValue)" : (work.source == .bosun ? "前往任务" : "前往会话")
       shortcutLabel.stringValue = "↵ \(action)    @ 全部    @wait 等待回复    @review 待验收"
       return
     }
@@ -1181,6 +1264,11 @@ final class SearchPanelViewController: NSViewController,
 
   private func activateSelectedWindow() {
     guard isPrimary else { return }
+    if session.selectedNode?.kind == .workOverview {
+      session.updateQuery("@next")
+      focusSearchField()
+      return
+    }
     if let work = session.selectedNode?.work {
       onOpenWork?(work)
       return
@@ -1211,7 +1299,9 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private var webSearchQuery: String? {
-    guard !session.hasQueryScopePrefix, session.scope != .windows else { return nil }
+    guard !session.hasQueryScopePrefix,
+      session.effectiveScope == .all || session.effectiveScope == .sites
+    else { return nil }
     let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
     return query.isEmpty || query.hasPrefix("@") ? nil : query
   }
@@ -1223,10 +1313,8 @@ final class SearchPanelViewController: NSViewController,
       let scope = ["1": SearchScope.all, "2": .windows, "3": .sites][characters],
       isPrimary, let window = view.window, event.windowNumber == window.windowNumber
     else { return false }
-    if session.hasQueryScopePrefix { session.updateQuery(session.searchTerm) }
-    session.setScope(scope)
-    updateScopeChip()
-    updateShortcutHint()
+    if let editor = window.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+    applyScope(scope)
     return true
   }
 

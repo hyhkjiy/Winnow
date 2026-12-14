@@ -191,6 +191,8 @@ final class BrowserTabSearchTests: XCTestCase {
 
     session.setScope(.windows)
     session.updateQuery("Tab only")
+    XCTAssertTrue(session.displayEntries.isEmpty)
+    session.setScope(.tabs)
     XCTAssertEqual(session.displayVisibleNodes.compactMap(\.tab), [attached, unmatched])
   }
 
