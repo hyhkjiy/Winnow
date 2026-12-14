@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "transaction_id": "627c734a390442969d5097a0750ecd60",
+  "task_id": "T-261214-jx0-ny6x",
+  "operation": "task_create",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s701518f1032a6ba80dc0",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s701518f1032a6ba80dc0",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:14:04+08:00",
+  "note": "创建任务",
+  "before_version": null,
+  "after_version": 1,
+  "changes": {
+    "status": {
+      "after": "todo"
+    },
+    "title": {
+      "after": "从工作中心的 Bosun 任务找回有明确关联的原生会话"
+    },
+    "task_type": {
+      "after": null
+    },
+    "tags": {
+      "after": []
+    },
+    "preferred_devices": {
+      "after": []
+    },
+    "preferred_cli": {
+      "after": null
+    },
+    "preferred_model": {
+      "after": null
+    },
+    "routing_reason": {
+      "after": null
+    },
+    "depends_on": {
+      "after": [
+        "T-261214-jx0-52ga",
+        "T-261214-jx0-7590",
+        "T-261214-jx0-y25w"
+      ]
+    },
+    "description": {
+      "after": "## 目标\n\n用户验收或接手任务时，可在详情中按明确关联标识找回以前的 Harness 会话。按普通优先级在工作中心、任务归属与历史检索可用后交付。\n\n## 范围与约束\n\n- 用工作区与任务 ID 标识任务，按来源提供的会话提供方和原生 ID 查找，校验项目归属及可定位程度。仅有最近操作者会话线索时说明关联依据和局限。\n- 列出可核实的关联目标并保留独立状态。仅标题相似、仅同目录、提供方未知或身份冲突时保持独立。\n- 复用既有导航与能力提示。支持一个任务关联多个会话和无任务的独立会话，保持台账只读。"
+    },
+    "non_goals": {
+      "after": []
+    },
+    "acceptance": {
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "以同项目两条同名会话和一条指向第 30 条以外目标的显式记录验证，在任务详情选取关联项，核对来源、原生 ID 和实际定位能力。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "构造一对多、重复关联和缺失 ID 样本，详情按身份去重并解释线索来源。不同工作区同号任务、标题相似或项目冲突时不自动绑定。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "原会话已失效或来源关闭时，用户能识别限制并继续查看任务。禁用 Bosun 后独立会话仍能搜索，导航不改变任务及验收状态。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "contract_version": {
+      "after": 1
+    },
+    "priority": {
+      "after": "normal"
+    },
+    "assignee": {
+      "after": {
+        "display_name": "james (codex-mcp-client)",
+        "email": "hyhkjiy@163.com"
+      }
+    },
+    "target_branch": {
+      "after": "main"
+    },
+    "worktree_policy": {
+      "after": "create"
+    },
+    "requires_git_delivery": {
+      "after": true
+    },
+    "auto_run": {
+      "after": false
+    },
+    "capability_policy": {
+      "after": null
+    }
+  }
+}
