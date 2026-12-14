@@ -186,6 +186,7 @@ final class SearchSession: ObservableObject {
   @Published private(set) var unavailableBrowsers: [String] = []
   private(set) var workItems: [WorkItem] = []
   private(set) var workWarning = ""
+  private(set) var workAlert = ""
   private(set) var historicalWorkItems: [WorkItem] = []
   @Published private(set) var historyWarning = ""
   @Published private(set) var unavailableApplicationCount = 0
@@ -342,11 +343,13 @@ final class SearchSession: ObservableObject {
   var onWorkChanged: (() -> Void)?
   var showWorkCenter: (() -> Void)?
 
-  func replaceWork(_ items: [WorkItem], warning: String = "") {
-    guard items != workItems || warning != workWarning else { return }
+  func replaceWork(_ items: [WorkItem], warning: String = "", information: String = "") {
+    let message = [warning, information].filter { !$0.isEmpty }.joined(separator: "；")
+    guard items != workItems || message != workWarning || warning != workAlert else { return }
     let previous = displayVisibleNodes
     workItems = items
-    workWarning = warning
+    workWarning = message
+    workAlert = warning
     onWorkChanged?()
     rebuildEntries(previousDisplayNodes: previous)
   }
