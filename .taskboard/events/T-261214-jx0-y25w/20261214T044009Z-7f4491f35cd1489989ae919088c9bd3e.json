@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "transaction_id": "7f4491f35cd1489989ae919088c9bd3e",
+  "task_id": "T-261214-jx0-y25w",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s11d0618f104fbfeae7ca8",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s11d0618f104fbfeae7ca8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:40:09+08:00",
+  "note": "勾选验收项 AC-2",
+  "before_version": 5,
+  "after_version": 6,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "用显式本人、显式他人但最后操作者为本人、旧任务兼容本人、旧任务兼容他人、未知身份和不同工作区同号任务构造样本，逐项核对来源判定及展示归属。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "在同一版本、同一快照下对照 Bosun 与 Winnow 的个人待验收和阻塞 ID 集合，记录脱敏差异并消除支持范围内的漏项、误归属和重复。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "模拟冲突或不支持的记录，显示来源限制且不误判为已处理。关闭 Bosun 后其他来源可用，核对台账与任务状态无写入。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "用显式本人、显式他人但最后操作者为本人、旧任务兼容本人、旧任务兼容他人、未知身份和不同工作区同号任务构造样本，逐项核对来源判定及展示归属。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "在同一版本、同一快照下对照 Bosun 与 Winnow 的个人待验收和阻塞 ID 集合，记录脱敏差异并消除支持范围内的漏项、误归属和重复。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "模拟冲突或不支持的记录，显示来源限制且不误判为已处理。关闭 Bosun 后其他来源可用，核对台账与任务状态无写入。",
+          "evidence_required": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-2",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-2",
+        "summary": "Winnow 13 文件、Bosun 160 文件固定快照，待验收 2/6、阻塞 0/0，ID 集合差异均为 0。",
+        "command": "make test · BosunWorkSourceTests + 固定快照对照",
+        "result": "Winnow 13 文件、Bosun 160 文件固定快照，待验收 2/6、阻塞 0/0，ID 集合差异均为 0。",
+        "commit": "823950781038d258c7060375e2e64e0df0742d94",
+        "observed_at": "2026-12-14T04:40:09+00:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-2\",\"summary\":\"Winnow 13 文件、Bosun 160 文件固定快照，待验收 2/6、阻塞 0/0，ID 集合差异均为 0。\",\"command\":\"make test · BosunWorkSourceTests + 固定快照对照\",\"result\":\"Winnow 13 文件、Bosun 160 文件固定快照，待验收 2/6、阻塞 0/0，ID 集合差异均为 0。\",\"commit\":\"823950781038d258c7060375e2e64e0df0742d94\",\"observed_at\":\"2026-12-14T04:40:09+00:00\"}"
+}

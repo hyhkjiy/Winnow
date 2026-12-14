@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-y25w
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: e1f0c26d169740518045e6a7bc06ef03
+last_transaction_id: 7f4491f35cd1489989ae919088c9bd3e
 depends_on:
 - T-261214-jx0-z1pr
 title: 按 Bosun 负责人规则识别本人待验收和阻塞任务
@@ -38,6 +38,7 @@ acceptance:
 - id: AC-2
   text: 在同一版本、同一快照下对照 Bosun 与 Winnow 的个人待验收和阻塞 ID 集合，记录脱敏差异并消除支持范围内的漏项、误归属和重复。
   evidence_required: true
+  checked: true
 - id: AC-3
   text: 模拟冲突或不支持的记录，显示来源限制且不误判为已处理。关闭 Bosun 后其他来源可用，核对台账与任务状态无写入。
   evidence_required: true
@@ -68,14 +69,14 @@ delivery:
   updated_at: 2026-12-14T12:29:34+08:00
 last_actor:
   type: agent
-  id: codex:sc4de18f104c8a0fc5bd0
+  id: codex:s11d0618f104fbfeae7ca8
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: sc4de18f104c8a0fc5bd0
+  session_id: s11d0618f104fbfeae7ca8
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:13:14+08:00
-updated_at: 2026-12-14T12:38:15+08:00
+updated_at: 2026-12-14T12:40:09+08:00
