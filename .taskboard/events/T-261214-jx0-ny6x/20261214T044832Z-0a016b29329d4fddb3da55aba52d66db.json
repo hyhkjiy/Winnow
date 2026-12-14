@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "transaction_id": "0a016b29329d4fddb3da55aba52d66db",
+  "task_id": "T-261214-jx0-ny6x",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s7f9a18f1056f6da4f718",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s7f9a18f1056f6da4f718",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:48:32+08:00",
+  "note": "任务按提供方、原生 ID、工作区标识关联会话。测试覆盖历史 30 条外、一对多去重、同名跨项目与禁用来源。本机台账只读核实 1 个 Codex 目标，460 宽渲染通过，未实际点击外部跳转。主线 make test 和 make verify 通过。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    }
+  }
+}
