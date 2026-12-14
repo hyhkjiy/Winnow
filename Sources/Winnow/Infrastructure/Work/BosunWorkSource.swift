@@ -1,11 +1,13 @@
 import Foundation
 
 enum BosunWorkSource {
-  static func load(home: URL) throws -> [WorkItem] {
-    try snapshot(home: home).items
+  static func load(home: URL, history query: WorkHistoryQuery? = nil) throws -> [WorkItem] {
+    try snapshot(home: home, history: query).items
   }
 
-  static func snapshot(home: URL) throws -> WorkSourceSnapshot {
+  static func snapshot(home: URL, history query: WorkHistoryQuery? = nil) throws
+    -> WorkSourceSnapshot
+  {
     let dataDirectory = home.appendingPathComponent("Library/Application Support/Bosun")
     let registry = dataDirectory.appendingPathComponent("state.json")
     guard FileManager.default.fileExists(atPath: registry.path) else {
@@ -41,14 +43,24 @@ enum BosunWorkSource {
       let tasks = ledger.appendingPathComponent(".taskboard/tasks")
       var reasons = Set<String>()
       if email.isEmpty { reasons.insert("无法确认本人身份") }
-      guard
-        let files = try? FileManager.default.contentsOfDirectory(
-          at: tasks, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-      else {
-        if !reasons.isEmpty {
-          warnings.append("\(name)：" + reasons.sorted().joined(separator: "；"))
+      let files: [URL]
+      if let query, !query.projectOnly, query.term.hasPrefix("T-"),
+        query.term.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
+      {
+        let exact = tasks.appendingPathComponent(query.term + ".yaml")
+        files = FileManager.default.fileExists(atPath: exact.path) ? [exact] : []
+      } else {
+        guard
+          let listed = try? FileManager.default.contentsOfDirectory(
+            at: tasks, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        else {
+          if query != nil { reasons.insert("任务快照不可用") }
+          if !reasons.isEmpty {
+            warnings.append("\(name)：" + reasons.sorted().joined(separator: "；"))
+          }
+          continue
         }
-        continue
+        files = listed
       }
       for file in files where file.pathExtension == "yaml" {
         guard
@@ -66,8 +78,10 @@ enum BosunWorkSource {
           reasons.insert("存在冲突、损坏或不支持的任务记录")
           continue
         }
-        if ["done", "canceled", "archived"].contains(status) { continue }
-        guard ["backlog", "todo", "in_progress", "in_review"].contains(status),
+        if status == "archived" || (query == nil && ["done", "canceled"].contains(status)) {
+          continue
+        }
+        guard ["backlog", "todo", "in_progress", "in_review", "done", "canceled"].contains(status),
           let title = scalar(fields["title"]), !title.isEmpty,
           let timestamp = scalar(fields["updated_at"]),
           let updated = fractionalDates.date(from: timestamp) ?? dates.date(from: timestamp)
@@ -90,17 +104,23 @@ enum BosunWorkSource {
         let workBlock = fields["work_block"].flatMap(children)
         // 与 Bosun 原生收件箱一致：交接/验收回执不替代任务的显式 work_block。
         let blocked = scalar(workBlock?["reason"]).map { !$0.isEmpty } == true
-        guard blocked || status == "in_review" else { continue }
-        items.append(
-          WorkItem(
-            source: .bosun, id: "bosun:\(checkout):\(id)", project: name,
-            title: title, status: blocked ? .blocked : .review, updated: updated,
-            assigneeLegacyFallback: ownership.isLegacy,
-            workspaceKey: scalar(fields["workspace_key"]),
-            requestID: blocked
-              ? scalar(workBlock?["since"]).map { "block:\($0)" }
-              : reviewRequestID(
-                file: file, id: id, version: scalar(fields["version"]).flatMap(Int.init))))
+        guard query != nil || blocked || status == "in_review" else { continue }
+        let item = WorkItem(
+          source: .bosun, id: "bosun:\(checkout):\(id)", project: name,
+          title: title,
+          status: blocked
+            ? .blocked
+            : (status == "in_review"
+              ? .review
+              : (["done", "canceled"].contains(status) ? .ended : .unknown)), updated: updated,
+          assigneeLegacyFallback: ownership.isLegacy,
+          workspaceKey: scalar(fields["workspace_key"]),
+          requestID: blocked
+            ? scalar(workBlock?["since"]).map { "block:\($0)" }
+            : (status == "in_review"
+              ? reviewRequestID(file: file, id: id, version: scalar(fields["version"]).flatMap(Int.init))
+              : nil), workspaces: [repository.path])
+        if query?.matches(item) != false { items.append(item) }
       }
       if !reasons.isEmpty {
         warnings.append("\(name)：" + reasons.sorted().joined(separator: "；"))

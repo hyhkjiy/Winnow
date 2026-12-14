@@ -186,6 +186,8 @@ final class SearchSession: ObservableObject {
   @Published private(set) var unavailableBrowsers: [String] = []
   private(set) var workItems: [WorkItem] = []
   private(set) var workWarning = ""
+  private(set) var historicalWorkItems: [WorkItem] = []
+  @Published private(set) var historyWarning = ""
   @Published private(set) var unavailableApplicationCount = 0
   @Published private(set) var phase: WindowSearchPhase = .idle
   @Published private(set) var entries: [WindowSearchNode] = []
@@ -349,6 +351,14 @@ final class SearchSession: ObservableObject {
     rebuildEntries(previousDisplayNodes: previous)
   }
 
+  func replaceWorkHistory(_ items: [WorkItem], warning: String = "") {
+    guard historicalWorkItems != items || historyWarning != warning else { return }
+    let previous = displayVisibleNodes
+    historicalWorkItems = items
+    historyWarning = warning
+    rebuildEntries(previousDisplayNodes: previous)
+  }
+
   func replaceSites(with sites: [SiteItem], usage: [String: SiteUsage] = [:]) {
     let previousDisplayNodes = displayVisibleNodes
     allSites = sites
@@ -509,6 +519,8 @@ final class SearchSession: ObservableObject {
     unavailableApplicationCount = 0
     query = ""
     scope = .all
+    historicalWorkItems = []
+    historyWarning = ""
     hasExplicitSelection = false
     selectedNodeID = nil
     phase = .idle
@@ -629,7 +641,12 @@ final class SearchSession: ObservableObject {
 
   private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
     let filter = WorkQuery(query)
-    let work = filter.sections(items: workItems, scope: effectiveScope)
+    var searchItems = workItems
+    if WorkHistoryQuery(query, scope: scope) != nil {
+      var seen = Set(workItems.map(\.key))
+      searchItems += historicalWorkItems.filter { seen.insert($0.key).inserted }
+    }
+    let work = filter.sections(items: searchItems, scope: effectiveScope)
     if isWorkScope { return work }
     let base = standardEntries(from: logicalEntries)
     guard effectiveScope == .all, queryScopePrefix == nil else { return base }

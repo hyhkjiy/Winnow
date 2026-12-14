@@ -1,24 +1,32 @@
 import Foundation
 
 enum CodexWorkSource {
-  static func load(home: URL, includeReplies: Bool) throws -> [WorkItem] {
+  static func load(home: URL, includeReplies: Bool, history query: WorkHistoryQuery? = nil) throws
+    -> [WorkItem]
+  {
     let directory = home.appendingPathComponent(".codex")
     guard
       FileManager.default.fileExists(
         atPath: directory.appendingPathComponent("state_5.sqlite").path)
     else { return [] }
     let state = try WorkDatabase(url: directory.appendingPathComponent("state_5.sqlite"))
-    let threads = try state.rows(
-      """
-      SELECT id, cwd, substr(name, 1, 120) AS name, updated_at,
+    let select = """
+      SELECT id, cwd, name, updated_at,
              first_unread_turn IS NOT NULL AS unread
       FROM threads LEFT JOIN thread_read_receipts ON thread_id = id
       WHERE archived = 0 AND source = 'vscode' AND attached_thread_parent_id IS NULL
         AND originator IN ('Codex Desktop', 'codex_work_desktop')
-      ORDER BY updated_at DESC LIMIT 30
-      """)
-    let history = try? WorkDatabase(
-      url: directory.appendingPathComponent("thread_history_1.sqlite"))
+      """
+    let threads =
+      try query.map {
+        try $0.rows(
+          in: state, select: select, id: "id", title: "name", workspace: "cwd",
+          order: "updated_at DESC, id")
+      } ?? state.rows(select + " ORDER BY updated_at DESC LIMIT 30")
+    let history =
+      query == nil
+      ? try? WorkDatabase(
+        url: directory.appendingPathComponent("thread_history_1.sqlite")) : nil
     return threads.compactMap { row in
       guard let id = row["id"], UUID(uuidString: id) != nil,
         let timestamp = row["updated_at"].flatMap(TimeInterval.init)
@@ -58,7 +66,7 @@ enum CodexWorkSource {
         reply: reply, url: URL(string: "codex://threads/\(id)"),
         requestID: turn?["turn_id"].map {
           "turn:\($0):\(turn?["final_agent_item_id"] ?? "pending")"
-        })
+        }, workspaces: [row["cwd"] ?? ""])
       item.hasUnreadResult = row["unread"] == "1"
       return item
     }

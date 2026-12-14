@@ -720,6 +720,7 @@ final class SearchPanelViewController: NSViewController,
         details.append(String(taskID))
       }
       if work.status == .possible { details.append("jev 推测") }
+      details += work.workspaces
       details.append(work.updated.formatted(.relative(presentation: .named)))
       details.append(work.url == nil ? "仅打开应用" : (work.source == .bosun ? "直达任务" : "直达会话"))
     }
@@ -1080,7 +1081,9 @@ final class SearchPanelViewController: NSViewController,
       return height + self.outlineView(outlineView, heightOfRowByItem: item) + 2
     }
     let workWarning =
-      session.isWorkScope || session.effectiveScope == .all ? session.workWarning : ""
+      session.isWorkScope || session.effectiveScope == .all
+      ? [session.workWarning, session.historyWarning].filter { !$0.isEmpty }.joined(separator: "；")
+      : ""
     let needsWindowPermission = session.needsWindowPermission
     permissionButton.isHidden = !needsWindowPermission
     let hasDiscoveryWarning =

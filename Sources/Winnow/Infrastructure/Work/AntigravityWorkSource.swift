@@ -2,34 +2,42 @@ import Foundation
 
 enum AntigravityWorkSource {
   private static let cacheLock = NSLock()
-  private static var fallbackCache: (url: URL, version: WorkDatabase.Version, items: [WorkItem])?
+  private static var fallbackCache:
+    (
+      url: URL, version: WorkDatabase.Version,
+      query: WorkHistoryQuery?, items: [WorkItem]
+    )?
 
   static func load(
-    home: URL, includeReplies: Bool,
+    home: URL, includeReplies: Bool, history query: WorkHistoryQuery? = nil,
     snapshot: (URL) throws -> WorkDatabase = { try WorkDatabase(snapshotOf: $0) }
   ) throws -> [WorkItem] {
     let url = home.appendingPathComponent(".gemini/antigravity/conversation_summaries.db")
     guard try WorkDatabase.exists(at: url) else { return [] }
     do {
-      return try load(database: WorkDatabase(url: url))
+      return try load(database: WorkDatabase(url: url), history: query)
     } catch let failure as WorkDatabase.Failure where failure.canRetryWithSnapshot {
       // Only a failed read-only open/WAL access needs a private copy. Normal refreshes
       // query metadata directly; busy, schema and corrupt errors are not copied away.
       let version = try WorkDatabase.version(of: url)
       if let items = cacheLock.withLock({
-        fallbackCache.flatMap { $0.url == url && $0.version == version ? $0.items : nil }
+        fallbackCache.flatMap {
+          $0.url == url && $0.version == version && $0.query == query ? $0.items : nil
+        }
       }) {
         return items
       }
-      let items = try load(database: snapshot(url))
+      let items = try load(database: snapshot(url), history: query)
       if try WorkDatabase.version(of: url) == version {
-        cacheLock.withLock { fallbackCache = (url, version, items) }
+        cacheLock.withLock { fallbackCache = (url, version, query, items) }
       }
       return items
     }
   }
 
-  private static func load(database: WorkDatabase) throws -> [WorkItem] {
+  private static func load(database: WorkDatabase, history query: WorkHistoryQuery?) throws
+    -> [WorkItem]
+  {
     try requireColumns(
       [
         "conversation_id", "title", "workspace_uris", "last_modified_time",
@@ -47,17 +55,24 @@ enum AntigravityWorkSource {
       hasParents
       ? "AND NOT EXISTS (SELECT 1 FROM conversation_parents p WHERE p.conversation_id = s.conversation_id AND COALESCE(p.parent_id, '') != '')"
       : ""
-    let rows = try database.rows(
-      """
+    let select = """
       SELECT conversation_id, title, workspace_uris, last_modified_time
       FROM conversation_summaries s
       WHERE COALESCE(parent_conversation_id, '') = '' AND nesting_depth = 0
         AND TRIM(COALESCE(conversation_id, '')) != ''
         AND julianday(last_modified_time) IS NOT NULL
         \(parentFilter)
-      ORDER BY julianday(last_modified_time) DESC, conversation_id ASC
-      LIMIT 30
-      """)
+      """
+    let rows =
+      try query.map {
+        try $0.rows(
+          in: database, select: select, id: "s.conversation_id", title: "s.title",
+          workspace:
+            "(SELECT group_concat(value, ' ') FROM json_each(CASE WHEN json_valid(s.workspace_uris) THEN s.workspace_uris ELSE '[]' END))",
+          order: "julianday(last_modified_time) DESC, s.conversation_id ASC")
+      }
+      ?? database.rows(
+        select + " ORDER BY julianday(last_modified_time) DESC, conversation_id ASC LIMIT 30")
     let fractional = ISO8601DateFormatter()
     fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let standard = ISO8601DateFormatter()
@@ -75,7 +90,10 @@ enum AntigravityWorkSource {
         source: .antigravity, id: id,
         project: projectName(row["workspace_uris"]),
         title: title.isEmpty ? "Antigravity 会话" : title,
-        status: .unknown, updated: updated, reply: nil, url: nil)
+        status: .unknown, updated: updated, reply: nil, url: nil,
+        workspaces: row["workspace_uris"]?.data(using: .utf8).flatMap {
+          try? JSONDecoder().decode([String].self, from: $0)
+        } ?? [])
     }
   }
 

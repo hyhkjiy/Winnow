@@ -81,6 +81,12 @@ struct WorkItem: Equatable, Sendable {
   var observedStatus: WorkStatus? = nil
   var factStatus: WorkStatus { observedStatus ?? status }
 
+  var workspaces: [String] = []
+
+  var nativeID: String {
+    source == .bosun ? String(id.split(separator: ":").last ?? Substring(id)) : id
+  }
+
   var key: String { "\(source.rawValue)/\(id)" }
 }
 

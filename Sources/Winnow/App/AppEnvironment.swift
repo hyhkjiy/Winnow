@@ -14,6 +14,7 @@ final class AppEnvironment {
   let windowDiscovery: any WindowDiscovering
   let windowActivator: any WindowActivating
   let windowEventMonitor: AXWindowEventMonitor
+  private let workHistorySearch: WorkHistorySearch?
 
   init(
     permissionClient: AccessibilityPermissionClient,
@@ -27,8 +28,10 @@ final class AppEnvironment {
     settingsWindowController: SettingsWindowController,
     windowDiscovery: any WindowDiscovering,
     windowActivator: any WindowActivating,
-    windowEventMonitor: AXWindowEventMonitor
+    windowEventMonitor: AXWindowEventMonitor,
+    workHistorySearch: WorkHistorySearch? = nil
   ) {
+    self.workHistorySearch = workHistorySearch
     self.permissionClient = permissionClient
     self.screenCapturePermissionClient = screenCapturePermissionClient
     self.hotKeyManager = hotKeyManager
@@ -135,7 +138,8 @@ final class AppEnvironment {
       ),
       windowDiscovery: windowDiscovery,
       windowActivator: windowActivator,
-      windowEventMonitor: AXWindowEventMonitor()
+      windowEventMonitor: AXWindowEventMonitor(),
+      workHistorySearch: WorkHistorySearch(session: searchSession)
     )
   }
 }

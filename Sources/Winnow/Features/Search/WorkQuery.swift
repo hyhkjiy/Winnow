@@ -48,8 +48,8 @@ struct WorkQuery {
     }
     let text =
       prefix == "p"
-      ? item.project
-      : "\(item.project) \(item.source.rawValue) \(item.title) \(item.id)"
+      ? ([item.project] + item.workspaces).joined(separator: " ")
+      : "\(item.project) \(item.workspaces.joined(separator: " ")) \(item.source.rawValue) \(item.title) \(item.id)"
     return term.split(whereSeparator: \.isWhitespace).allSatisfy {
       text.localizedCaseInsensitiveContains(String($0))
     }
