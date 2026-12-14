@@ -4,17 +4,14 @@ Winnow helps you find what needs your attention across projects and get back
 to the right place on macOS. Its goal is to cut unnecessary checks and repeat
 switches by 90% without missing more important requests.
 
-Press **Ctrl+Space** to find a window, browser tab, bookmark, or website. These
-features work independently of any task board or AI tool. The optional
-[work inbox preview](#work-inbox-preview) brings recent sessions and board
-items into the same search panel. The intended workflow is to spot a request,
-reach the exact conversation or task, handle it there, then return to the
-window you left.
+Press **Ctrl+Space** to find a window, browser tab, bookmark, website, session,
+or task. Open **工作中心** from the launcher or the **工作动态** menu to review
+requests in a separate, resizable window. The menu bar shows how many requests
+need your intervention. Window and browser search work with all work sources
+disabled.
 
-The [product and interaction design](docs/product.md) describes the target
-experience. The launcher finds a destination, a separate Work Center helps
-you review requests, and the menu bar signals when something needs attention.
-The [current preview](#work-inbox-preview) still shows work in the search panel.
+See [work sources and shortcuts](#work-inbox-preview) and the
+[product and interaction design](docs/product.md).
 
 ## Window search
 
@@ -72,15 +69,23 @@ a later implementation slice.
 
 ## Work inbox preview
 
-Open **工作动态** from the menu bar to toggle each independent local source,
-show all work, or enable **Ctrl+Shift+Space**. The overlay shows up to three
-items per attention group above recent results. Search with `@` for all indexed
-work, `@next` for the attention queue including unread results, `@wait` for
-reply candidates, `@review` for reviews, `@error` for intervention and `@run`
-for recent running signals. Use `s opencode project` to search indexed sessions,
-`p project` to filter by project name, or `t project` to search indexed Bosun
-items. These prefixes keep searches local. Ordinary unprefixed queries retain
-the existing web search fallback.
+The launcher opens on recent resources. Switch between **全部**, **窗口**,
+**标签页**, **网站**, **会话** and **任务** without retyping the query.
+**⌘1**, **⌘2** and **⌘3** select all, windows and sites respectively.
+Use `s project`, `t task-id` or `p project` to search local session, task or
+project metadata beyond the recent list. Each source returns up to 200 matches.
+Use a native ID to narrow the search. These prefixes keep queries local.
+
+Use `@` for indexed work, `@next` for attention items including unread results,
+`@wait` for reply candidates, `@review` for reviews, `@error` for intervention
+and `@run` for recent running signals. The menu bar counts explicit requests
+and interventions. A warning symbol indicates incomplete coverage or a source
+warning. Select a category in **工作动态** to open its list in **工作中心**.
+
+Filter by project, source and time. Select a row to inspect its evidence, then
+use the detail action to open the source. A narrow window shows the detail in
+place of the list. On a second display, leave the Work Center open while using
+the launcher independently.
 
 Winnow reads local snapshots on launch, on opening search and about every
 30 seconds. It indexes up to 30 recent top-level sessions each from Codex
@@ -89,17 +94,23 @@ provides metadata only. No source currently reports an explicit request for
 input to Winnow, so `@wait` can only show predictions from the optional jev
 classifier. An empty queue does not establish that nobody needs a reply.
 
-Winnow reads reviews and blocked tasks explicitly assigned to you in Bosun's
-local ledger. It never syncs or changes the board. Bosun can also attribute
-older tasks to their last actor and report sync conflicts. Those items can be
-missing here, as can tasks with unsupported YAML or schema versions.
+Winnow reads your reviews and blocked tasks from the local Bosun ledger.
+An explicit assignee takes precedence. For older records without an assignee,
+Winnow checks the last actor and labels this fallback. It reports local conflict
+markers and unsupported records. Winnow only reads the ledger. In task details,
+Winnow checks explicit session references against the provider, native ID and
+workspace. A last-actor reference is labeled as a clue. Matching titles alone
+do not establish a link.
 
-The optional **Ctrl+Shift+Space** shortcut tries to open a Codex thread link.
-For OpenCode, Antigravity, and Bosun, it selects a result and Enter opens the
-app. The preview counts a successful app launch as a visit for this batch
-even if you still have to find the target. After the last visit, the next
-press tries to restore the original window, falling back to its application.
-Visiting an item does not resolve or approve it.
+When a stable request identity is available, use **已查看** to record a personal check or **稍后处理** to defer a request
+on this Mac. The Work Center lets you restore it early. A new request in the
+same conversation can appear while an earlier request is deferred.
+
+Enable **Ctrl+Shift+Space** in **工作动态** to step through actionable requests.
+If only the application can be opened, use the target details to locate the
+item. Sending a link leaves the actual destination unconfirmed. Use **返回原窗口**
+midway or advance past the last item to attempt to return to your starting
+window. Answer and approve requests in the source application.
 
 Local jev classification is off by default. When enabled, Winnow sends up to
 the last 1,500 characters of the latest eligible Codex or OpenCode assistant
@@ -109,7 +120,7 @@ replies. Service failures leave the original status intact. Winnow does not
 save replies or use a remote fallback.
 
 Run `.build/app/Winnow.app/Contents/MacOS/Winnow --diagnose-work` to check
-all four sources independently of menu settings. This prints counts only,
+all four sources independently of menu settings. This prints counts and diagnostic categories,
 without requesting reply text, calling jev or launching another application.
 
 ## Browser tabs
