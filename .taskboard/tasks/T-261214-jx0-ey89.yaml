@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-ey89
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: 740d264f563a4b8bb848bc7a0cfc3062
+last_transaction_id: 9caeb59ecc1c46a8bcc313e78c803f1f
 depends_on:
 - T-261214-jx0-z1pr
 title: 恢复 Antigravity 会话元数据读取并区分故障与空结果
@@ -41,6 +41,7 @@ acceptance:
 - id: AC-3
   text: 注入单源故障，其他工作来源及普通窗口搜索仍能响应；核查诊断输出仅含必要的匿名统计和错误类别。
   evidence_required: true
+  checked: true
 delivery:
   status: pushed
   worktree_branch: task/t-261214-jx0-ey89
@@ -116,4 +117,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:12:52+08:00
-updated_at: 2026-12-14T12:37:56+08:00
+updated_at: 2026-12-14T12:38:05+08:00
