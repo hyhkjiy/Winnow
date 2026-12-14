@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-kgaf
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: 847c249d5f71427381ac7037479648a4
+last_transaction_id: 1eea5c433fe44876bac0c72d3825f9b1
 depends_on:
 - T-261214-jx0-52ga
 title: 连续处理时跳过无法直达的目标并返回出发窗口
@@ -46,6 +46,7 @@ acceptance:
 - id: AC-4
   text: 同一会话 A 本轮跳过后产生新请求，刷新可选中新请求，旧请求不会卡住遍历。空队列或仅有普通未读时提供可解释反馈。
   evidence_required: true
+  checked: true
 delivery:
   status: pushed
   worktree_branch: task/t-261214-jx0-kgaf
@@ -127,4 +128,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:11:13+08:00
-updated_at: 2026-12-14T12:41:02+08:00
+updated_at: 2026-12-14T12:41:10+08:00
