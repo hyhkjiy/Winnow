@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "transaction_id": "e7810a13b35f4103aeb497f8a89ea03f",
+  "task_id": "T-261214-jx0-zpck",
+  "operation": "task_comment",
+  "actor": {
+    "type": "agent",
+    "id": "codex:s180b018f10537b6633a38",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "s180b018f10537b6633a38",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:44:24+08:00",
+  "note": "添加评论",
+  "before_version": 7,
+  "after_version": 8,
+  "changes": {},
+  "body": "主线追加修正 `78e6e22`。本机诊断发现 10 条旧任务兼容归属，现将兼容说明保留在工作中心，菜单警告仅用于来源或存储异常。新增断言验证异常恢复后仍可读归属说明，警示消失。304 项测试含 1 条可选快照跳过、0 失败，签名通过。"
+}

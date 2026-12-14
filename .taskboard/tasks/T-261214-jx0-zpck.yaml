@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-zpck
-version: 7
+version: 8
 contract_version: 1
-last_transaction_id: a3cf7d228a764d1baf60685e9cfe4afb
+last_transaction_id: e7810a13b35f4103aeb497f8a89ea03f
 depends_on:
 - T-261214-jx0-52ga
 title: 在菜单栏安静提示明确待处理数量与来源异常
@@ -76,14 +76,14 @@ delivery:
   updated_at: 2026-12-14T12:34:14+08:00
 last_actor:
   type: agent
-  id: codex:sc4de18f104c8a0fc5bd0
+  id: codex:s180b018f10537b6633a38
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: sc4de18f104c8a0fc5bd0
+  session_id: s180b018f10537b6633a38
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:10:47+08:00
-updated_at: 2026-12-14T12:36:45+08:00
+updated_at: 2026-12-14T12:44:24+08:00
