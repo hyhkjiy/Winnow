@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "transaction_id": "78d82bf70e4a42a4bad4ae82150f096f",
+  "task_id": "T-261214-jx0-a9t4",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex:se44618f105b19bc58d00",
+    "display_name": "james (codex)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex",
+    "session_id": "se44618f105b19bc58d00",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "client_env"
+    }
+  },
+  "occurred_at": "2026-12-14T12:53:15+08:00",
+  "note": "已交付可控实验和真实台账对照，保留四项实机与日常验证。",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "给出两个提交、启用来源、设备和可比工作时段。按样本对照唤起到正确目标可用的耗时、按键数及首条命中，标明仅打开应用与错位次数。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "逐项核对来源中的真实请求与工作中心、菜单栏的展示，列出分母、漏报、误报以及覆盖不足原因。无重要请求的时段不能证明零漏报，补充含真实请求的时段。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-3",
+          "text": "实测暂缓、跳过、继续、返回同应用不同窗口及副屏断开，核对每步身份和焦点，给出返回耗时及失败原因。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "按小时分别报告两版无效巡检和重复切换，单列核对动作；对照减少 90% 且重要请求漏报不增加的目标，列出支持或未达到的证据及优先修正项。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "给出两个提交、启用来源、设备和可比工作时段。按样本对照唤起到正确目标可用的耗时、按键数及首条命中，标明仅打开应用与错位次数。",
+          "evidence_required": true,
+          "blocked_reason": "缺少真实快捷键、外部目标就绪及可比日常时段。",
+          "missing_capabilities": [
+            "interactive_desktop"
+          ],
+          "unblock_hint": "同机两版逐次记录实际按键、落点及可操作时间。"
+        },
+        {
+          "id": "AC-2",
+          "text": "逐项核对来源中的真实请求与工作中心、菜单栏的展示，列出分母、漏报、误报以及覆盖不足原因。无重要请求的时段不能证明零漏报，补充含真实请求的时段。",
+          "evidence_required": true,
+          "blocked_reason": "未取得可核实的真实等待、审批、解除样本。",
+          "missing_capabilities": [
+            "request_ground_truth"
+          ],
+          "unblock_hint": "对照来源记录真实请求及解除时间，再计算漏报与误报。"
+        },
+        {
+          "id": "AC-3",
+          "text": "实测暂缓、跳过、继续、返回同应用不同窗口及副屏断开，核对每步身份和焦点，给出返回耗时及失败原因。",
+          "evidence_required": true,
+          "blocked_reason": "测试进程缺少辅助功能权限，未实际拆接屏幕。",
+          "missing_capabilities": [
+            "macos_tcc"
+          ],
+          "unblock_hint": "在有权限的测试会话实测多窗口焦点、拔屏及返回耗时。"
+        },
+        {
+          "id": "AC-4",
+          "text": "按小时分别报告两版无效巡检和重复切换，单列核对动作；对照减少 90% 且重要请求漏报不增加的目标，列出支持或未达到的证据及优先修正项。",
+          "evidence_required": true,
+          "blocked_reason": "缺少两版匹配的真实日常工作时段及计数。",
+          "missing_capabilities": [
+            "daily_usage_sample"
+          ],
+          "unblock_hint": "按产品文档配对记录两版的巡检、重复切换及核对动作。"
+        }
+      ]
+    },
+    "status": {
+      "before": "in_progress",
+      "after": "in_review"
+    },
+    "partial_handoff": {
+      "before": null,
+      "after": {
+        "completed_and_verified": "三屏两版各 21 次首选和激活回调、五类菜单、暂缓、真实台账 ID 对照、325 项测试通过。",
+        "blocked_items": [
+          {
+            "acceptance_id": "AC-1",
+            "blocked_reason": "缺少真实快捷键、外部目标就绪及可比日常时段。",
+            "missing_capabilities": [
+              "interactive_desktop"
+            ],
+            "unblock_hint": "同机两版逐次记录实际按键、落点及可操作时间。"
+          },
+          {
+            "acceptance_id": "AC-2",
+            "blocked_reason": "未取得可核实的真实等待、审批、解除样本。",
+            "missing_capabilities": [
+              "request_ground_truth"
+            ],
+            "unblock_hint": "对照来源记录真实请求及解除时间，再计算漏报与误报。"
+          },
+          {
+            "acceptance_id": "AC-3",
+            "blocked_reason": "测试进程缺少辅助功能权限，未实际拆接屏幕。",
+            "missing_capabilities": [
+              "macos_tcc"
+            ],
+            "unblock_hint": "在有权限的测试会话实测多窗口焦点、拔屏及返回耗时。"
+          },
+          {
+            "acceptance_id": "AC-4",
+            "blocked_reason": "缺少两版匹配的真实日常工作时段及计数。",
+            "missing_capabilities": [
+              "daily_usage_sample"
+            ],
+            "unblock_hint": "按产品文档配对记录两版的巡检、重复切换及核对动作。"
+          }
+        ],
+        "blocked_summary": "缺少有辅助功能权限的真实多窗口工作时段和已确认请求样本。",
+        "missing_capabilities": [
+          "daily_usage_sample",
+          "interactive_desktop",
+          "macos_tcc",
+          "request_ground_truth"
+        ],
+        "unblock_or_handoff": "使用两版可比真实工作时段、已授权桌面和来源真值补测，按四项记录。",
+        "remaining_acceptance_ids": [
+          "AC-1",
+          "AC-2",
+          "AC-3",
+          "AC-4"
+        ]
+      }
+    }
+  },
+  "body": "### 部分完成交接摘要\n- **已完成与已验证**：三屏两版各 21 次首选和激活回调、五类菜单、暂缓、真实台账 ID 对照、325 项测试通过。\n- **未完成项与精确原因**：缺少有辅助功能权限的真实多窗口工作时段和已确认请求样本。；AC-1：缺少真实快捷键、外部目标就绪及可比日常时段。 [缺能力: interactive_desktop]（解除提示：同机两版逐次记录实际按键、落点及可操作时间。）；AC-2：未取得可核实的真实等待、审批、解除样本。 [缺能力: request_ground_truth]（解除提示：对照来源记录真实请求及解除时间，再计算漏报与误报。）；AC-3：测试进程缺少辅助功能权限，未实际拆接屏幕。 [缺能力: macos_tcc]（解除提示：在有权限的测试会话实测多窗口焦点、拔屏及返回耗时。）；AC-4：缺少两版匹配的真实日常工作时段及计数。 [缺能力: daily_usage_sample]（解除提示：按产品文档配对记录两版的巡检、重复切换及核对动作。）\n- **接手或解除条件**：所需能力：daily_usage_sample、interactive_desktop、macos_tcc、request_ground_truth；使用两版可比真实工作时段、已授权桌面和来源真值补测，按四项记录。；待收尾验证项：AC-1、AC-2、AC-3、AC-4"
+}
