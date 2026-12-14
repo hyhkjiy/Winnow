@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "transaction_id": "p0zy-results-20261214",
+  "task_id": "T-261214-jx0-p0zy",
+  "operation": "task_comment",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s2c5418f103deab0f76d8",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s2c5418f103deab0f76d8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c6-f40d-71b2-b619-a3e944e13bb0",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:22:26+08:00",
+  "note": "添加评论",
+  "before_version": 3,
+  "after_version": 4,
+  "changes": {},
+  "body": "## 实测结果\n\n应用提交 `fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b`，macOS 原生 swiftc、Swift 5 模式；未改项目代码。模型：当前未找到可用模型/服务；twitter-viewer 文档中的 Qwen3.5-4B 只是历史配置，不冒充本轮实际模型。\n\n### AC-1：未通过\n\n使用契约 A–F 原文逐条调用原始 JevClassifier.needsReply，固定端点 http://127.0.0.1:8000/score，无代理、无重定向。A 63.848 ms；B 15.616 ms；C 2.950 ms；D 5.065 ms；E 3.403 ms；F 2.673 ms。全部 NSURLErrorDomain -1004 / connection refused；均无原始评分，服务错误共6。A–E 命中/误报/漏报均不可计算；F 保留人工复核，不能以异常返回当作 no_reply。未下载模型或改端点外发。\n\n### AC-2：故障运行验证\n\n临时探针编译仓库原始代码（排除应用启动入口，避免扫描真实会话），使用真实 WorkIndex→JevClassifier→URLSession，load 只注入合成 A、未读状态；独立 UserDefaults suite，退出清除。\n\n关闭：classify 调用0，HTTP请求0，原始未读可用，无警告，公开条目 reply=nil。\n离线：调用1，连接失败，未读保留，warning=暂不可用 · jev；立即 refresh 调用仍1（退避）。\n无效：本机临时故障服务器返回HTTP200但仅一个option_id，实际接收1个请求，拒绝响应，保留未读及同一警告；立即refresh不重试。\n恢复：无效后关闭/开启开关；服务返回故障测试专用 no_reply=[0.1,0.9]，总HTTP请求2，warning清除，未读保留。另独立运行先离线、2.5秒后恢复同类临时服务器，再关闭/开启，总调用2、服务器实际请求1，警告清除。恢复响应均为模拟故障夹具，不作为真实评分证据。未验证等待60秒的自动重试；已验证显式开关重置恢复。临时服务器已关闭。\n\n### 复现、局限与建议\n\n在 packet execution_root 用 swiftc -swift-version 5 -parse-as-library 编译 Sources/Winnow 下除 WinnowApp.swift 的原始文件及 Harness.swift，输出至临时目录 probe；python3 run.py 按 samples、offline、invalid 顺序运行。run.py只向回环地址发送契约样本，故障服务器只绑定127.0.0.1:8000；运行前确认端口空闲。副本与原始输出存于本机 `.codex/visualizations/2026/12/14/01a272b0-b630-79b3-b9aa-22f0d9876257/p0zy-evidence/`，含Harness.swift、run.py、build.json、results.json、offline-recovery.json和SHA256清单；核心结论已在本评论完整留存，不依赖本机路径。\n\n仅6条合成中文样本、一次请求且无模型成功响应，不能推断准确率、吞吐、模型延时或推广价值。建议继续保持默认关闭/可选，不据此扩大语义判断；取得可信本机JeV安装、模型标识/版本和启动命令后重跑A–F，以 needs_reply严格大于no_reply判正并另报服务错误。AC-3的复现/建议已提供，但真实评分证据仍缺，保留未通过。"
+}
