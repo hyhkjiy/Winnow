@@ -26,6 +26,7 @@ enum WindowSearchNodeID: Hashable {
   case tab(String)
   case site(String)
   case link(String)
+  case work(String)
   case section(String)
 }
 
@@ -36,6 +37,7 @@ final class WindowSearchNode: NSObject {
     case tab
     case site
     case link
+    case work
     case section
   }
 
@@ -46,6 +48,7 @@ final class WindowSearchNode: NSObject {
   let tab: BrowserTab?
   let site: SiteItem?
   let linkURL: URL?
+  let work: WorkItem?
   let breadcrumb: String?
   let children: [WindowSearchNode]
 
@@ -57,6 +60,7 @@ final class WindowSearchNode: NSObject {
     tab: BrowserTab? = nil,
     site: SiteItem? = nil,
     linkURL: URL? = nil,
+    work: WorkItem? = nil,
     breadcrumb: String? = nil,
     children: [WindowSearchNode] = []
   ) {
@@ -67,6 +71,7 @@ final class WindowSearchNode: NSObject {
     self.tab = tab
     self.site = site
     self.linkURL = linkURL
+    self.work = work
     self.breadcrumb = breadcrumb
     self.children = children
   }
@@ -164,6 +169,8 @@ final class SearchSession: ObservableObject {
   @Published private(set) var siteUsage: [String: SiteUsage] = [:]
   @Published private(set) var scope: SearchScope = .all
   @Published private(set) var unavailableBrowsers: [String] = []
+  private(set) var workItems: [WorkItem] = []
+  private(set) var workWarning = ""
   @Published private(set) var unavailableApplicationCount = 0
   @Published private(set) var phase: WindowSearchPhase = .idle
   @Published private(set) var entries: [WindowSearchNode] = []
@@ -178,9 +185,11 @@ final class SearchSession: ObservableObject {
     )
   }
 
-  var hasQueryScopePrefix: Bool { queryScopePrefix != nil }
+  var hasQueryScopePrefix: Bool { queryScopePrefix != nil || isWorkQuery }
+  var isWorkQuery: Bool { WorkQuery(query).isScoped }
 
   var searchTerm: String {
+    if isWorkQuery { return WorkQuery(query).term }
     let prefixLength = queryScopePrefix?.rawValue.count ?? 0
     return query.dropFirst(prefixLength).trimmingCharacters(in: .whitespacesAndNewlines)
   }
@@ -240,9 +249,9 @@ final class SearchSession: ObservableObject {
     let prefix = queryScopePrefix
     let hasSelectableResults = displayVisibleNodes.contains(where: \.isSelectable)
     let resultState: WindowSearchContentState = hasSelectableResults ? .results : .noMatches
-    if prefix == .bookmarks { return resultState }
+    if isWorkQuery || prefix == .bookmarks || hasSelectableResults { return resultState }
 
-    let hasApplicableContent = hasSelectableResults || (prefix == nil && !allSites.isEmpty)
+    let hasApplicableContent = prefix == nil && !allSites.isEmpty
     switch phase {
     case .idle:
       return hasApplicableContent ? resultState : .idle
@@ -286,6 +295,14 @@ final class SearchSession: ObservableObject {
     allTabs = tabs
     self.unavailableBrowsers = unavailableBrowsers
     rebuildEntries(previousDisplayNodes: previousDisplayNodes)
+  }
+
+  func replaceWork(_ items: [WorkItem], warning: String = "") {
+    guard items != workItems || warning != workWarning else { return }
+    let previous = displayVisibleNodes
+    workItems = items
+    workWarning = warning
+    rebuildEntries(previousDisplayNodes: previous)
   }
 
   func replaceSites(with sites: [SiteItem], usage: [String: SiteUsage] = [:]) {
@@ -502,6 +519,7 @@ final class SearchSession: ObservableObject {
   }
 
   private func makeEntries() -> [WindowSearchNode] {
+    if isWorkQuery { return [] }
     let prefix = queryScopePrefix
     guard prefix != .bookmarks else { return [] }
     let normalizedQuery = searchTerm
@@ -550,6 +568,15 @@ final class SearchSession: ObservableObject {
   }
 
   private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
+    let filter = WorkQuery(query)
+    let work = filter.sections(items: workItems)
+    if filter.isScoped { return work }
+    let base = standardEntries(from: logicalEntries)
+    guard scope == .all, queryScopePrefix == nil else { return base }
+    return query.isEmpty ? work + base : base + work
+  }
+
+  private func standardEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
     let prefix = queryScopePrefix
     let normalizedQuery = searchTerm
     let scope: SearchScope =

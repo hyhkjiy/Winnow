@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var statusItemController: StatusItemController?
   private var workspaceObservers: [NSObjectProtocol] = []
   private var reconciliationTimer: Timer?
+  private lazy var work = WorkNavigation(environment: environment)
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     environment.windowEventMonitor.onWindowStateChanged = { [weak self] in
@@ -39,8 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     environment.hotKeyManager.onPressed = { [weak self] in
       self?.environment.overlayCoordinator.toggle()
     }
+    work.start()
 
     statusItemController = StatusItemController(
+      workMenu: work.menu,
       onToggleOverlay: { [weak self] in
         self?.environment.overlayCoordinator.toggle()
       },
@@ -77,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    work.stop()
     reconciliationTimer?.invalidate()
     for observer in workspaceObservers {
       NSWorkspace.shared.notificationCenter.removeObserver(observer)

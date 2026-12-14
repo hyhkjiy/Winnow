@@ -10,9 +10,17 @@ final class GlobalHotKeyManager {
   var onPressed: (() -> Void)?
 
   private let signature: OSType = 0x5749_4E4F  // "WINO"
-  private let identifier: UInt32 = 1
+  private let identifier: UInt32
   private var eventHandlerRef: EventHandlerRef?
   private var hotKeyRef: EventHotKeyRef?
+
+  init(identifier: UInt32 = 1) {
+    self.identifier = identifier
+  }
+
+  func registerNext() -> RegistrationResult {
+    register(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | shiftKey))
+  }
 
   deinit {
     unregister()

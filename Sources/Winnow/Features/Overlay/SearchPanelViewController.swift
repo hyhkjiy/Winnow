@@ -330,6 +330,7 @@ final class SearchPanelViewController: NSViewController,
   var onActivateWindow: ((WindowItem) -> Void)?
   var onActivateTab: ((BrowserTab) -> Void)?
   var onOpenSite: ((SiteItem) -> Void)?
+  var onOpenWork: ((WorkItem) -> Void)?
   var onOpenLink: ((URL) -> Void)?
   var onSearchWeb: ((String) -> Void)?
   var onCloseSelection: ((WindowSearchNode) -> Void)?
@@ -677,9 +678,29 @@ final class SearchPanelViewController: NSViewController,
     case .site where node.site?.source == .user: cell.setBadge("网站", color: .systemPurple)
     case .site: cell.setBadge("书签", color: .systemOrange)
     case .link: cell.setBadge("链接", color: .systemGreen)
+    case .work:
+      if let work = node.work {
+        let color: NSColor = switch work.status {
+        case .blocked, .waiting: .systemRed
+        case .possible, .review: .systemOrange
+        case .running: .systemGreen
+        case .unread: .systemBlue
+        case .unknown, .ended: .systemGray
+        }
+        cell.setBadge(work.status.label, color: color)
+      }
     case .section: break
     }
     var details: [String] = []
+    if let work = node.work {
+      details = [work.source.rawValue, work.project].filter { !$0.isEmpty }
+      if work.source == .bosun, let taskID = work.id.split(separator: ":").last {
+        details.append(String(taskID))
+      }
+      if work.status == .possible { details.append("jev 推测") }
+      details.append(work.updated.formatted(.relative(presentation: .named)))
+      details.append(work.url == nil ? "仅打开应用" : "直达会话")
+    }
     if let tab = node.tab {
       if let breadcrumb = node.breadcrumb { details.append(breadcrumb) }
       details.append(tab.url)
@@ -720,7 +741,8 @@ final class SearchPanelViewController: NSViewController,
         systemSymbolName: iconName(for: node),
         accessibilityDescription: node.site == nil ? "Window" : "Website")
     cell.toolTip =
-      node.site.map { "\($0.title)\n\($0.url)" }
+      node.work.map { "\($0.title)\n\(details.joined(separator: " · "))" }
+      ?? node.site.map { "\($0.title)\n\($0.url)" }
       ?? node.linkURL?.absoluteString
       ?? node.tab.map { "\($0.browserName) — \($0.title)\n\($0.url)" }
       ?? node.window.map { "\($0.applicationName) — \($0.title)" }
@@ -733,6 +755,7 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func iconName(for node: WindowSearchNode) -> String {
+    if let item = node.work { return item.source == .bosun ? "checklist" : "bubble.left.and.text.bubble.right" }
     if node.site != nil { return "globe" }
     if node.linkURL != nil { return "arrow.up.right.square" }
     if node.tab != nil { return "globe" }
@@ -983,8 +1006,9 @@ final class SearchPanelViewController: NSViewController,
       guard let item = outlineView.item(atRow: row) else { return height }
       return height + self.outlineView(outlineView, heightOfRowByItem: item) + 2
     }
+    let workWarning = session.isWorkQuery || session.query.isEmpty ? session.workWarning : ""
     let hasDiscoveryWarning =
-      session.unavailableApplicationCount > 0 || !session.unavailableBrowsers.isEmpty
+      session.unavailableApplicationCount > 0 || !session.unavailableBrowsers.isEmpty || !workWarning.isEmpty
     let footerHeight: CGFloat = hasDiscoveryWarning ? 58 : 38
     resultsBottomConstraint?.constant = -footerHeight
     let height =
@@ -997,6 +1021,7 @@ final class SearchPanelViewController: NSViewController,
 
     let contentState = session.contentState
     var discoveryWarnings: [String] = []
+    if !workWarning.isEmpty { discoveryWarnings.append(workWarning) }
     if session.unavailableApplicationCount > 0 {
       discoveryWarnings.append(
         "\(session.unavailableApplicationCount) app(s) could not be refreshed.")
@@ -1036,6 +1061,7 @@ final class SearchPanelViewController: NSViewController,
       statusLabel.stringValue = "No switchable windows or tabs found"
     case .noMatches:
       statusLabel.stringValue =
+        session.isWorkQuery ? "已接入的工作来源中没有匹配项" :
         webSearchQuery.map { "没有匹配；↵ 用默认浏览器搜索 “\($0)”" } ?? "没有匹配"
     case .accessibilityPermissionRequired:
       statusLabel.stringValue =
@@ -1104,6 +1130,11 @@ final class SearchPanelViewController: NSViewController,
 
   private func updateShortcutHint() {
     shortcutLabel.isHidden = session.contentState != .results
+    if let work = session.selectedNode?.work {
+      let action = work.url == nil ? "打开 \(work.source.rawValue)" : "前往会话"
+      shortcutLabel.stringValue = "↵ \(action)    @ 全部    @wait 等待回复    @review 待验收"
+      return
+    }
     if showsFirstUseHint, session.query.isEmpty, !resultsHaveFocus {
       shortcutLabel.stringValue = "⌘2 只看窗口 · ⌘3 只看网站 · 粘贴网址可直接打开"
       return
@@ -1150,6 +1181,10 @@ final class SearchPanelViewController: NSViewController,
 
   private func activateSelectedWindow() {
     guard isPrimary else { return }
+    if let work = session.selectedNode?.work {
+      onOpenWork?(work)
+      return
+    }
     if let site = session.selectedNode?.site {
       onOpenSite?(site)
       return
@@ -1178,7 +1213,7 @@ final class SearchPanelViewController: NSViewController,
   private var webSearchQuery: String? {
     guard !session.hasQueryScopePrefix, session.scope != .windows else { return nil }
     let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
-    return query.isEmpty ? nil : query
+    return query.isEmpty || query.hasPrefix("@") ? nil : query
   }
 
   func handleScopeShortcut(_ event: NSEvent) -> Bool {

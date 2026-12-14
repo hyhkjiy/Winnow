@@ -1,0 +1,56 @@
+import Foundation
+
+struct WorkQuery {
+  private let prefix: String
+  let term: String
+  var isScoped: Bool { !prefix.isEmpty }
+
+  init(_ query: String) {
+    let first = query.prefix { !$0.isWhitespace }.lowercased()
+    let scope =
+      (["s", "t", "p"].contains(first) && query.count > first.count)
+      || ["@", "@wait", "@run", "@error", "@review", "@next"].contains(first)
+    prefix = scope ? first : ""
+    term = query.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private func matches(_ item: WorkItem) -> Bool {
+    switch prefix {
+    case "s" where item.source == .bosun: return false
+    case "t" where item.source != .bosun: return false
+    case "@wait" where item.status != .waiting && item.status != .possible: return false
+    case "@run" where item.status != .running: return false
+    case "@error" where item.status != .blocked: return false
+    case "@review" where item.status != .review: return false
+    case "@next" where !item.status.needsAttention && item.status != .unread: return false
+    default: break
+    }
+    let text =
+      prefix == "p"
+      ? item.project
+      : "\(item.project) \(item.source.rawValue) \(item.title) \(item.id)"
+    return term.split(whereSeparator: \.isWhitespace).allSatisfy {
+      text.localizedCaseInsensitiveContains(String($0))
+    }
+  }
+
+  func sections(items: [WorkItem]) -> [WindowSearchNode] {
+    let home = !isScoped && term.isEmpty
+    let matches =
+      home
+      ? items.filter { $0.status.needsAttention || $0.status == .unread }
+      : items.filter(self.matches)
+    let groups = Dictionary(grouping: matches, by: \.status)
+    return WorkStatus.allCases.compactMap { status in
+      guard let group = groups[status] else { return nil }
+      let rows = group.prefix(home ? 3 : group.count).map { item in
+        WindowSearchNode(
+          id: .work(item.key), kind: .work, displayTitle: item.title, work: item)
+      }
+      let hint = rows.count < group.count ? " · @next 查看全部" : ""
+      return WindowSearchNode(
+        id: .section("work-\(status.rawValue)"), kind: .section,
+        displayTitle: "\(status.label) · \(group.count)\(hint)", children: rows)
+    }
+  }
+}

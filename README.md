@@ -1,9 +1,25 @@
 # Winnow
 
-Winnow is a Swift + AppKit macOS window, browser-tab, and website launcher under
-active development.
+Winnow helps you find what needs your attention across projects and get back
+to the right place on macOS. Its goal is to cut unnecessary checks and repeat
+switches by 90% without missing more important requests.
 
-The current implementation deliberately focuses on architectural boundaries:
+Press **Ctrl+Space** to find a window, browser tab, bookmark, or website. These
+features work independently of any task board or AI tool. The optional
+[work inbox preview](#work-inbox-preview) brings recent sessions and board
+items into the same search panel. The intended workflow is to spot a request,
+reach the exact conversation or task, handle it there, then return to the
+window you left.
+
+The [product and interaction design](docs/product.md) describes the target
+experience. The launcher finds a destination, a separate Work Center helps
+you review requests, and the menu bar signals when something needs attention.
+The [current preview](#work-inbox-preview) still shows work in the search panel.
+
+## Window search
+
+Winnow is built with Swift and AppKit. Its window search uses the following
+components.
 
 - an `LSUIElement` menu-bar application shell;
 - a native Carbon global hot key;
@@ -53,6 +69,48 @@ path. Plain rows have a confirmed WindowServer identity; `≈` rows have an AX
 reference without a confirmed WindowServer ID. A timed-out application's cached
 windows are explicitly labeled `Last known` in search. Full MRU ordering remains
 a later implementation slice.
+
+## Work inbox preview
+
+Open **工作动态** from the menu bar to toggle each independent local source,
+show all work, or enable **Ctrl+Shift+Space**. The overlay shows up to three
+items per attention group above recent results. Search with `@` for all indexed
+work, `@next` for the attention queue including unread results, `@wait` for
+reply candidates, `@review` for reviews, `@error` for intervention and `@run`
+for recent running signals. Use `s opencode project` to search indexed sessions,
+`p project` to filter by project name, or `t project` to search indexed Bosun
+items. These prefixes keep searches local. Ordinary unprefixed queries retain
+the existing web search fallback.
+
+Winnow reads local snapshots on launch, on opening search and about every
+30 seconds. It indexes up to 30 recent top-level sessions each from Codex
+Desktop, OpenCode Desktop and Antigravity Desktop. Antigravity currently
+provides metadata only. No source currently reports an explicit request for
+input to Winnow, so `@wait` can only show predictions from the optional jev
+classifier. An empty queue does not establish that nobody needs a reply.
+
+Winnow reads reviews and blocked tasks explicitly assigned to you in Bosun's
+local ledger. It never syncs or changes the board. Bosun can also attribute
+older tasks to their last actor and report sync conflicts. Those items can be
+missing here, as can tasks with unsupported YAML or schema versions.
+
+The optional **Ctrl+Shift+Space** shortcut tries to open a Codex thread link.
+For OpenCode, Antigravity, and Bosun, it selects a result and Enter opens the
+app. The preview counts a successful app launch as a visit for this batch
+even if you still have to find the target. After the last visit, the next
+press tries to restore the original window, falling back to its application.
+Visiting an item does not resolve or approve it.
+
+Local jev classification is off by default. When enabled, Winnow sends up to
+the last 1,500 characters of the latest eligible Codex or OpenCode assistant
+reply from the past day to `http://127.0.0.1:8000/score`. Enable this only
+with a trusted local scorer. The overlay labels predictions as possible
+replies. Service failures leave the original status intact. Winnow does not
+save replies or use a remote fallback.
+
+Run `.build/app/Winnow.app/Contents/MacOS/Winnow --diagnose-work` to check
+all four sources independently of menu settings. This prints counts only,
+without requesting reply text, calling jev or launching another application.
 
 ## Browser tabs
 

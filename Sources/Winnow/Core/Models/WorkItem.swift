@@ -1,0 +1,60 @@
+import Foundation
+
+enum WorkSource: String, CaseIterable, Sendable {
+  case codex = "Codex"
+  case openCode = "OpenCode"
+  case antigravity = "Antigravity"
+  case bosun = "Bosun"
+
+  var bundleID: String {
+    switch self {
+    case .codex: "com.openai.codex"
+    case .openCode: "ai.opencode.desktop"
+    case .antigravity: "com.google.antigravity"
+    case .bosun: "dev.bosun.desktop"
+    }
+  }
+
+  func load(home: URL, includeReplies: Bool) throws -> [WorkItem] {
+    switch self {
+    case .codex: try CodexWorkSource.load(home: home, includeReplies: includeReplies)
+    case .openCode: try OpenCodeWorkSource.load(home: home, includeReplies: includeReplies)
+    case .antigravity: try AntigravityWorkSource.load(home: home, includeReplies: includeReplies)
+    case .bosun: try BosunWorkSource.load(home: home)
+    }
+  }
+}
+
+enum WorkStatus: Int, CaseIterable, Sendable {
+  case waiting, blocked, possible, review, unread, running, ended, unknown
+
+  var label: String {
+    switch self {
+    case .waiting: "等你回答"
+    case .blocked: "需干预"
+    case .possible: "可能需回复"
+    case .review: "待验收"
+    case .unread: "未读"
+    case .running: "运行中"
+    case .ended: "已结束"
+    case .unknown: "状态未知"
+    }
+  }
+
+  var needsAttention: Bool {
+    self == .waiting || self == .blocked || self == .possible || self == .review
+  }
+}
+
+struct WorkItem: Equatable, Sendable {
+  let source: WorkSource
+  let id: String
+  let project: String
+  let title: String
+  var status: WorkStatus
+  let updated: Date
+  var reply: String? = nil
+  var url: URL? = nil
+
+  var key: String { "\(source.rawValue)/\(id)" }
+}

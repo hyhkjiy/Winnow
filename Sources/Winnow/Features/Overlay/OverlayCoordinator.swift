@@ -8,6 +8,8 @@ final class OverlayCoordinator {
   }
 
   private let session: SearchSession
+  var onOpenWork: ((WorkItem) -> Void)?
+  var onShowWork: (() -> Void)?
   private let onDiscoverWindows: () async throws -> WindowDiscoveryReport
   private let onActivateWindow: (WindowItem) async -> Void
   private let onDiscoverTabs: () async -> BrowserTabDiscoveryReport
@@ -123,6 +125,7 @@ final class OverlayCoordinator {
     let shouldDiscoverWindows = !isVisible
     if shouldDiscoverWindows {
       onReloadSites()
+      onShowWork?()
     }
     if shouldDiscoverWindows {
       presentationGeneration = UUID()
@@ -329,6 +332,10 @@ final class OverlayCoordinator {
     }
     controller.onOpenSite = { [weak self] site in
       self?.open(site)
+    }
+    controller.onOpenWork = { [weak self] work in
+      self?.hide()
+      self?.onOpenWork?(work)
     }
     controller.onOpenLink = { [weak self] url in
       self?.open(url)

@@ -29,6 +29,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
   private var discoveryTask: Task<Void, Never>?
 
   init(
+    workMenu: NSMenu? = nil,
     onToggleOverlay: @escaping () -> Void,
     onOpenSettings: @escaping () -> Void,
     permissionStatus: PermissionStatusMonitor,
@@ -45,6 +46,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     configureButton()
     configureMenu()
+    if let workMenu {
+      let entry = NSMenuItem(title: "工作动态", action: nil, keyEquivalent: "")
+      entry.submenu = workMenu
+      statusMenu.insertItem(entry, at: 1)
+    }
   }
 
   private func configureButton() {

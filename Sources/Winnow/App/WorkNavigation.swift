@@ -1,0 +1,175 @@
+import AppKit
+
+@MainActor
+final class WorkNavigation: NSObject {
+  let menu = NSMenu(title: "工作动态")
+  private let environment: AppEnvironment
+  private let index: WorkIndex
+  private let nextKey = GlobalHotKeyManager(identifier: 2)
+  private var timer: Timer?
+  private var visited: [String: Date] = [:]
+  private var origin: NSRunningApplication?
+  private var originWindow: WindowItem?
+  private var opening = false
+  private var session: SearchSession { environment.searchSession }
+  private var overlay: OverlayCoordinator { environment.overlayCoordinator }
+
+  init(environment: AppEnvironment) {
+    self.environment = environment
+    index = WorkIndex(session: environment.searchSession)
+  }
+
+  func start() {
+    overlay.onShowWork = { [weak self] in self?.index.refresh() }
+    overlay.onOpenWork = { [weak self] work in self?.open(work) }
+    nextKey.onPressed = { [weak self] in self?.next() }
+    configureMenu()
+    index.refresh()
+    timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+      Task { @MainActor in self?.index.refresh() }
+    }
+    timer?.tolerance = 4
+  }
+
+  func stop() {
+    timer?.invalidate()
+    nextKey.unregister()
+  }
+
+  private func configureMenu() {
+    menu.removeAllItems()
+    menu.addItem(withTitle: "查看全部工作  @", action: #selector(showAll), keyEquivalent: "")
+    menu.addItem(withTitle: "处理下一个", action: #selector(next), keyEquivalent: "")
+    menu.addItem(withTitle: "返回原窗口", action: #selector(goBack), keyEquivalent: "")
+    let shortcut = menu.addItem(
+      withTitle: "启用 ⌃⇧空格处理下一个", action: #selector(toggleKey), keyEquivalent: "")
+    if UserDefaults.standard.bool(forKey: "work.nextKey") {
+      switch nextKey.registerNext() {
+      case .success: shortcut.state = .on
+      case .failure: shortcut.title += "（注册失败）"
+      }
+    }
+    menu.addItem(.separator())
+    for source in WorkSource.allCases {
+      let item = menu.addItem(
+        withTitle: source.rawValue, action: #selector(toggleSource(_:)), keyEquivalent: "")
+      item.representedObject = source.rawValue
+      item.state = index.enabled(source) ? .on : .off
+    }
+    menu.addItem(.separator())
+    let jev = menu.addItem(
+      withTitle: "用本机 jev 判断是否需要回复", action: #selector(toggleSource(_:)), keyEquivalent: "")
+    jev.toolTip = "最近一天的 Codex、OpenCode 助手末条回复末尾最多 1500 字符，仅发送至 127.0.0.1:8000。"
+    jev.state = index.usesJev ? .on : .off
+    for item in menu.items { item.target = self }
+  }
+
+  @objc private func toggleKey() {
+    nextKey.unregister()
+    let defaults = UserDefaults.standard
+    defaults.set(!defaults.bool(forKey: "work.nextKey"), forKey: "work.nextKey")
+    configureMenu()
+  }
+
+  @objc private func toggleSource(_ sender: NSMenuItem) {
+    let source = (sender.representedObject as? String).flatMap(WorkSource.init(rawValue:))
+    index.toggle(source)
+    sender.state = (source.map(index.enabled) ?? index.usesJev) ? .on : .off
+    visited.removeAll()
+  }
+
+  @objc private func showAll() {
+    if !overlay.isVisible { overlay.show() }
+    session.updateQuery("@")
+  }
+
+  @objc private func next() {
+    guard !opening else { return }
+    if origin == nil {
+      origin = NSWorkspace.shared.frontmostApplication
+      let windows = overlay.cachedWindows.filter {
+        $0.processIdentifier == origin?.processIdentifier
+      }
+      if windows.count == 1 {
+        originWindow = windows.first
+      } else if let origin, !windows.isEmpty {
+        let app = AXUIElementCreateApplication(origin.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        var focused: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused)
+          == .success,
+          let focused
+        {
+          originWindow = windows.first { window in
+            guard let reference = window.accessibilityReference else { return false }
+            return CFEqual(reference.element, focused)
+          }
+        }
+      }
+    }
+    guard
+      let item = session.workItems.first(where: {
+        ($0.status.needsAttention || $0.status == .unread) && visited[$0.key] != $0.updated
+      })
+    else {
+      if visited.isEmpty {
+        origin = nil
+        originWindow = nil
+        if !overlay.isVisible { overlay.show() }
+        session.updateQuery("@next")
+        return
+      }
+      goBack()
+      return
+    }
+    if item.url != nil {
+      if overlay.isVisible { overlay.hide() }
+      open(item)
+    } else {
+      if !overlay.isVisible { overlay.show() }
+      session.updateQuery("@next")
+      session.selectNode(id: .work(item.key))
+    }
+  }
+
+  @objc private func goBack() {
+    if overlay.isVisible { overlay.hide() }
+    defer {
+      visited.removeAll()
+      origin = nil
+      originWindow = nil
+    }
+    guard let origin, !origin.isTerminated else { return }
+    if let identity = originWindow?.identity,
+      let window = overlay.cachedWindows.first(where: { $0.identity == identity })
+    {
+      Task { [environment] in
+        do { try await environment.windowActivator.activate(window) } catch { origin.activate() }
+      }
+    } else {
+      origin.activate()
+    }
+  }
+
+  private func open(_ item: WorkItem) {
+    let workspace = NSWorkspace.shared
+    guard let app = workspace.urlForApplication(withBundleIdentifier: item.source.bundleID) else {
+      NSSound.beep()
+      return
+    }
+    opening = true
+    Task {
+      defer { opening = false }
+      do {
+        if let url = item.url {
+          _ = try await workspace.open([url], withApplicationAt: app, configuration: .init())
+        } else {
+          _ = try await workspace.openApplication(at: app, configuration: .init())
+        }
+        if origin != nil { visited[item.key] = item.updated }
+      } catch {
+        NSSound.beep()
+      }
+    }
+  }
+}
