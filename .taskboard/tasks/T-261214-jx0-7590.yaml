@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-7590
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: 784dab8663004fd2a6584375c6583f62
+last_transaction_id: f42ec72ac73a40669f8cbfe7ab64eff1
 depends_on:
 - T-261214-jx0-p1bd
 title: 主动搜索时按项目、标题或原生 ID 找回历史会话和任务
@@ -19,13 +19,13 @@ description: |-
 
   - 支持全部、会话、任务范围及 `s`、`t`、`p` 前缀。精确 ID 直接查找，项目与标题支持关键词。保留来源、工作区和原生身份。
   - 首页和后台刷新维持轻量。处理快速改词、关闭来源、结果去重和受限来源。只读取经授权的本机元数据，正文语义检索留在范围外。
-status: todo
+status: in_progress
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
 workspace_key: github.com/hyhkjiy/Winnow
-base_commit: 24de4bc
+base_commit: 94dc329
 target_branch: main
 worktree_policy: create
 requires_git_delivery: true
@@ -41,19 +41,20 @@ acceptance:
   text: 令旧查询晚于新查询返回，再关闭来源或关闭弹窗，过期结果不会覆盖当前查询或重新出现。来源受限时可见覆盖提示，显式工作查询无结果时留在本机。
   evidence_required: true
 delivery:
-  status: pending
+  status: worktree
   worktree_branch: task/t-261214-jx0-7590
-  updated_at: 2026-12-14T12:13:42+08:00
+  updated_at: 2026-12-14T12:26:35+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
-  display_name: james (codex-mcp-client)
+  id: codex:s128e618f1043eeed9dfb0
+  display_name: james (codex)
   email: hyhkjiy@163.com
-  client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  client_name: codex
+  session_id: s128e618f1043eeed9dfb0
   client_session:
     provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: mcp_meta
+    id: 01a272c6-9f1a-7a61-b695-f7f43f5a4e80
+    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: client_env
 created_at: 2026-12-14T12:13:42+08:00
-updated_at: 2026-12-14T12:13:42+08:00
+updated_at: 2026-12-14T12:26:35+08:00
