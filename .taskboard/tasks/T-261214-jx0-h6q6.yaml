@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-h6q6
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: 7cd1c9e42d6a491ca654ec733327cd7f
+last_transaction_id: b1a86605c9c847d3827bdbbf2696508a
 depends_on:
 - T-261214-jx0-52ga
 title: 按单次请求保存已查看和稍后处理，到期或有新请求时重新提醒
@@ -35,6 +35,7 @@ acceptance:
 - id: AC-2
   text: 用可控时间验证到期、提前恢复和跨休眠唤醒。仍有效的请求只恢复一次，已解除的请求不会复活，来源离线时提示待核实。
   evidence_required: true
+  checked: true
 - id: AC-3
   text: A 暂缓期间在同一会话产生请求 B，B 立即进入可处理集合。重复读取同一请求或只变更标题不会产生新提醒。
   evidence_required: true
@@ -164,4 +165,4 @@ last_actor:
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:10:21+08:00
-updated_at: 2026-12-14T12:51:56+08:00
+updated_at: 2026-12-14T12:52:05+08:00
