@@ -1,0 +1,58 @@
+schema_version: 1
+id: T-261214-jx0-ey89
+version: 1
+contract_version: 1
+last_transaction_id: debdbf91a32347088166c7835c9759ef
+depends_on:
+- T-261214-jx0-z1pr
+title: 恢复 Antigravity 会话元数据读取并区分故障与空结果
+description: |-
+  ## 现状
+
+  预览的 `--diagnose-work` 曾报告 Antigravity 读取失败，本机只读查询也曾出现无法打开数据库。具体根因待复现。按普通优先级恢复这一可选来源，其他来源可以独立使用。
+
+  ## 目标
+
+  在支持的本地快照上稳定读取顶层会话。将无法访问、暂时占用、结构不支持与确实没有记录区分开，恢复后自动更新。
+
+  ## 范围与约束
+
+  从 `AntigravityWorkSource`、`WorkDatabase` 和工作索引的错误传播定位。仅使用只读元数据，保留父子会话过滤，执行状态缺乏依据时显示未知。避免改写来源或在诊断中输出正文、标题和个人路径。
+status: todo
+priority: normal
+assignee:
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+workspace_key: github.com/hyhkjiy/Winnow
+base_commit: 24de4bc
+target_branch: main
+worktree_policy: create
+requires_git_delivery: true
+branch: task/t-261214-jx0-ey89
+acceptance:
+- id: AC-1
+  text: 在可复现的机器上保留修复前后诊断、来源版本和原因依据。用真实可读快照对照顶层记录，确认能找回预期会话并排除子会话。
+  evidence_required: true
+- id: AC-2
+  text: 用空表、缺字段、临时不可读和恢复可读的样本验证，空表与读取故障的反馈不同，恢复后重新出现结果并清除故障。
+  evidence_required: true
+- id: AC-3
+  text: 注入单源故障，其他工作来源及普通窗口搜索仍能响应；核查诊断输出仅含必要的匿名统计和错误类别。
+  evidence_required: true
+delivery:
+  status: pending
+  worktree_branch: task/t-261214-jx0-ey89
+  updated_at: 2026-12-14T12:12:52+08:00
+last_actor:
+  type: agent
+  id: codex-mcp-client:s701518f1032a6ba80dc0
+  display_name: james (codex-mcp-client)
+  email: hyhkjiy@163.com
+  client_name: codex-mcp-client
+  session_id: s701518f1032a6ba80dc0
+  client_session:
+    provider: codex
+    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    source: mcp_meta
+created_at: 2026-12-14T12:12:52+08:00
+updated_at: 2026-12-14T12:12:52+08:00
