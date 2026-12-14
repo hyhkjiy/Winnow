@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "transaction_id": "tx-20261214T041802Z-18f05addaa305500",
+  "task_id": "T-261214-jx0-x4s0",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "codex-mcp-client:s1591a18f103c07f715ed8",
+    "display_name": "james (codex-mcp-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "codex-mcp-client",
+    "session_id": "s1591a18f103c07f715ed8",
+    "client_session": {
+      "provider": "codex",
+      "id": "01a272c5-2182-7051-91b7-95586834a3f6",
+      "host_session_id": "01a272b0-b630-79b3-b9aa-22f0d9876257",
+      "source": "mcp_meta"
+    }
+  },
+  "occurred_at": "2026-12-14T12:18:02+08:00",
+  "note": "用户指派本会话独立负责 x4s0 调查与证据；无依赖、无既有 claim，仅调查不改代码，不结项。",
+  "before_version": 1,
+  "after_version": 2,
+  "changes": {
+    "status": {
+      "before": "todo",
+      "after": "in_progress"
+    }
+  }
+}

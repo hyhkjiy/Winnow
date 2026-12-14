@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-x4s0
-version: 1
+version: 2
 contract_version: 1
-last_transaction_id: 4c451b53265e4a93aaa14bccc73bd637
+last_transaction_id: tx-20261214T041802Z-18f05addaa305500
 title: 实测 Codex 既有桌面会话的等待信号与指定线程跳转能力
 description: |-
   ## 目标
@@ -14,7 +14,7 @@ description: |-
   - 在本机测试项目使用已有桌面客户端创建的可控会话，核实可观察的事件、身份、解除和断线恢复。区分独立进程自建会话与桌面既有会话。
   - 对照测试 `codex://threads/<id>` 的实际落点及可验证程度，区分链接被受理、应用激活和指定线程可操作。
   - 在 Bosun 提交脱敏能力矩阵、版本、实验步骤、限制和下一步接入建议。只做调查，不替用户应答或授权。
-status: todo
+status: in_progress
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
@@ -44,14 +44,15 @@ delivery:
   updated_at: 2026-12-14T12:11:44+08:00
 last_actor:
   type: agent
-  id: codex-mcp-client:s701518f1032a6ba80dc0
+  id: codex-mcp-client:s1591a18f103c07f715ed8
   display_name: james (codex-mcp-client)
   email: hyhkjiy@163.com
   client_name: codex-mcp-client
-  session_id: s701518f1032a6ba80dc0
+  session_id: s1591a18f103c07f715ed8
   client_session:
     provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
+    id: 01a272c5-2182-7051-91b7-95586834a3f6
+    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: mcp_meta
 created_at: 2026-12-14T12:11:44+08:00
-updated_at: 2026-12-14T12:11:44+08:00
+updated_at: 2026-12-14T12:18:02+08:00
