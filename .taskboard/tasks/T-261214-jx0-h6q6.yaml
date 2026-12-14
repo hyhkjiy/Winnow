@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-h6q6
-version: 4
+version: 5
 contract_version: 1
-last_transaction_id: 3ab5bb662edd43cf8d923766b658a679
+last_transaction_id: 7cd1c9e42d6a491ca654ec733327cd7f
 depends_on:
 - T-261214-jx0-52ga
 title: 按单次请求保存已查看和稍后处理，到期或有新请求时重新提醒
@@ -31,6 +31,7 @@ acceptance:
 - id: AC-1
   text: 给同一会话的请求 A 标记已查看后仍能看到待答复状态。对 A 选择稍后处理并重启应用，A 仅在稍后视图可恢复，其他请求正常显示。
   evidence_required: true
+  checked: true
 - id: AC-2
   text: 用可控时间验证到期、提前恢复和跨休眠唤醒。仍有效的请求只恢复一次，已解除的请求不会复活，来源离线时提示待核实。
   evidence_required: true
@@ -153,14 +154,14 @@ delivery:
   updated_at: 2026-12-14T12:47:48+08:00
 last_actor:
   type: agent
-  id: codex:s68df18f10567456c5ed8
+  id: codex:scc4e18f105a115060c50
   display_name: james (codex)
   email: hyhkjiy@163.com
   client_name: codex
-  session_id: s68df18f10567456c5ed8
+  session_id: scc4e18f105a115060c50
   client_session:
     provider: codex
     id: 01a272b0-b630-79b3-b9aa-22f0d9876257
     source: client_env
 created_at: 2026-12-14T12:10:21+08:00
-updated_at: 2026-12-14T12:47:57+08:00
+updated_at: 2026-12-14T12:51:56+08:00
