@@ -13,7 +13,7 @@ final class SiteSearchTests: XCTestCase {
     SiteItem(id: id ?? title, title: title, url: url, source: source)
   }
 
-  func testEmptyQueryShowsRecentSitesAndWindowsInOneSection() async {
+  func testEmptyQueryShowsRecentSitesAndWindowsWithoutSectionHeader() async {
     await MainActor.run {
       let session = SearchSession()
       let github = site("GitHub", "https://github.com")
@@ -30,10 +30,9 @@ final class SiteSearchTests: XCTestCase {
             openCount: 1, lastOpenedAt: Date(timeIntervalSince1970: 100)),
         ])
 
-      let section = session.displayEntries.first
-      XCTAssertEqual(section?.displayTitle, "最近使用")
-      XCTAssertEqual(section?.children.compactMap(\.site).map(\.id), [github.id, docs.id])
-      XCTAssertEqual(section?.children.compactMap(\.window).count, 1)
+      XCTAssertFalse(session.displayEntries.contains { $0.isSection })
+      XCTAssertEqual(session.displayEntries.compactMap(\.site).map(\.id), [github.id, docs.id])
+      XCTAssertEqual(session.displayEntries.compactMap(\.window).count, 1)
       XCTAssertEqual(session.contentState, .results)
     }
   }
@@ -81,18 +80,20 @@ final class SiteSearchTests: XCTestCase {
       session.replaceSites(with: [github])
 
       session.setScope(.windows)
-      XCTAssertTrue(session.displayEntries.flatMap(\.descendants).allSatisfy { $0.site == nil })
+      XCTAssertFalse(session.displayEntries.contains { $0.isSection })
+      XCTAssertTrue(session.displayVisibleNodes.allSatisfy { $0.site == nil })
       XCTAssertEqual(session.visibleWindows, [window])
 
       session.setScope(.sites)
-      XCTAssertTrue(session.displayEntries.flatMap(\.descendants).allSatisfy { $0.window == nil })
-      XCTAssertEqual(session.displayEntries.flatMap(\.descendants).compactMap(\.site), [github])
+      XCTAssertFalse(session.displayEntries.contains { $0.isSection })
+      XCTAssertTrue(session.displayVisibleNodes.allSatisfy { $0.window == nil })
+      XCTAssertEqual(session.displayVisibleNodes.compactMap(\.site), [github])
 
       session.setScope(.all)
       session.reset()
       XCTAssertEqual(session.allSites, [github])
-      XCTAssertTrue(session.displayEntries.contains { $0.isSection })
-      XCTAssertFalse(session.selectedNode?.isSection ?? true)
+      XCTAssertFalse(session.displayEntries.contains { $0.isSection })
+      XCTAssertEqual(session.selectedNode?.site, github)
     }
   }
 
@@ -179,7 +180,8 @@ final class SiteSearchTests: XCTestCase {
       session.requireAccessibilityPermission()
 
       XCTAssertEqual(session.contentState, .results)
-      XCTAssertNotNil(session.displayEntries.first?.children.first?.site)
+      XCTAssertNotNil(session.displayEntries.first?.site)
+      XCTAssertFalse(session.displayEntries.first?.isSection ?? true)
     }
   }
 

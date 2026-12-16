@@ -832,7 +832,7 @@ final class SearchSession: ObservableObject {
     let normalizedQuery = searchTerm
     let scope = effectiveScope
     if scope == .tabs {
-      return logicalEntries.isEmpty ? [] : [section("tabs", "切换标签页", logicalEntries)]
+      return logicalEntries
     }
     let linkURL = prefix == nil ? WebURLDetector.url(from: normalizedQuery) : nil
     guard prefix != nil || scope == .sites || !allSites.isEmpty || linkURL != nil else {
@@ -854,10 +854,9 @@ final class SearchSession: ObservableObject {
     if normalizedQuery.isEmpty {
       switch scope {
       case .windows:
-        return windowEntries.isEmpty ? [] : [section("windows", "切换窗口", windowEntries)]
+        return windowEntries
       case .sites:
-        return rankedSites.isEmpty
-          ? [] : [section("sites", "打开网站", rankedSites.map { siteNode($0.site) })]
+        return rankedSites.map { siteNode($0.site) }
       case .tabs, .sessions, .tasks:
         return []
       case .all:
@@ -865,11 +864,10 @@ final class SearchSession: ObservableObject {
         let recentSites =
           knownRecentSites.isEmpty ? Array(rankedSites.prefix(3)).map(\.site) : knownRecentSites
         let recentWindows = Array(windowEntries.prefix(3))
-        let children = interleave(
+        return interleave(
           recentSites.map { siteNode($0) },
           recentWindows
         )
-        return children.isEmpty ? [] : [section("recent", "最近使用", children)]
       }
     }
 
