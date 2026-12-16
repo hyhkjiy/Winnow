@@ -89,10 +89,9 @@ enum BosunWorkSource {
           reasons.insert("存在冲突、损坏或不支持的任务记录")
           continue
         }
-        if let workspace = project.workspaceKey,
-          scalar(fields["workspace_key"]) != workspace
-        {
-          if scalar(fields["workspace_key"]) == nil { reasons.insert("无法确认任务工作区") }
+        let workspaceKey = scalar(fields["workspace_key"])
+        if let workspace = project.workspaceKey, workspaceKey != workspace {
+          if workspaceKey == nil { reasons.insert("无法确认任务工作区") }
           continue
         }
         let ownership = ownership(fields)
@@ -113,8 +112,9 @@ enum BosunWorkSource {
             : (status == "in_review"
               ? .review
               : (["done", "canceled"].contains(status) ? .ended : .unknown)), updated: updated,
+          url: taskURL(workspaceKey: workspaceKey, id: id),
           assigneeLegacyFallback: ownership.isLegacy,
-          workspaceKey: scalar(fields["workspace_key"]),
+          workspaceKey: workspaceKey,
           requestID: blocked
             ? scalar(workBlock?["since"]).map { "block:\($0)" }
             : (status == "in_review"
@@ -129,6 +129,78 @@ enum BosunWorkSource {
     return WorkSourceSnapshot(
       items: items.sorted { $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated },
       warnings: warnings)
+  }
+
+  static func taskURL(workspaceKey: String?, id: String) -> URL? {
+    guard let workspaceKey, isValidProjectKey(workspaceKey), isValidTaskID(id) else {
+      return nil
+    }
+    return URL(
+      string:
+        "bosun://task?project=\(encodeQueryValue(workspaceKey))&id=\(encodeQueryValue(id))")
+  }
+
+  private static func isValidProjectKey(_ project: String) -> Bool {
+    guard !project.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      !project.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+      !project.contains("://"), !project.contains("@"), !project.contains("\\"),
+      !project.hasPrefix("/"), !project.hasPrefix("~/"),
+      !project.hasPrefix("./"), !project.hasPrefix("../"),
+      !["~", ".", ".."].contains(project),
+      !project.split(separator: "/", omittingEmptySubsequences: false).contains("..")
+    else {
+      return false
+    }
+    let bytes = Array(project.utf8)
+    let isWindowsDrive =
+      bytes.count >= 2 && isASCIIAlphabet(bytes[0]) && bytes[1] == 0x3A
+      && (bytes.count == 2 || bytes[2] == 0x2F || bytes[2] == 0x5C)
+    return !isWindowsDrive
+  }
+
+  private static func isValidTaskID(_ id: String) -> Bool {
+    guard id.hasPrefix("T-") else { return false }
+    let parts = id.dropFirst(2).split(separator: "-", omittingEmptySubsequences: false)
+    if parts.count == 3 {
+      return parts[0].count == 6 && parts[0].utf8.allSatisfy(isASCIIDigit)
+        && parts[1].count == 3 && parts[1].utf8.allSatisfy(isLowercaseCrockfordBase32)
+        && parts[2].count == 4 && parts[2].utf8.allSatisfy(isLowercaseCrockfordBase32)
+    }
+    if parts.count == 2 {
+      return parts[0].count == 8 && parts[0].utf8.allSatisfy(isASCIIDigit)
+        && (1...10).contains(parts[1].count) && parts[1].utf8.allSatisfy(isASCIIDigit)
+    }
+    return false
+  }
+
+  private static func encodeQueryValue(_ value: String) -> String {
+    value.utf8.map { byte in
+      isRFC3986Unreserved(byte)
+        ? String(UnicodeScalar(byte))
+        : String(format: "%%%02X", byte)
+    }.joined()
+  }
+
+  private static func isASCIIAlphabet(_ byte: UInt8) -> Bool {
+    (65...90).contains(byte) || (97...122).contains(byte)
+  }
+
+  private static func isASCIIDigit(_ byte: UInt8) -> Bool {
+    (48...57).contains(byte)
+  }
+
+  private static func isLowercaseCrockfordBase32(_ byte: UInt8) -> Bool {
+    isASCIIDigit(byte)
+      || (97...104).contains(byte)
+      || byte == 106 || byte == 107
+      || byte == 109 || byte == 110
+      || (112...116).contains(byte)
+      || (118...122).contains(byte)
+  }
+
+  private static func isRFC3986Unreserved(_ byte: UInt8) -> Bool {
+    isASCIIAlphabet(byte) || isASCIIDigit(byte)
+      || byte == 0x2D || byte == 0x2E || byte == 0x5F || byte == 0x7E
   }
 
   private static func reviewRequestID(file: URL, id: String, version: Int?) -> String? {

@@ -425,6 +425,64 @@ final class BosunWorkSourceTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: events.appendingPathComponent("3.json")), before)
   }
 
+  func testLoadAndHistoryQueryProduceCanonicalBosunDeepLinks() throws {
+    let repo = try directory("repo")
+    var registration = project(repo)
+    registration["workspace_key"] = "gitee.com/jiy/bosun"
+    let secondRepo = try directory("second")
+    var secondRegistration = project(secondRepo)
+    secondRegistration["workspace_key"] = "workspace:first"
+    try write([registration, secondRegistration])
+    try task(
+      repo, id: "T-261207-jx0-www8", status: "in_review", workspace: "gitee.com/jiy/bosun")
+    try task(
+      secondRepo, id: "T-20261117-001", status: "done", workspace: "workspace:first")
+
+    let activeItems = try BosunWorkSource.load(home: home)
+    XCTAssertEqual(activeItems.count, 1)
+    XCTAssertEqual(
+      activeItems[0].url?.absoluteString,
+      "bosun://task?project=gitee.com%2Fjiy%2Fbosun&id=T-261207-jx0-www8")
+
+    let historyQuery = try XCTUnwrap(WorkHistoryQuery("T-20261117-001", scope: .tasks))
+    let historyItems = try BosunWorkSource.snapshot(home: home, history: historyQuery).items
+    XCTAssertEqual(historyItems.count, 1)
+    XCTAssertEqual(
+      historyItems[0].url?.absoluteString,
+      "bosun://task?project=workspace%3Afirst&id=T-20261117-001")
+  }
+
+  func testTaskURLValidationAndPercentEncoding() {
+    XCTAssertEqual(
+      BosunWorkSource.taskURL(workspaceKey: "gitee.com/jiy/bosun", id: "T-261207-jx0-www8")?
+        .absoluteString,
+      "bosun://task?project=gitee.com%2Fjiy%2Fbosun&id=T-261207-jx0-www8")
+    XCTAssertEqual(
+      BosunWorkSource.taskURL(workspaceKey: "a-b.c_d~e 1/中文", id: "T-20261117-001")?
+        .absoluteString,
+      "bosun://task?project=a-b.c_d~e%201%2F%E4%B8%AD%E6%96%87&id=T-20261117-001")
+
+    for badProject in [
+      nil, "", "   ", "bad\nkey", "/Users/a/b", "~/repo", "~", ".", "..", "./repo", "../repo",
+      "local/../etc", "C:\\work", "C:", "https://user@host/repo", "file:///a",
+      "gitee.com/user@org/repo", "a\\b",
+    ] {
+      XCTAssertNil(
+        BosunWorkSource.taskURL(workspaceKey: badProject, id: "T-261207-jx0-www8"),
+        "Expected nil for project \(String(describing: badProject))")
+    }
+
+    for badID in [
+      "review", "T-bad", "T-261207-7i3-9m2x", "T-261207-7l3-9m2x", "T-261207-7o3-9m2x",
+      "T-261207-7u3-9m2x", "T-261207-JX0-www8", "T-261207-jx0-WWW8", "T-20261207-",
+      "T-20261207-12345678901", "T-261207-jx0-www8-extra",
+    ] {
+      XCTAssertNil(
+        BosunWorkSource.taskURL(workspaceKey: "gitee.com/jiy/bosun", id: badID),
+        "Expected nil for id \(badID)")
+    }
+  }
+
   private var registry: URL {
     home.appendingPathComponent("Library/Application Support/Bosun/state.json")
   }
