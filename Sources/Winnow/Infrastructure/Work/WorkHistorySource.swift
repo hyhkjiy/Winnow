@@ -3,6 +3,7 @@ import Foundation
 struct WorkHistoryResult: Sendable {
   var items: [WorkItem]
   var coverage: String
+  var warnings: [String] = []
 }
 
 enum WorkHistorySource {
@@ -11,6 +12,7 @@ enum WorkHistorySource {
   {
     let items: [WorkItem]
     var coverage: String
+    var warnings: [String] = []
     switch source {
     case .codex:
       items = try CodexWorkSource.load(home: home, includeReplies: false, history: query)
@@ -25,7 +27,11 @@ enum WorkHistorySource {
       let snapshot = try BosunWorkSource.snapshot(home: home, history: query)
       items = snapshot.items
       coverage = "Bosun：仅本机可读台账中按负责人规则归属本人的非删除任务"
-      if !snapshot.warnings.isEmpty { coverage += "；" + snapshot.warnings.joined(separator: "；") }
+      if !snapshot.warnings.isEmpty {
+        let joined = snapshot.warnings.joined(separator: "；")
+        coverage += "；" + joined
+        warnings.append("Bosun：\(joined)")
+      }
       let legacyCount = items.filter(\.assigneeLegacyFallback).count
       if legacyCount > 0 { coverage += "；\(legacyCount) 项按旧任务规则兼容归属" }
     }
@@ -39,8 +45,13 @@ enum WorkHistorySource {
     if try !WorkDatabase.exists(at: home.appendingPathComponent(relativePath)) {
       coverage += "；未发现本机索引"
     }
+    if items.count > 200 {
+      coverage += "；匹配超过 200 条，请缩小关键词或使用原生 ID"
+      warnings.append("\(source.rawValue)：匹配超过 200 条，请缩小关键词或使用原生 ID")
+    }
     return WorkHistoryResult(
       items: Array(items.prefix(200)),
-      coverage: coverage + (items.count > 200 ? "；匹配超过 200 条，请缩小关键词或使用原生 ID" : ""))
+      coverage: coverage,
+      warnings: warnings)
   }
 }

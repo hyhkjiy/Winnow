@@ -61,7 +61,8 @@ final class WorkHistorySearch {
     generation = UUID()
     task?.cancel()
     task = nil
-    session?.replaceWorkHistory([], warning: next == nil ? "" : "正在检索本机历史元数据…")
+    session?.replaceWorkHistory(
+      [], warning: next == nil ? "" : "正在检索本机历史元数据…", coverage: "")
     guard let next else { return }
     let generation = generation
     let delay = debounceNanoseconds
@@ -69,6 +70,7 @@ final class WorkHistorySearch {
       do { try await Task.sleep(nanoseconds: delay) } catch { return }
       guard !Task.isCancelled else { return }
       var items: [WorkItem] = []
+      var warnings: [String] = []
       var coverage: [String] = []
       await withTaskGroup(of: (WorkSource, Result<WorkHistoryResult, Error>).self) { group in
         for source in next.sources {
@@ -90,10 +92,13 @@ final class WorkHistorySearch {
               item.reply = nil
               return item
             }
-            coverage.append(result.coverage)
+            if !result.coverage.isEmpty { coverage.append(result.coverage) }
+            warnings += result.warnings
           case .failure(let error):
             let reason = (error as? WorkDatabase.Failure)?.kind.label ?? "历史索引不可用"
-            coverage.append("\(source.rawValue)：\(reason)，覆盖不完整")
+            let message = "\(source.rawValue)：\(reason)，覆盖不完整"
+            warnings.append(message)
+            coverage.append(message)
           }
           var seen = Set<String>()
           let unique = items.sorted {
@@ -102,7 +107,10 @@ final class WorkHistorySearch {
             if leftExact != rightExact { return leftExact }
             return $0.updated == $1.updated ? $0.key < $1.key : $0.updated > $1.updated
           }.filter { seen.insert($0.key).inserted }
-          session.replaceWorkHistory(unique, warning: coverage.sorted().joined(separator: "；"))
+          session.replaceWorkHistory(
+            unique,
+            warning: warnings.sorted().joined(separator: "；"),
+            coverage: coverage.sorted().joined(separator: "\n"))
         }
       }
       guard let self, let session = self.session, !Task.isCancelled,
@@ -110,7 +118,9 @@ final class WorkHistorySearch {
         self.makeRequest(query: session.query, scope: session.scope) == next
       else { return }
       self.task = nil
-      if next.sources.isEmpty { session.replaceWorkHistory([], warning: "工作来源均已关闭") }
+      if next.sources.isEmpty {
+        session.replaceWorkHistory([], warning: "工作来源均已关闭", coverage: "")
+      }
     }
   }
 }

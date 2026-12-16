@@ -37,6 +37,7 @@ final class OverlayCoordinator {
   private let visibleRefreshDebounceInterval: TimeInterval
   private let uptime: () -> TimeInterval
   private(set) var isVisible = false
+  var visiblePanels: [SearchPanel] { Array(panels.values.map(\.panel)) }
 
   static func panelFrame(
     in visibleFrame: NSRect,
@@ -294,17 +295,25 @@ final class OverlayCoordinator {
 
     let panel = SearchPanel(
       contentRect: frame,
-      styleMask: [.borderless, .fullSizeContentView],
+      styleMask: SearchPanel.overlayStyleMask,
       backing: .buffered,
       defer: false,
       screen: screen
     )
+    panel.isFloatingPanel = true
+    panel.becomesKeyOnlyIfNeeded = false
     panel.level = .floating
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = true
     panel.hidesOnDeactivate = false
+    panel.onDidBecomeKey = { [weak self] in
+      guard let self, self.isVisible,
+        self.session.phase == .accessibilityPermissionRequired
+      else { return }
+      self.refreshWindows()
+    }
 
     let controller = SearchPanelViewController(
       session: session,
@@ -438,8 +447,8 @@ final class OverlayCoordinator {
       entry.controller.setPrimary(isPrimary)
 
       if isPrimary {
-        NSApp.activate()
-        entry.panel.makeKeyAndOrderFront(nil)
+        entry.panel.orderFrontRegardless()
+        entry.panel.makeKey()
         entry.controller.focusSearchField()
       }
     }

@@ -737,6 +737,169 @@ final class SearchPanelViewControllerTests: XCTestCase {
   }
 
   @MainActor
+  func testLongFooterNoticeTruncatesWithoutExpandingPanelWidth() async throws {
+    let session = SearchSession()
+    session.replaceWindows(with: [
+      WindowItem(processIdentifier: 1, applicationName: "Safari", title: "Docs")
+    ])
+    let controller = SearchPanelViewController(session: session, recordSearchHint: { false })
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 300),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.setContentSize(NSSize(width: 640, height: 300))
+    defer {
+      panel.orderOut(nil)
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    panel.orderFront(nil)
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+
+    session.replaceWork(
+      [], warning: "", information: "Bosun · 7 项按旧任务规则兼容归属")
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+    XCTAssertFalse(
+      controller.view.subviews.compactMap { $0 as? NSTextField }
+        .contains { !$0.isHidden && $0.stringValue.contains("兼容归属") })
+
+    let coverage =
+      "Codex：仅本机桌面端顶层、非归档会话\nBosun：仅本机可读台账中按负责人规则归属本人的非删除任务；4 项按旧任务规则兼容归属"
+    session.replaceWorkHistory([], warning: "", coverage: coverage)
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+    let summaryLabel = try XCTUnwrap(
+      controller.view.subviews.compactMap { $0 as? NSTextField }
+        .first { !$0.isHidden && $0.stringValue == "历史仅检索本机可读元数据" })
+    XCTAssertEqual(panel.frame.width, 640, accuracy: 0.5)
+    XCTAssertTrue(summaryLabel.toolTip?.contains("Bosun · 7 项按旧任务规则兼容归属") == true)
+    XCTAssertTrue(summaryLabel.toolTip?.contains("Codex：仅本机桌面端顶层、非归档会话") == true)
+
+    let longWarning = String(repeating: "来源异常提示文本，", count: 16) + "结尾标记"
+    session.replaceWork([], warning: longWarning, information: "")
+    session.replaceWorkHistory([], warning: longWarning, coverage: coverage)
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+    let warningLabel = try XCTUnwrap(
+      controller.view.subviews.compactMap { $0 as? NSTextField }
+        .first { !$0.isHidden && $0.stringValue.contains("来源异常提示文本") })
+    let permissionButton = try XCTUnwrap(
+      controller.view.subviews.compactMap { $0 as? NSButton }
+        .first { $0.title == "授予窗口权限" })
+    XCTAssertTrue(permissionButton.isHidden)
+    XCTAssertEqual(panel.frame.width, 640, accuracy: 0.5)
+    XCTAssertEqual(
+      warningLabel.alignmentRect(forFrame: warningLabel.frame).maxX,
+      controller.view.bounds.width - 20, accuracy: 0.5)
+
+    session.requireAccessibilityPermission()
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+    XCTAssertFalse(permissionButton.isHidden)
+    XCTAssertEqual(panel.frame.width, 640, accuracy: 0.5)
+    XCTAssertLessThanOrEqual(
+      warningLabel.alignmentRect(forFrame: warningLabel.frame).maxX,
+      permissionButton.alignmentRect(forFrame: permissionButton.frame).minX - 7.5)
+  }
+
+  @MainActor
+  func testSearchFieldHandlesStandardEditShortcutsWithoutActiveMainMenu() async throws {
+    let pasteboard = NSPasteboard.general
+    let savedItems: [[NSPasteboard.PasteboardType: Data]] = (pasteboard.pasteboardItems ?? []).map {
+      item in
+      var dataByType: [NSPasteboard.PasteboardType: Data] = [:]
+      for type in item.types {
+        if let data = item.data(forType: type) {
+          dataByType[type] = data
+        }
+      }
+      return dataByType
+    }
+    defer {
+      pasteboard.clearContents()
+      let restored = savedItems.map { dataByType -> NSPasteboardItem in
+        let item = NSPasteboardItem()
+        for (type, data) in dataByType {
+          item.setData(data, forType: type)
+        }
+        return item
+      }
+      if !restored.isEmpty {
+        pasteboard.writeObjects(restored)
+      }
+    }
+
+    let session = SearchSession()
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: -10_000, y: 0, width: 640, height: 300),
+      styleMask: SearchPanel.overlayStyleMask,
+      backing: .buffered,
+      defer: false
+    )
+    panel.contentViewController = controller
+    panel.setContentSize(NSSize(width: 640, height: 300))
+    defer {
+      panel.orderOut(nil)
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    controller.setPrimary(true)
+    panel.orderFront(nil)
+    controller.focusSearchField()
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    XCTAssertTrue(panel.makeFirstResponder(search))
+    let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+
+    pasteboard.clearContents()
+    pasteboard.setString("hello world", forType: .string)
+
+    XCTAssertTrue(
+      panel.performKeyEquivalent(
+        with: try keyEvent("v", code: 9, modifiers: .command, in: panel)))
+    XCTAssertEqual(search.stringValue, "hello world")
+    XCTAssertEqual(session.query, "hello world")
+    await drainScheduledRendering()
+
+    XCTAssertTrue(
+      panel.performKeyEquivalent(
+        with: try keyEvent("a", code: 0, modifiers: .command, in: panel)))
+    XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 11))
+
+    pasteboard.clearContents()
+    pasteboard.setString("", forType: .string)
+    XCTAssertTrue(
+      panel.performKeyEquivalent(
+        with: try keyEvent("c", code: 8, modifiers: .command, in: panel)))
+    XCTAssertEqual(pasteboard.string(forType: .string), "hello world")
+
+    XCTAssertTrue(
+      panel.performKeyEquivalent(
+        with: try keyEvent("x", code: 7, modifiers: .command, in: panel)))
+    XCTAssertEqual(search.stringValue, "")
+    XCTAssertEqual(session.query, "")
+    XCTAssertEqual(pasteboard.string(forType: .string), "hello world")
+    await drainScheduledRendering()
+
+    XCTAssertTrue(
+      panel.performKeyEquivalent(
+        with: try keyEvent("z", code: 6, modifiers: .command, in: panel)))
+    XCTAssertEqual(search.stringValue, "hello world")
+    XCTAssertEqual(session.query, "hello world")
+
+    XCTAssertTrue(
+      panel.performKeyEquivalent(
+        with: try keyEvent("Z", code: 6, modifiers: [.command, .shift], ignoringModifiers: "z", in: panel)))
+    XCTAssertEqual(search.stringValue, "")
+    XCTAssertEqual(session.query, "")
+  }
+
+  @MainActor
   private func hoverEvent(at point: NSPoint, outline: NSOutlineView, panel: NSPanel) throws
     -> NSEvent
   {

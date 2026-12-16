@@ -189,6 +189,7 @@ final class SearchSession: ObservableObject {
   private(set) var workAlert = ""
   private(set) var historicalWorkItems: [WorkItem] = []
   @Published private(set) var historyWarning = ""
+  private(set) var historyCoverage = ""
   @Published private(set) var unavailableApplicationCount = 0
   @Published private(set) var phase: WindowSearchPhase = .idle
   @Published private(set) var entries: [WindowSearchNode] = []
@@ -361,11 +362,13 @@ final class SearchSession: ObservableObject {
     rebuildEntries(previousDisplayNodes: previous)
   }
 
-  func replaceWorkHistory(_ items: [WorkItem], warning: String = "") {
-    guard historicalWorkItems != items || historyWarning != warning else { return }
+  func replaceWorkHistory(_ items: [WorkItem], warning: String = "", coverage: String = "") {
+    guard historicalWorkItems != items || historyWarning != warning || historyCoverage != coverage
+    else { return }
     let previous = displayVisibleNodes
     historicalWorkItems = items
     historyWarning = warning
+    historyCoverage = coverage
     rebuildEntries(previousDisplayNodes: previous)
   }
 
@@ -531,6 +534,7 @@ final class SearchSession: ObservableObject {
     scope = .all
     historicalWorkItems = []
     historyWarning = ""
+    historyCoverage = ""
     hasExplicitSelection = false
     selectedNodeID = nil
     phase = .idle

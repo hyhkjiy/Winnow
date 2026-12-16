@@ -109,6 +109,7 @@ final class WorkHistorySourceTests: XCTestCase {
     let broad = try search(.antigravity, "s Common")
     XCTAssertEqual(broad.items.count, 200)
     XCTAssertTrue(broad.coverage.contains("超过 200"))
+    XCTAssertTrue(broad.warnings.contains { $0.contains("超过 200") })
     XCTAssertEqual(
       try search(.antigravity, "s conversation-0").items.first?.nativeID, "conversation-0")
   }

@@ -60,17 +60,65 @@ private final class WindowSearchField: NSSearchField {
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if onCloseShortcut?(event) == true { return true }
     if onScopeShortcut?(event) == true { return true }
+    guard isEnabled else { return super.performKeyEquivalent(with: event) }
     let modifiers = event.modifierFlags.intersection(
       .deviceIndependentFlagsMask
     )
-    if modifiers == .command,
-      event.charactersIgnoringModifiers?.lowercased() == "a"
-    {
-      window?.makeFirstResponder(self)
-      selectText(nil)
-      return true
+    let key = event.charactersIgnoringModifiers?.lowercased()
+    if modifiers == .command {
+      switch key {
+      case "a":
+        window?.makeFirstResponder(self)
+        selectText(nil)
+        return true
+      case "v":
+        if let editor = activeEditor() {
+          editor.paste(nil)
+          return true
+        }
+        window?.makeFirstResponder(self)
+        if let editor = currentEditor() as? NSTextView {
+          editor.paste(nil)
+          return true
+        }
+      case "c":
+        if let editor = activeEditor() {
+          editor.copy(nil)
+          return true
+        }
+      case "x":
+        if let editor = activeEditor() {
+          editor.cut(nil)
+          return true
+        }
+      case "z":
+        if let editor = activeEditor(), !editor.hasMarkedText() {
+          if let undoManager = editor.undoManager, undoManager.canUndo {
+            undoManager.undo()
+            editor.didChangeText()
+          }
+          return true
+        }
+      default:
+        break
+      }
+    } else if modifiers == [.command, .shift], key == "z" {
+      if let editor = activeEditor(), !editor.hasMarkedText() {
+        if let undoManager = editor.undoManager, undoManager.canRedo {
+          undoManager.redo()
+          editor.didChangeText()
+        }
+        return true
+      }
     }
     return super.performKeyEquivalent(with: event)
+  }
+
+  private func activeEditor() -> NSTextView? {
+    guard let editor = currentEditor() as? NSTextView,
+      window?.firstResponder === editor || window?.firstResponder === self
+    else { return nil }
+    return editor
   }
 }
 
@@ -357,6 +405,8 @@ final class SearchPanelViewController: NSViewController,
   private var resultsBottomConstraint: NSLayoutConstraint?
   private var searchFieldTrailingConstraint: NSLayoutConstraint?
   private var searchFieldTrailingToChipConstraint: NSLayoutConstraint?
+  private var freshnessTrailingConstraint: NSLayoutConstraint?
+  private var freshnessTrailingToPermissionConstraint: NSLayoutConstraint?
   private var renderScheduled = false
   private var renderedEntries: [WindowSearchNode] = []
   private var isSynchronizingOutline = false
@@ -413,16 +463,26 @@ final class SearchPanelViewController: NSViewController,
     permissionButton.target = self
     permissionButton.action = #selector(requestWindowPermission)
     permissionButton.translatesAutoresizingMaskIntoConstraints = false
+    permissionButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+    permissionButton.setContentHuggingPriority(.required, for: .horizontal)
     rootView.addSubview(permissionButton)
     rootView.addSubview(scrollView)
     rootView.addSubview(statusContainer)
     freshnessLabel.font = .systemFont(ofSize: 11)
     freshnessLabel.textColor = .secondaryLabelColor
+    freshnessLabel.lineBreakMode = .byTruncatingTail
+    freshnessLabel.maximumNumberOfLines = 1
+    freshnessLabel.cell?.truncatesLastVisibleLine = true
+    freshnessLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    freshnessLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
     freshnessLabel.translatesAutoresizingMaskIntoConstraints = false
     rootView.addSubview(freshnessLabel)
     shortcutLabel.font = .systemFont(ofSize: 11)
     shortcutLabel.textColor = .secondaryLabelColor
     shortcutLabel.lineBreakMode = .byTruncatingTail
+    shortcutLabel.maximumNumberOfLines = 1
+    shortcutLabel.cell?.truncatesLastVisibleLine = true
+    shortcutLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     shortcutLabel.translatesAutoresizingMaskIntoConstraints = false
     rootView.addSubview(shortcutLabel)
     let separator = NSBox()
@@ -450,6 +510,12 @@ final class SearchPanelViewController: NSViewController,
     )
     searchFieldTrailingConstraint = searchFieldTrailing
     searchFieldTrailingToChipConstraint = searchFieldTrailingToChip
+    let freshnessTrailing = freshnessLabel.trailingAnchor.constraint(
+      equalTo: rootView.trailingAnchor, constant: -20)
+    let freshnessTrailingToPermission = freshnessLabel.trailingAnchor.constraint(
+      equalTo: permissionButton.leadingAnchor, constant: -8)
+    freshnessTrailingConstraint = freshnessTrailing
+    freshnessTrailingToPermissionConstraint = freshnessTrailingToPermission
     NSLayoutConstraint.activate([
       searchField.leadingAnchor.constraint(
         equalTo: rootView.leadingAnchor,
@@ -490,8 +556,7 @@ final class SearchPanelViewController: NSViewController,
       shortcutLabel.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
       shortcutLabel.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -14),
       freshnessLabel.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
-      freshnessLabel.trailingAnchor.constraint(
-        equalTo: permissionButton.leadingAnchor, constant: -8),
+      freshnessTrailing,
       permissionButton.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
       permissionButton.centerYAnchor.constraint(equalTo: freshnessLabel.centerYAnchor),
       freshnessLabel.bottomAnchor.constraint(equalTo: shortcutLabel.topAnchor, constant: -5),
@@ -1000,6 +1065,7 @@ final class SearchPanelViewController: NSViewController,
     statusLabel.textColor = .secondaryLabelColor
     statusLabel.font = .systemFont(ofSize: 14)
     statusLabel.maximumNumberOfLines = 2
+    statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
     statusButton.bezelStyle = .rounded
@@ -1080,15 +1146,25 @@ final class SearchPanelViewController: NSViewController,
       guard let item = outlineView.item(atRow: row) else { return height }
       return height + self.outlineView(outlineView, heightOfRowByItem: item) + 2
     }
-    let workWarning =
-      session.isWorkScope || session.effectiveScope == .all
-      ? [session.workWarning, session.historyWarning].filter { !$0.isEmpty }.joined(separator: "；")
+    let includesWorkNotices = session.isWorkScope || session.effectiveScope == .all
+    let workNotice =
+      includesWorkNotices
+      ? [session.workAlert, session.historyWarning].filter { !$0.isEmpty }.joined(separator: "；")
       : ""
+    let showsHistorySummary =
+      includesWorkNotices && workNotice.isEmpty && !session.historyCoverage.isEmpty
     let needsWindowPermission = session.needsWindowPermission
     permissionButton.isHidden = !needsWindowPermission
+    if needsWindowPermission {
+      freshnessTrailingConstraint?.isActive = false
+      freshnessTrailingToPermissionConstraint?.isActive = true
+    } else {
+      freshnessTrailingToPermissionConstraint?.isActive = false
+      freshnessTrailingConstraint?.isActive = true
+    }
     let hasDiscoveryWarning =
       needsWindowPermission || session.unavailableApplicationCount > 0
-      || !session.unavailableBrowsers.isEmpty || !workWarning.isEmpty
+      || !session.unavailableBrowsers.isEmpty || !workNotice.isEmpty || showsHistorySummary
     let footerHeight: CGFloat = hasDiscoveryWarning ? 58 : 38
     resultsBottomConstraint?.constant = -footerHeight
     let height =
@@ -1102,7 +1178,11 @@ final class SearchPanelViewController: NSViewController,
     let contentState = session.contentState
     var discoveryWarnings: [String] = []
     if needsWindowPermission { discoveryWarnings.append("窗口不可用：需要辅助功能权限。") }
-    if !workWarning.isEmpty { discoveryWarnings.append(workWarning) }
+    if !workNotice.isEmpty {
+      discoveryWarnings.append(workNotice)
+    } else if showsHistorySummary {
+      discoveryWarnings.append("历史仅检索本机可读元数据")
+    }
     if session.unavailableApplicationCount > 0 {
       discoveryWarnings.append(
         "\(session.unavailableApplicationCount) app(s) could not be refreshed.")
@@ -1112,13 +1192,29 @@ final class SearchPanelViewController: NSViewController,
         "Tabs unavailable: \(session.unavailableBrowsers.joined(separator: ", ")).")
     }
     freshnessLabel.stringValue = discoveryWarnings.joined(separator: " ")
-    freshnessLabel.toolTip = freshnessLabel.stringValue
-    if !session.unavailableBrowsers.isEmpty {
-      freshnessLabel.toolTip =
-        freshnessLabel.stringValue
-        + "\nReopen search to retry. Check System Settings > Privacy & Security > Automation "
-        + "if browser access is not enabled. Browser tabs can also be unavailable when a browser does not respond."
+
+    var tooltipParts: [String] = []
+    if needsWindowPermission { tooltipParts.append("窗口不可用：需要辅助功能权限。") }
+    if includesWorkNotices {
+      if !session.workWarning.isEmpty { tooltipParts.append(session.workWarning) }
+      if !session.historyCoverage.isEmpty {
+        tooltipParts.append(session.historyCoverage)
+      } else if !session.historyWarning.isEmpty {
+        tooltipParts.append(session.historyWarning)
+      }
     }
+    if session.unavailableApplicationCount > 0 {
+      tooltipParts.append("\(session.unavailableApplicationCount) app(s) could not be refreshed.")
+    }
+    if !session.unavailableBrowsers.isEmpty {
+      tooltipParts.append(
+        "Tabs unavailable: \(session.unavailableBrowsers.joined(separator: ", ")).\n"
+          + "Reopen search to retry. Check System Settings > Privacy & Security > Automation "
+          + "if browser access is not enabled. Browser tabs can also be unavailable when a browser does not respond."
+      )
+    }
+    let tooltip = tooltipParts.joined(separator: "\n")
+    freshnessLabel.toolTip = tooltip.isEmpty ? nil : tooltip
     freshnessLabel.lineBreakMode = .byTruncatingTail
     freshnessLabel.isHidden = !hasDiscoveryWarning
     let showsResults = contentState == .results

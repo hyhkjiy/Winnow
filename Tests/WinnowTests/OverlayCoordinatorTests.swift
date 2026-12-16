@@ -243,4 +243,88 @@ final class OverlayCoordinatorTests: XCTestCase {
     XCTAssertEqual(frame.minX, 40)
     XCTAssertEqual(frame.maxY, 433)
   }
+
+  @MainActor
+  func testShowUsesNonactivatingPanelsWithoutActivatingApplication() throws {
+    guard !NSScreen.screens.isEmpty else { throw XCTSkip("A display is required") }
+    let selfPID = ProcessInfo.processInfo.processIdentifier
+    let frontmostBefore = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    let backgroundWindow = NSWindow(
+      contentRect: NSRect(x: -10_000, y: 0, width: 320, height: 200),
+      styleMask: [.titled, .closable],
+      backing: .buffered,
+      defer: false
+    )
+    backgroundWindow.isReleasedWhenClosed = false
+    backgroundWindow.orderBack(nil)
+    defer {
+      backgroundWindow.orderOut(nil)
+      backgroundWindow.close()
+    }
+
+    let coordinator = OverlayCoordinator(
+      session: SearchSession(),
+      onDiscoverWindows: {
+        WindowDiscoveryReport(windows: [], unavailableApplicationCount: 0)
+      },
+      onActivateWindow: { _ in },
+      onRequestAccessibility: {}
+    )
+    defer { coordinator.hide() }
+
+    coordinator.show()
+
+    XCTAssertFalse(coordinator.visiblePanels.isEmpty)
+    for panel in coordinator.visiblePanels {
+      XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
+      XCTAssertTrue(panel.isFloatingPanel)
+      XCTAssertFalse(panel.becomesKeyOnlyIfNeeded)
+      XCTAssertTrue(panel.canBecomeKey)
+      XCTAssertFalse(panel.canBecomeMain)
+      XCTAssertEqual(panel.level, .floating)
+    }
+    if frontmostBefore != selfPID {
+      XCTAssertNotEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, selfPID)
+    }
+    XCTAssertFalse(backgroundWindow.isKeyWindow)
+    XCTAssertFalse(backgroundWindow.isMainWindow)
+  }
+
+  @MainActor
+  func testPanelBecomingKeyRetriesAfterAccessibilityPermissionRequired() async throws {
+    guard !NSScreen.screens.isEmpty else { throw XCTSkip("A display is required") }
+    let firstScan = expectation(description: "initial denied scan")
+    let retryScan = expectation(description: "retry scan on becomeKey")
+    let recovered = WindowItem(processIdentifier: 42, applicationName: "Editor", title: "Doc")
+    var scans = 0
+    let session = SearchSession()
+    let coordinator = OverlayCoordinator(
+      session: session,
+      onDiscoverWindows: {
+        scans += 1
+        if scans == 1 {
+          firstScan.fulfill()
+          throw WindowServiceError.accessibilityPermissionRequired
+        }
+        retryScan.fulfill()
+        return WindowDiscoveryReport(windows: [recovered], unavailableApplicationCount: 0)
+      },
+      onActivateWindow: { _ in },
+      onRequestAccessibility: {}
+    )
+    defer { coordinator.hide() }
+
+    coordinator.show()
+    await fulfillment(of: [firstScan], timeout: 2)
+    await Task.yield()
+    XCTAssertEqual(session.phase, .accessibilityPermissionRequired)
+
+    let panel = try XCTUnwrap(coordinator.visiblePanels.first)
+    panel.onDidBecomeKey?()
+
+    await fulfillment(of: [retryScan], timeout: 2)
+    await Task.yield()
+    XCTAssertEqual(session.phase, .loaded)
+    XCTAssertEqual(session.allWindows, [recovered])
+  }
 }

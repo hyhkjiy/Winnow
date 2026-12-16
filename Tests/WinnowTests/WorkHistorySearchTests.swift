@@ -43,6 +43,8 @@ final class WorkHistorySearchTests: XCTestCase {
     XCTAssertEqual(queueChanges, 0)
     XCTAssertEqual(session.displayVisibleNodes.compactMap(\.work), [current, old])
     XCTAssertEqual(session.historicalWorkItems.filter { $0.key == old.key }.count, 1)
+    XCTAssertTrue(session.historyWarning.isEmpty)
+    XCTAssertEqual(session.historyCoverage, "本机非归档元数据")
     let callCount = await probe.calls.count
     index.refresh()
     try await Task.sleep(nanoseconds: 30_000_000)
