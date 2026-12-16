@@ -29,14 +29,13 @@ final class WorkNavigationFlowTests: XCTestCase {
     harness.flow.next(items)
     await harness.settle()
     XCTAssertEqual(harness.opened, [b])
-    XCTAssertTrue(harness.feedback.last?.title.contains("定位未确认") == true)
-    XCTAssertEqual(harness.feedback.last?.item?.factStatus, .blocked)
+    XCTAssertEqual(harness.feedback.count, 1)
     XCTAssertEqual(harness.captures, 1)
     harness.flow.next(items)
     await harness.settle()
     XCTAssertEqual(harness.restores, 1)
     XCTAssertFalse(harness.flow.isActive)
-    XCTAssertEqual(harness.feedback.last?.title, "已返回原窗口")
+    XCTAssertEqual(harness.feedback.count, 1)
     // Ending the batch clears its skips. The source request was never resolved locally.
     harness.flow.next(items)
     XCTAssertEqual(harness.shown.last?.1, a.key)
@@ -104,8 +103,11 @@ final class WorkNavigationFlowTests: XCTestCase {
     let a = item("A")
     harness.flow.open(a)
     await harness.settle()
-    XCTAssertTrue(harness.feedback.last?.title.contains("尚未定位") == true)
-    XCTAssertEqual(harness.feedback.last?.item, a)
+    XCTAssertEqual(harness.feedback.count, 1)
+    let notice = try? XCTUnwrap(harness.feedback.first)
+    XCTAssertTrue(notice?.title.contains("已打开") == true)
+    XCTAssertTrue(notice?.message.contains(a.title) == true)
+    XCTAssertFalse(notice?.canRetry ?? true)
     XCTAssertFalse(harness.flow.isActive)
     XCTAssertEqual(harness.captures, 0)
   }
@@ -159,6 +161,20 @@ final class WorkNavigationFlowTests: XCTestCase {
     XCTAssertTrue(harness.feedback.last?.title.contains("原窗口未确认") == true)
     harness.flow.next([a, b])
     XCTAssertEqual(harness.shown.last?.1, a.key)
+  }
+
+  func testNoticeControllerIsBorderlessAndAutoDismisses() async throws {
+    let controller = WorkNavigationNoticeController(dismissDelay: .milliseconds(80))
+    controller.show(WorkNavigationFeedback(title: "打开失败", message: "未找到来源应用", canRetry: true))
+    XCTAssertTrue(controller.isVisible)
+    let styleMask = try XCTUnwrap(controller.styleMask)
+    XCTAssertTrue(styleMask.contains(.borderless))
+    XCTAssertFalse(styleMask.contains(.titled))
+    for _ in 0..<50 {
+      if !controller.isVisible { break }
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    XCTAssertFalse(controller.isVisible)
   }
 }
 

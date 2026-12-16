@@ -5,6 +5,19 @@ struct WorkItemOpener {
   let applicationURL: (String) -> URL?
   let openLink: (URL, URL) async throws -> Void
   let openApplication: (URL) async throws -> Void
+  let copyText: (String) -> Void
+
+  init(
+    applicationURL: @escaping (String) -> URL?,
+    openLink: @escaping (URL, URL) async throws -> Void,
+    openApplication: @escaping (URL) async throws -> Void,
+    copyText: @escaping (String) -> Void = { _ in }
+  ) {
+    self.applicationURL = applicationURL
+    self.openLink = openLink
+    self.openApplication = openApplication
+    self.copyText = copyText
+  }
 
   static var live: WorkItemOpener {
     let workspace = NSWorkspace.shared
@@ -15,7 +28,22 @@ struct WorkItemOpener {
       },
       openApplication: { app in
         _ = try await workspace.openApplication(at: app, configuration: .init())
+      },
+      copyText: { text in
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
       })
+  }
+
+  static func clipboardClue(for item: WorkItem) -> String? {
+    let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let fallbacks: Set<String> = ["Antigravity 会话", "OpenCode", "Codex"]
+    if !title.isEmpty, !fallbacks.contains(title) {
+      return title
+    }
+    let native = item.nativeID.trimmingCharacters(in: .whitespacesAndNewlines)
+    return native.isEmpty ? nil : native
   }
 
   func open(_ item: WorkItem) async -> WorkOpenResult {
@@ -28,6 +56,9 @@ struct WorkItemOpener {
         return .linkDispatched
       }
       try await openApplication(app)
+      if let clue = Self.clipboardClue(for: item) {
+        copyText(clue)
+      }
       return .applicationOpened
     } catch {
       return .failed(error.localizedDescription)

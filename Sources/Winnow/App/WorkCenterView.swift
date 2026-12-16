@@ -423,7 +423,7 @@ struct WorkCenterView: View {
         .id(item.key)
         Divider()
         HStack {
-          Text(item.url == nil ? "仅打开应用" : "通过来源链接进入")
+          Text(item.url == nil ? "仅打开应用（自动复制会话标题）" : "通过来源链接进入")
             .font(.caption)
             .foregroundStyle(.secondary)
           Spacer(minLength: 12)

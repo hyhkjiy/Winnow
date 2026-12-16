@@ -89,8 +89,10 @@ the launcher independently.
 
 Winnow reads local snapshots on launch, on opening search and about every
 30 seconds. It indexes up to 30 recent top-level sessions each from Codex
-Desktop, OpenCode Desktop and Antigravity Desktop. Antigravity currently
-provides metadata only. No source currently reports an explicit request for
+Desktop, OpenCode Desktop and Antigravity Desktop. Antigravity reads local
+session metadata, run status and view timestamps, and copies the session title
+when activating the app because Antigravity Desktop does not expose a
+conversation deep link. No source currently reports an explicit request for
 input to Winnow, so `@wait` can only show predictions from the optional jev
 classifier. An empty queue does not establish that nobody needs a reply.
 

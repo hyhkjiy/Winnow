@@ -26,7 +26,7 @@ final class AntigravityWorkSourceTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path))
   }
 
-  func testMetadataDoesNotClaimCompletionOrExposePreview() throws {
+  func testMetadataMapsIdleStatusAndDoesNotExposePreview() throws {
     try createDatabase()
     try execute(
       """
@@ -41,11 +41,87 @@ final class AntigravityWorkSourceTests: XCTestCase {
       XCTAssertEqual(item.id, "session")
       XCTAssertEqual(item.project, "My Project")
       XCTAssertEqual(item.title, "Example")
-      XCTAssertEqual(item.status, .unknown)
+      XCTAssertEqual(item.status, .ended)
+      XCTAssertFalse(item.hasUnreadResult)
       XCTAssertNil(item.reply)
       XCTAssertNil(item.url)
       XCTAssertEqual(item.updated.timeIntervalSince1970, 1_797_213_600.123, accuracy: 0.01)
     }
+  }
+
+  func testResolvesRunKilledUnreadAndHistoryStatuses() throws {
+    try createDatabase()
+    try execute("ALTER TABLE conversation_summaries ADD COLUMN killed INTEGER DEFAULT 0;")
+    let now = Date(timeIntervalSince1970: 1_797_300_000)
+    let iso = ISO8601DateFormatter()
+    let recentISO = iso.string(from: now.addingTimeInterval(-600))
+    let staleISO = iso.string(from: now.addingTimeInterval(-90_000))
+    let recentSec = Int64(now.addingTimeInterval(-600).timeIntervalSince1970)
+    let staleSec = Int64(now.addingTimeInterval(-90_000).timeIntervalSince1970)
+    try execute(
+      """
+      INSERT INTO conversation_summaries VALUES
+      ('run', 'Running Session', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_RUNNING', '', 0),
+      ('busy', 'Busy Session', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_BUSY', '', 0),
+      ('cancel', 'Canceling Session', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_CANCELING', '', 0),
+      ('killed', 'Killed Running', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_RUNNING', '', 1),
+      ('unread', 'Unread Session', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_IDLE', '', 0),
+      ('read', 'Read Session', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_IDLE', '', 0),
+      ('stale', 'Stale Idle', '[]', '\(staleISO)', '', 0, 'CASCADE_RUN_STATUS_IDLE', '', 0),
+      ('unspec', 'Unspecified', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_UNSPECIFIED', '', 0),
+      ('empty', 'Empty Status', '[]', '\(recentISO)', '', 0, '', '', 0);
+      """)
+    let annotations = home.appendingPathComponent(".gemini/antigravity/annotations", isDirectory: true)
+    try FileManager.default.createDirectory(at: annotations, withIntermediateDirectories: true)
+    try "title:\"Unread\"\nlast_user_view_time:{seconds:\(recentSec - 100) nanos:0}"
+      .write(to: annotations.appendingPathComponent("unread.pbtxt"), atomically: true, encoding: .utf8)
+    try "title:\"Read\"\nlast_user_view_time:{seconds:\(recentSec + 10) nanos:0}"
+      .write(to: annotations.appendingPathComponent("read.pbtxt"), atomically: true, encoding: .utf8)
+    try "title:\"Stale\"\nlast_user_view_time:{seconds:\(staleSec - 100) nanos:0}"
+      .write(to: annotations.appendingPathComponent("stale.pbtxt"), atomically: true, encoding: .utf8)
+
+    let items = try AntigravityWorkSource.load(home: home, includeReplies: false, now: now)
+    let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+    XCTAssertEqual(byID["run"]?.status, .running)
+    XCTAssertEqual(byID["busy"]?.status, .running)
+    XCTAssertEqual(byID["cancel"]?.status, .running)
+    XCTAssertEqual(byID["killed"]?.status, .ended)
+    XCTAssertEqual(byID["unread"]?.status, .unread)
+    XCTAssertEqual(byID["unread"]?.hasUnreadResult, true)
+    XCTAssertEqual(byID["read"]?.status, .ended)
+    XCTAssertEqual(byID["read"]?.hasUnreadResult, false)
+    XCTAssertEqual(byID["stale"]?.status, .ended)
+    XCTAssertEqual(byID["stale"]?.hasUnreadResult, false)
+    XCTAssertEqual(byID["unspec"]?.status, .unknown)
+    XCTAssertEqual(byID["empty"]?.status, .unknown)
+
+    let runQuery = try XCTUnwrap(WorkHistoryQuery("s Running Session", scope: .all))
+    let runHistory = try AntigravityWorkSource.load(
+      home: home, includeReplies: false, history: runQuery, now: now)
+    XCTAssertEqual(runHistory.first?.status, .running)
+
+    let unreadQuery = try XCTUnwrap(WorkHistoryQuery("s Unread Session", scope: .all))
+    let unreadHistory = try AntigravityWorkSource.load(
+      home: home, includeReplies: false, history: unreadQuery, now: now)
+    XCTAssertEqual(unreadHistory.first?.status, .unread)
+    XCTAssertEqual(unreadHistory.first?.hasUnreadResult, true)
+  }
+
+  func testTableWithoutStatusColumnDefaultsToUnknownWithoutSchemaError() throws {
+    try FileManager.default.createDirectory(
+      at: databaseURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    XCTAssertEqual(sqlite3_open(databaseURL.path, &database), SQLITE_OK)
+    try execute(
+      """
+      CREATE TABLE conversation_summaries (
+        conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT,
+        last_modified_time TEXT, parent_conversation_id TEXT, nesting_depth INTEGER);
+      INSERT INTO conversation_summaries VALUES
+      ('minimal', 'Minimal', '[]', '2026-12-14 02:00:00+00:00', '', 0);
+      """)
+    let items = try AntigravityWorkSource.load(home: home, includeReplies: false)
+    XCTAssertEqual(items.first?.id, "minimal")
+    XCTAssertEqual(items.first?.status, .unknown)
   }
 
   func testLimitsRecentTopLevelSessionsAndExcludesParentMapping() throws {

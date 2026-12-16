@@ -105,25 +105,30 @@ final class WorkNavigationFlow {
     Task {
       defer { isBusy = false }
       let result = await openItem(item)
-      let feedback: WorkNavigationFeedback
       switch result {
       case .linkDispatched:
-        feedback = WorkNavigationFeedback(
-          title: "已发送来源直达链接 · 定位未确认",
-          message: "系统已接受打开请求，但来源未返回目标定位回执。请核对是否到达这条工作；请求状态仍以来源为准，可重试或在工作中心继续处理。",
-          item: item, canRetry: true)
+        break
       case .applicationOpened:
-        feedback = WorkNavigationFeedback(
-          title: "已打开应用 · 尚未定位到请求",
-          message: "仅打开了来源应用，请用下方线索查找目标。本轮会继续下一个请求，实际解除以来源为准。",
-          item: item, canRetry: true)
+        if let clue = WorkItemOpener.clipboardClue(for: item) {
+          present(
+            WorkNavigationFeedback(
+              title: "已打开 \(item.source.rawValue)（已复制标题）",
+              message: "暂不支持直达会话，已复制「\(clue)」，可在应用侧栏搜索定位。",
+              item: item))
+        } else {
+          present(
+            WorkNavigationFeedback(
+              title: "已打开 \(item.source.rawValue)",
+              message: "暂不支持直达会话，请在应用内定位该会话。",
+              item: item))
+        }
       case .failed(let reason):
-        feedback = WorkNavigationFeedback(
-          title: "打开失败",
-          message: "\(reason)\n请求仍保留，可重试或复制线索手动查找；本轮继续下一个请求。",
-          item: item, canRetry: true)
+        present(
+          WorkNavigationFeedback(
+            title: "打开失败",
+            message: reason,
+            item: item, canRetry: true))
       }
-      present(feedback)
     }
   }
 
@@ -144,10 +149,9 @@ final class WorkNavigationFlow {
       }
       let result: WorkWindowReturnResult
       if let origin { result = await restoreOrigin(origin) } else { result = .unavailable }
-      present(
-        WorkNavigationFeedback(
-          title: result.title,
-          message: result.message + "\n本轮记录已清理；这不代表来源请求已解除。"))
+      if result != .restored {
+        present(WorkNavigationFeedback(title: result.title, message: result.message))
+      }
     }
   }
 

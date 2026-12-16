@@ -283,6 +283,11 @@ private final class SearchSectionCell: NSTableCellView {
 private final class SearchResultRowView: NSTableRowView {
   override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 
+  override func drawBackground(in dirtyRect: NSRect) {
+    guard !isGroupRowStyle else { return }
+    super.drawBackground(in: dirtyRect)
+  }
+
   override func drawSelection(in dirtyRect: NSRect) {
     guard selectionHighlightStyle != .none else { return }
     NSColor.controlAccentColor.withAlphaComponent(0.12).setFill()
@@ -1266,6 +1271,7 @@ final class SearchPanelViewController: NSViewController,
     outlineView.backgroundColor = .clear
     outlineView.focusRingType = .none
     outlineView.style = .plain
+    outlineView.floatsGroupRows = false
     outlineView.indentationPerLevel = 18
     outlineView.intercellSpacing = NSSize(width: 0, height: 2)
     outlineView.rowHeight = 46
@@ -1586,7 +1592,8 @@ final class SearchPanelViewController: NSViewController,
     }
     if let work = session.selectedNode?.work {
       let action =
-        work.url == nil ? "打开 \(work.source.rawValue)" : (work.source == .bosun ? "前往任务" : "前往会话")
+        work.url == nil
+        ? "打开 \(work.source.rawValue) 并复制标题" : (work.source == .bosun ? "前往任务" : "前往会话")
       shortcutLabel.stringValue =
         session.isInWorkCenterView
         ? "↵ \(action)    ⇧⌘[/] 切筛选    ⇧↵ 独立窗口    ⌫/esc 返回"

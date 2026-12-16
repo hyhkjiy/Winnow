@@ -10,12 +10,14 @@ enum AntigravityWorkSource {
 
   static func load(
     home: URL, includeReplies: Bool, history query: WorkHistoryQuery? = nil,
+    now: Date = Date(),
     snapshot: (URL) throws -> WorkDatabase = { try WorkDatabase(snapshotOf: $0) }
   ) throws -> [WorkItem] {
     let url = home.appendingPathComponent(".gemini/antigravity/conversation_summaries.db")
     guard try WorkDatabase.exists(at: url) else { return [] }
     do {
-      return try load(database: WorkDatabase(url: url), history: query)
+      return try load(
+        database: WorkDatabase(url: url), home: home, history: query, now: now)
     } catch let failure as WorkDatabase.Failure where failure.canRetryWithSnapshot {
       // Only a failed read-only open/WAL access needs a private copy. Normal refreshes
       // query metadata directly; busy, schema and corrupt errors are not copied away.
@@ -27,7 +29,8 @@ enum AntigravityWorkSource {
       }) {
         return items
       }
-      let items = try load(database: snapshot(url), history: query)
+      let items = try load(
+        database: snapshot(url), home: home, history: query, now: now)
       if try WorkDatabase.version(of: url) == version {
         cacheLock.withLock { fallbackCache = (url, version, query, items) }
       }
@@ -35,10 +38,10 @@ enum AntigravityWorkSource {
     }
   }
 
-  private static func load(database: WorkDatabase, history query: WorkHistoryQuery?) throws
-    -> [WorkItem]
-  {
-    try requireColumns(
+  private static func load(
+    database: WorkDatabase, home: URL, history query: WorkHistoryQuery?, now: Date
+  ) throws -> [WorkItem] {
+    let columns = try requireColumns(
       [
         "conversation_id", "title", "workspace_uris", "last_modified_time",
         "parent_conversation_id", "nesting_depth",
@@ -48,15 +51,17 @@ enum AntigravityWorkSource {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'conversation_parents'"
     ).isEmpty
     if hasParents {
-      try requireColumns(
+      _ = try requireColumns(
         ["conversation_id", "parent_id"], table: "conversation_parents", database: database)
     }
     let parentFilter =
       hasParents
       ? "AND NOT EXISTS (SELECT 1 FROM conversation_parents p WHERE p.conversation_id = s.conversation_id AND COALESCE(p.parent_id, '') != '')"
       : ""
+    let statusColumn = columns.contains("status") ? "s.status" : "'' AS status"
+    let killedColumn = columns.contains("killed") ? "s.killed" : "0 AS killed"
     let select = """
-      SELECT conversation_id, title, workspace_uris, last_modified_time
+      SELECT conversation_id, title, workspace_uris, last_modified_time, \(statusColumn), \(killedColumn)
       FROM conversation_summaries s
       WHERE COALESCE(parent_conversation_id, '') = '' AND nesting_depth = 0
         AND TRIM(COALESCE(conversation_id, '')) != ''
@@ -86,24 +91,83 @@ enum AntigravityWorkSource {
         return nil
       }
       let title = row["title"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-      return WorkItem(
+      let status = resolveStatus(
+        rawStatus: row["status"], killed: row["killed"], updated: updated, home: home, id: id,
+        now: now)
+      var item = WorkItem(
         source: .antigravity, id: id,
         project: projectName(row["workspace_uris"]),
         title: title.isEmpty ? "Antigravity 会话" : title,
-        status: .unknown, updated: updated, reply: nil, url: nil,
+        status: status, updated: updated, reply: nil, url: nil,
         workspaces: row["workspace_uris"]?.data(using: .utf8).flatMap {
           try? JSONDecoder().decode([String].self, from: $0)
         } ?? [])
+      item.hasUnreadResult = status == .unread
+      return item
     }
   }
 
+  private static func resolveStatus(
+    rawStatus: String?, killed: String?, updated: Date, home: URL, id: String, now: Date
+  ) -> WorkStatus {
+    let killedValue = killed?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if killedValue == "1" || killedValue == "true" {
+      return .ended
+    }
+    switch rawStatus?.trimmingCharacters(in: .whitespacesAndNewlines) {
+    case "CASCADE_RUN_STATUS_RUNNING", "CASCADE_RUN_STATUS_BUSY", "CASCADE_RUN_STATUS_CANCELING":
+      return .running
+    case "CASCADE_RUN_STATUS_IDLE":
+      if abs(now.timeIntervalSince(updated)) < 86_400,
+        let viewed = lastUserViewTime(home: home, conversationID: id),
+        updated > viewed
+      {
+        return .unread
+      }
+      return .ended
+    default:
+      return .unknown
+    }
+  }
+
+  private static func lastUserViewTime(home: URL, conversationID: String) -> Date? {
+    guard !conversationID.isEmpty, !conversationID.contains("/"), !conversationID.contains("\\"),
+      conversationID != ".", conversationID != ".."
+    else { return nil }
+    let file =
+      home
+      .appendingPathComponent(".gemini/antigravity/annotations", isDirectory: true)
+      .appendingPathComponent("\(conversationID).pbtxt")
+    guard let content = try? String(contentsOf: file, encoding: .utf8),
+      let blockRange = content.range(
+        of: #"last_user_view_time:\s*\{[^}]*\}"#, options: .regularExpression)
+    else { return nil }
+    let block = String(content[blockRange])
+    guard let seconds = integerField("seconds", in: block) else { return nil }
+    let nanos = integerField("nanos", in: block) ?? 0
+    return Date(timeIntervalSince1970: TimeInterval(seconds) + TimeInterval(nanos) / 1_000_000_000)
+  }
+
+  private static func integerField(_ name: String, in text: String) -> Int64? {
+    guard
+      let matchRange = text.range(
+        of: #"\b\#(name):\s*(\d+)"#, options: .regularExpression),
+      let colon = text[matchRange].firstIndex(of: ":")
+    else { return nil }
+    let digits = text[text.index(after: colon)..<matchRange.upperBound]
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return Int64(digits)
+  }
+
+  @discardableResult
   private static func requireColumns(
     _ required: Set<String>, table: String, database: WorkDatabase
-  ) throws {
+  ) throws -> Set<String> {
     let columns = Set(try database.rows("PRAGMA table_info(\(table))").compactMap { $0["name"] })
     guard required.isSubset(of: columns) else {
       throw WorkDatabase.Failure(kind: .unsupportedSchema, operation: .prepare)
     }
+    return columns
   }
 
   private static func projectName(_ value: String?) -> String {

@@ -35,12 +35,21 @@ enum OpenCodeWorkSource {
         let rawUpdated = session["time_updated"],
         let milliseconds = Double(rawUpdated), milliseconds.isFinite
       else { return nil }
+      let idle = timestamp(session["time_idle"])
+      let busy = timestamp(session["time_busy"]) ?? 0
+      let viewed = timestamp(session["time_viewed"])
+      let outcome = session["idle_outcome"]
       if query != nil {
-        return WorkItem(
+        let status = idleStatus(
+          outcome: outcome, idle: idle, busy: busy, viewed: viewed, now: now,
+          matchesMessage: true)
+        var item = WorkItem(
           source: .openCode, id: id,
           project: URL(fileURLWithPath: directory).lastPathComponent,
-          title: session["title"] ?? "OpenCode", status: .unknown,
+          title: session["title"] ?? "OpenCode", status: status,
           updated: Date(timeIntervalSince1970: milliseconds / 1000), workspaces: [directory])
+        item.hasUnreadResult = status == .unread
+        return item
       }
       let message =
         tables.contains("session_message")
@@ -56,26 +65,15 @@ enum OpenCodeWorkSource {
           ORDER BY seq DESC LIMIT 1
           """, bindings: [id]
         ).first : nil
-      let idle = timestamp(session["time_idle"])
-      let busy = timestamp(session["time_busy"]) ?? 0
-      let viewed = timestamp(session["time_viewed"])
-      let outcome = session["idle_outcome"]
       let idleMatchesMessage =
         !tables.contains("session_message")
         || (message?["type"] == "idle" && timestamp(message?["created"]) == idle
           && message?["outcome"] == outcome)
       let currentIdle = idle.map { $0 >= busy && idleMatchesMessage } ?? false
-      var status: WorkStatus = .unknown
-      if currentIdle, let idle {
-        switch outcome {
-        case "succeeded":
-          let recent = now >= idle && now - idle < 86_400_000
-          status = recent && viewed.map { idle > $0 } == true ? .unread : .ended
-        case "interrupted": status = .ended
-        case "failed" where now >= idle && now - idle < 86_400_000: status = .blocked
-        default: break
-        }
-      } else if isCompletedAssistant(message),
+      var status = idleStatus(
+        outcome: outcome, idle: idle, busy: busy, viewed: viewed, now: now,
+        matchesMessage: idleMatchesMessage)
+      if status == .unknown, !currentIdle, isCompletedAssistant(message),
         let completed = timestamp(message?["completed"]), completed >= busy
       {
         status = .ended
@@ -142,6 +140,24 @@ enum OpenCodeWorkSource {
         requestID: message?["id"].map { "message:\($0)" }
           ?? (currentIdle ? session["time_idle"].map { "idle:\($0)" } : nil),
         workspaces: [directory])
+    }
+  }
+
+  private static func idleStatus(
+    outcome: String?, idle: Double?, busy: Double, viewed: Double?, now: Double,
+    matchesMessage: Bool
+  ) -> WorkStatus {
+    guard let idle, idle >= busy, matchesMessage else { return .unknown }
+    switch outcome {
+    case "succeeded":
+      let recent = now >= idle && now - idle < 86_400_000
+      return recent && viewed.map { idle > $0 } == true ? .unread : .ended
+    case "interrupted":
+      return .ended
+    case "failed" where now >= idle && now - idle < 86_400_000:
+      return .blocked
+    default:
+      return .unknown
     }
   }
 

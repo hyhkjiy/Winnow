@@ -173,9 +173,6 @@ final class WorkNavigation: NSObject {
   private func present(_ feedback: WorkNavigationFeedback) {
     notice.show(
       feedback,
-      openCenter: { [weak self] in
-        self?.showCenter(feedback.section, selecting: feedback.item?.key)
-      },
       retry: { [weak self] in
         if let item = feedback.item { self?.open(item) }
       })
