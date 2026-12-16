@@ -246,6 +246,15 @@ final class SearchPanelViewControllerTests: XCTestCase {
       let editor = NSTextView()
       let parent = session.entries[0]
       session.selectNode(id: parent.children[0].id)
+      // Non-empty query keeps ←/→ for text caret movement; empty query collapses/expands groups.
+      editor.string = "edit"
+      XCTAssertFalse(
+        controller.control(
+          search, textView: editor,
+          doCommandBy: #selector(NSResponder.moveLeft(_:))))
+      XCTAssertTrue(session.isExpanded(parent))
+      editor.string = ""
+      search.stringValue = ""
       XCTAssertTrue(
         controller.control(
           search, textView: editor,
@@ -377,7 +386,7 @@ final class SearchPanelViewControllerTests: XCTestCase {
     let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
     await drainScheduledRendering()
 
-    for modifiers: NSEvent.ModifierFlags in [.option, .command, .control] {
+    for modifiers: NSEvent.ModifierFlags in [.option, .command] {
       let event = try keyEvent("\t", code: 48, modifiers: modifiers, in: panel)
       XCTAssertFalse(panel.onBacktab?(event) ?? true)
       XCTAssertTrue(panel.makeFirstResponder(outline))
@@ -897,6 +906,120 @@ final class SearchPanelViewControllerTests: XCTestCase {
         with: try keyEvent("Z", code: 6, modifiers: [.command, .shift], ignoringModifiers: "z", in: panel)))
     XCTAssertEqual(search.stringValue, "")
     XCTAssertEqual(session.query, "")
+  }
+
+  @MainActor
+  func testSchemeCNavigationStackAndUnifiedShortcutGrammar() async throws {
+    let session = SearchSession()
+    session.replaceWindows(with: [
+      WindowItem(processIdentifier: 10, applicationName: "Editor", title: "Alpha"),
+      WindowItem(processIdentifier: 11, applicationName: "Terminal", title: "Beta"),
+    ])
+    session.replaceWork([
+      WorkItem(source: .codex, id: "s1", project: "p", title: "Wait", status: .waiting, updated: Date()),
+      WorkItem(source: .bosun, id: "t1", project: "p", title: "Review", status: .review, updated: Date()),
+    ])
+    let controller = SearchPanelViewController(session: session, recordSearchHint: { false })
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 320),
+      styleMask: SearchPanel.overlayStyleMask, backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.onScopeShortcut = { [weak controller] in controller?.handleScopeShortcut($0) ?? false }
+    defer {
+      panel.orderOut(nil)
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    var cancelCount = 0
+    controller.onCancel = { cancelCount += 1 }
+    controller.setPrimary(true)
+    panel.orderFront(nil)
+    await drainScheduledRendering()
+
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    XCTAssertTrue(panel.makeFirstResponder(search))
+    let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+
+    // ⇧⌘] and ⌃Tab cycle top-level scopes cleanly; Esc at root closes immediately even in .windows
+    panel.sendEvent(
+      try keyEvent("]", code: 30, modifiers: [.command, .shift], ignoringModifiers: "]", in: panel))
+    XCTAssertEqual(session.effectiveScope, .windows)
+    XCTAssertTrue(
+      controller.control(
+        search, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+    XCTAssertEqual(cancelCount, 1)
+
+    panel.sendEvent(try keyEvent("\t", code: 48, modifiers: .control, in: panel))
+    XCTAssertEqual(session.effectiveScope, .tabs)
+    panel.sendEvent(
+      try keyEvent("\t", code: 48, modifiers: [.control, .shift], ignoringModifiers: "\t", in: panel))
+    XCTAssertEqual(session.effectiveScope, .windows)
+
+    // ⌘5 enters Work Center; ⇧⌘] cycles WorkScopeFilter; ⌘[ and Esc pop back without closing
+    panel.sendEvent(
+      try keyEvent("5", code: 23, modifiers: .command, ignoringModifiers: "5", in: panel))
+    XCTAssertTrue(session.isWorkCenterOpen)
+    XCTAssertEqual(session.workFilter, .all)
+
+    panel.sendEvent(
+      try keyEvent("]", code: 30, modifiers: [.command, .shift], ignoringModifiers: "]", in: panel))
+    XCTAssertEqual(session.workFilter, .next)
+    panel.sendEvent(
+      try keyEvent("[", code: 33, modifiers: [.command, .shift], ignoringModifiers: "[", in: panel))
+    XCTAssertEqual(session.workFilter, .all)
+
+    // IME protection blocks shortcuts during composition
+    editor.setMarkedText(
+      "拼", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: NSNotFound, length: 0))
+    panel.sendEvent(
+      try keyEvent("[", code: 33, modifiers: .command, ignoringModifiers: "[", in: panel))
+    XCTAssertTrue(session.isWorkCenterOpen)
+    editor.unmarkText()
+
+    // Esc inside Work Center pops to root without triggering onCancel
+    XCTAssertTrue(
+      controller.control(
+        search, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+    XCTAssertFalse(session.isWorkCenterOpen)
+    XCTAssertEqual(cancelCount, 1)
+
+    // Empty Backspace pops Work Center, non-empty Backspace edits text normally
+    panel.sendEvent(
+      try keyEvent("5", code: 23, modifiers: .command, ignoringModifiers: "5", in: panel))
+    XCTAssertTrue(session.isWorkCenterOpen)
+    search.stringValue = "Wait"
+    editor.string = "Wait"
+    session.updateQuery("Wait")
+    XCTAssertFalse(
+      controller.control(
+        search, textView: editor, doCommandBy: #selector(NSResponder.deleteBackward(_:))))
+    XCTAssertTrue(session.isWorkCenterOpen)
+
+    // ⌘⌫ clears query and returns to root .all
+    panel.sendEvent(
+      try keyEvent("\u{7f}", code: 51, modifiers: .command, ignoringModifiers: "\u{7f}", in: panel))
+    XCTAssertFalse(session.isWorkCenterOpen)
+    XCTAssertEqual(session.query, "")
+    XCTAssertEqual(session.effectiveScope, .all)
+
+    // Empty Backspace inside Work Center pops back to root
+    panel.sendEvent(
+      try keyEvent("5", code: 23, modifiers: .command, ignoringModifiers: "5", in: panel))
+    XCTAssertTrue(session.isWorkCenterOpen)
+    XCTAssertTrue(
+      controller.control(
+        search, textView: editor, doCommandBy: #selector(NSResponder.deleteBackward(_:))))
+    XCTAssertFalse(session.isWorkCenterOpen)
+
+    // ⌃N / ⌃P navigate list selection
+    let firstID = session.selectedNodeID
+    panel.sendEvent(
+      try keyEvent("n", code: 45, modifiers: .control, ignoringModifiers: "n", in: panel))
+    XCTAssertNotEqual(session.selectedNodeID, firstID)
+    panel.sendEvent(
+      try keyEvent("p", code: 35, modifiers: .control, ignoringModifiers: "p", in: panel))
+    XCTAssertEqual(session.selectedNodeID, firstID)
   }
 
   @MainActor

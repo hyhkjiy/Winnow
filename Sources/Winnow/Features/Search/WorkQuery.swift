@@ -3,6 +3,7 @@ import Foundation
 struct WorkQuery {
   private let prefix: String
   let term: String
+  var prefixToken: String { prefix }
   var isScoped: Bool { !prefix.isEmpty }
   var scope: SearchScope? {
     switch prefix {
@@ -55,20 +56,46 @@ struct WorkQuery {
     }
   }
 
-  func sections(items: [WorkItem], scope: SearchScope = .all) -> [WindowSearchNode] {
-    let items = items.filter {
-      switch scope {
-      case .sessions: $0.source != .bosun
-      case .tasks: $0.source == .bosun
-      case .all: true
-      default: false
+  func matchingItems(
+    in items: [WorkItem],
+    scope: SearchScope = .all,
+    filter: WorkScopeFilter = .all,
+    showsAllWhenEmpty: Bool = false
+  ) -> [WorkItem] {
+    let scoped = items.filter { item in
+      let matchesScope =
+        switch scope {
+        case .sessions: item.source != .bosun
+        case .tasks: item.source == .bosun
+        case .all: true
+        default: false
+        }
+      guard matchesScope else { return false }
+      guard !isScoped else { return true }
+      switch filter {
+      case .all: return true
+      case .next: return item.status.needsAttention || item.status == .unread
+      case .waiting: return item.status == .waiting || item.status == .possible
+      case .review: return item.status == .review
+      case .sessions: return item.source != .bosun
+      case .tasks: return item.source == .bosun
       }
     }
-    let home = scope == .all && !isScoped && term.isEmpty
-    let matches =
-      home
-      ? items.filter { $0.status.needsAttention || $0.status == .unread }
-      : items.filter(self.matches)
+    let home = !showsAllWhenEmpty && scope == .all && !isScoped && filter == .all && term.isEmpty
+    return home
+      ? scoped.filter { $0.status.needsAttention || $0.status == .unread }
+      : scoped.filter(self.matches)
+  }
+
+  func sections(
+    items: [WorkItem],
+    scope: SearchScope = .all,
+    filter: WorkScopeFilter = .all,
+    showsAllWhenEmpty: Bool = false
+  ) -> [WindowSearchNode] {
+    let home = !showsAllWhenEmpty && scope == .all && !isScoped && filter == .all && term.isEmpty
+    let matches = matchingItems(
+      in: items, scope: scope, filter: filter, showsAllWhenEmpty: showsAllWhenEmpty)
     let groups = Dictionary(grouping: matches, by: \.status)
     return WorkStatus.allCases.compactMap { status in
       guard let group = groups[status] else { return nil }

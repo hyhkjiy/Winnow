@@ -109,6 +109,8 @@ enum SearchScope: String, CaseIterable {
   case sessions
   case tasks
 
+  static let topLevelScopes: [SearchScope] = [.all, .windows, .tabs, .sites]
+
   var label: String {
     switch self {
     case .all: "全部"
@@ -117,6 +119,26 @@ enum SearchScope: String, CaseIterable {
     case .sites: "网站"
     case .sessions: "会话"
     case .tasks: "任务"
+    }
+  }
+}
+
+enum WorkScopeFilter: String, CaseIterable, Equatable {
+  case all
+  case next
+  case waiting
+  case review
+  case sessions
+  case tasks
+
+  var label: String {
+    switch self {
+    case .all: "全部动态"
+    case .next: "待处理"
+    case .waiting: "等待回复"
+    case .review: "待验收"
+    case .sessions: "仅会话"
+    case .tasks: "仅任务"
     }
   }
 }
@@ -174,6 +196,7 @@ final class WindowSearchTransliterationCache {
 final class SearchSession: ObservableObject {
   private enum QueryScopePrefix: String {
     case windows = "w"
+    case tabs = "tb"
     case bookmarks = "bm"
   }
 
@@ -183,6 +206,8 @@ final class SearchSession: ObservableObject {
   @Published private(set) var allSites: [SiteItem] = []
   @Published private(set) var siteUsage: [String: SiteUsage] = [:]
   @Published private(set) var scope: SearchScope = .all
+  @Published private(set) var isWorkCenterOpen = false
+  @Published private(set) var workFilter: WorkScopeFilter = .all
   @Published private(set) var unavailableBrowsers: [String] = []
   private(set) var workItems: [WorkItem] = []
   private(set) var workWarning = ""
@@ -207,26 +232,44 @@ final class SearchSession: ObservableObject {
 
   var hasQueryScopePrefix: Bool { queryScopePrefix != nil || isWorkQuery }
   var isWorkQuery: Bool { WorkQuery(query).isScoped }
+  var isInWorkCenterView: Bool { isWorkCenterOpen || isWorkQuery }
+
+  var activeWorkFilter: WorkScopeFilter {
+    if isWorkQuery {
+      switch WorkQuery(query).prefixToken {
+      case "@next": return .next
+      case "@wait": return .waiting
+      case "@review": return .review
+      case "s": return .sessions
+      case "t": return .tasks
+      default: return .all
+      }
+    }
+    return workFilter
+  }
 
   var effectiveScope: SearchScope {
     switch queryScopePrefix {
     case .windows: return .windows
+    case .tabs: return .tabs
     case .bookmarks: return .sites
     case nil: return WorkQuery(query).scope ?? (isWorkQuery ? .all : scope)
     }
   }
 
   var scopeLabel: String {
+    if queryScopePrefix == .tabs { return "标签页" }
     if queryScopePrefix == .bookmarks { return "书签" }
     return WorkQuery(query).label ?? effectiveScope.label
   }
 
   var isWorkScope: Bool {
-    isWorkQuery || effectiveScope == .sessions || effectiveScope == .tasks
+    isWorkCenterOpen || isWorkQuery || effectiveScope == .sessions || effectiveScope == .tasks
   }
 
   var needsWindowPermission: Bool {
     phase == .accessibilityPermissionRequired
+      && !isWorkCenterOpen
       && (effectiveScope == .all || effectiveScope == .windows)
   }
 
@@ -242,7 +285,7 @@ final class SearchSession: ObservableObject {
   }
 
   var filteredWindows: [WindowItem] {
-    guard queryScopePrefix != .bookmarks else { return [] }
+    guard queryScopePrefix != .bookmarks, queryScopePrefix != .tabs else { return [] }
     return WindowFilter.filter(
       allWindows,
       query: searchTerm,
@@ -406,10 +449,107 @@ final class SearchSession: ObservableObject {
   }
 
   func setScope(_ scope: SearchScope) {
-    guard self.scope != scope else { return }
-    self.scope = scope
-    guard !hasQueryScopePrefix else { return }
+    switch scope {
+    case .sessions:
+      enterWorkCenter(filter: .sessions)
+      return
+    case .tasks:
+      enterWorkCenter(filter: .tasks)
+      return
+    case .all, .windows, .tabs, .sites:
+      let changed = isWorkCenterOpen || workFilter != .all || self.scope != scope
+      isWorkCenterOpen = false
+      workFilter = .all
+      self.scope = scope
+      guard changed, !hasQueryScopePrefix else { return }
+      rebuildEntries(preferFirstSelection: true)
+    }
+  }
+
+  func enterWorkCenter(filter: WorkScopeFilter = .all) {
+    let targetScope: SearchScope =
+      switch filter {
+      case .sessions: .sessions
+      case .tasks: .tasks
+      default: .all
+      }
+    let changed = !isWorkCenterOpen || workFilter != filter || scope != targetScope
+    isWorkCenterOpen = true
+    workFilter = filter
+    scope = targetScope
+    guard changed, !isWorkQuery else { return }
     rebuildEntries(preferFirstSelection: true)
+  }
+
+  func setWorkFilter(_ filter: WorkScopeFilter) {
+    enterWorkCenter(filter: filter)
+  }
+
+  func exitWorkCenter(to scope: SearchScope = .all) {
+    let targetScope: SearchScope =
+      SearchScope.topLevelScopes.contains(scope) ? scope : .all
+    let changed = isWorkCenterOpen || workFilter != .all || self.scope != targetScope
+    isWorkCenterOpen = false
+    workFilter = .all
+    self.scope = targetScope
+    guard changed else { return }
+    rebuildEntries(preferFirstSelection: true)
+  }
+
+  func topLevelFacetCounts() -> [SearchScope: Int] {
+    let term = searchTerm
+    let lower = term.lowercased()
+    let windowCount: Int =
+      (queryScopePrefix == .bookmarks || queryScopePrefix == .tabs)
+      ? 0
+      : WindowFilter.filter(allWindows, query: term, transliterationCache: transliterationCache)
+        .count
+    let tabCount: Int =
+      (queryScopePrefix == .bookmarks || queryScopePrefix == .windows)
+      ? 0
+      : allTabs.filter { tab in
+        term.isEmpty
+          || WindowFilter.matches(
+            tab.title, query: term, lowercaseQuery: lower,
+            transliterationCache: transliterationCache)
+          || tab.url.localizedCaseInsensitiveContains(term)
+      }.count
+    let siteList =
+      queryScopePrefix == .bookmarks
+      ? allSites.filter { $0.source == .chromeBookmark || $0.source == .chromeBookmarkBackup }
+      : allSites
+    let siteCount: Int =
+      queryScopePrefix == .windows || queryScopePrefix == .tabs
+      ? 0
+      : SiteSearchIndex.ranked(
+        siteList, query: term, usage: siteUsage, transliterationCache: transliterationCache
+      ).count
+    let workCount =
+      queryScopePrefix == nil
+      ? WorkQuery(term).matchingItems(
+        in: combinedWorkItems(), scope: .all, filter: .all, showsAllWhenEmpty: false
+      ).count
+      : 0
+    return [
+      .all: windowCount + tabCount + siteCount + workCount,
+      .windows: windowCount,
+      .tabs: tabCount,
+      .sites: siteCount,
+    ]
+  }
+
+  func workFilterCounts() -> [WorkScopeFilter: Int] {
+    let term = searchTerm
+    let items = combinedWorkItems()
+    let queryFilter = WorkQuery(term)
+    var counts: [WorkScopeFilter: Int] = [:]
+    for filter in WorkScopeFilter.allCases {
+      counts[filter] =
+        queryFilter.matchingItems(
+          in: items, scope: .all, filter: filter, showsAllWhenEmpty: true
+        ).count
+    }
+    return counts
   }
 
   func selectNode(id: WindowSearchNodeID?) {
@@ -532,6 +672,8 @@ final class SearchSession: ObservableObject {
     unavailableApplicationCount = 0
     query = ""
     scope = .all
+    isWorkCenterOpen = false
+    workFilter = .all
     historicalWorkItems = []
     historyWarning = ""
     historyCoverage = ""
@@ -653,14 +795,23 @@ final class SearchSession: ObservableObject {
     return nodes
   }
 
-  private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
-    let filter = WorkQuery(query)
+  private func combinedWorkItems() -> [WorkItem] {
     var searchItems = workItems
     if WorkHistoryQuery(query, scope: scope) != nil {
       var seen = Set(workItems.map(\.key))
       searchItems += historicalWorkItems.filter { seen.insert($0.key).inserted }
     }
-    let work = filter.sections(items: searchItems, scope: effectiveScope)
+    return searchItems
+  }
+
+  private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
+    let filter = WorkQuery(query)
+    let searchItems = combinedWorkItems()
+    let work = filter.sections(
+      items: searchItems,
+      scope: effectiveScope,
+      filter: isWorkCenterOpen && !filter.isScoped ? workFilter : .all,
+      showsAllWhenEmpty: isWorkCenterOpen)
     if isWorkScope { return work }
     let base = standardEntries(from: logicalEntries)
     guard effectiveScope == .all, queryScopePrefix == nil else { return base }

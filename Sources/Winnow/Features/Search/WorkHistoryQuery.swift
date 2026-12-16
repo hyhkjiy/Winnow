@@ -11,7 +11,7 @@ struct WorkHistoryQuery: Equatable, Sendable {
       guard ["s", "t", "p"].contains(token) else { return nil }
     } else {
       guard [.all, .sessions, .tasks].contains(scope),
-        !(query.contains(where: \.isWhitespace) && ["w", "bm"].contains(token)),
+        !(query.contains(where: \.isWhitespace) && ["w", "tb", "bm"].contains(token)),
         !query.hasPrefix("@")
       else { return nil }
     }

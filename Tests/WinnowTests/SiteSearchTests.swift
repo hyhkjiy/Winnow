@@ -279,28 +279,33 @@ final class SiteSearchTests: XCTestCase {
           isARepeat: false, keyCode: 0))
     }
 
+    func pill(_ scope: SearchScope) throws -> NSButton {
+      try XCTUnwrap(
+        controller.view.subviews.compactMap { $0 as? NSStackView }
+          .first { $0.accessibilityLabel() == "搜索范围" }?
+          .arrangedSubviews.compactMap { $0 as? NSButton }
+          .first { $0.identifier?.rawValue == "scope.\(scope.rawValue)" })
+    }
+
     panel.sendEvent(try event("2"))
     XCTAssertEqual(session.scope, .windows)
     controller.view.layoutSubtreeIfNeeded()
-    let search = try XCTUnwrap(
-      controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
-    let chip = try XCTUnwrap(
+    XCTAssertEqual(try pill(.windows).accessibilityValue() as? Int, 1)
+    XCTAssertEqual(try pill(.all).accessibilityValue() as? Int, 0)
+    XCTAssertFalse(
       controller.view.subviews.compactMap { $0 as? NSButton }
-        .first { $0.title == "仅窗口 ×" })
-    XCTAssertLessThanOrEqual(search.frame.maxX, chip.frame.minX)
-    XCTAssertTrue(
-      !chip.isHidden)
+        .contains { $0.title.contains("仅窗口") })
 
     panel.sendEvent(try event("3"))
+    XCTAssertEqual(session.scope, .tabs)
+    XCTAssertEqual(try pill(.tabs).accessibilityValue() as? Int, 1)
+
+    panel.sendEvent(try event("4"))
     XCTAssertEqual(session.scope, .sites)
-    XCTAssertTrue(
-      controller.view.subviews.compactMap { $0 as? NSButton }
-        .contains { $0.title == "仅网站 ×" && !$0.isHidden })
+    XCTAssertEqual(try pill(.sites).accessibilityValue() as? Int, 1)
 
     panel.sendEvent(try event("1"))
     XCTAssertEqual(session.scope, .all)
-    XCTAssertTrue(
-      controller.view.subviews.compactMap { $0 as? NSButton }
-        .allSatisfy(\.isHidden))
+    XCTAssertEqual(try pill(.all).accessibilityValue() as? Int, 1)
   }
 }

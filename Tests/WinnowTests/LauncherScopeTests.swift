@@ -49,12 +49,21 @@ final class LauncherScopeTests: XCTestCase {
       controller.control(
         search, textView: NSTextView(),
         doCommandBy: #selector(NSResponder.insertNewline(_:))))
+    XCTAssertTrue(session.isWorkCenterOpen)
+    XCTAssertEqual(opens, 0)
+    let shiftReturn = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .shift, timestamp: 0,
+        windowNumber: panel.windowNumber, context: nil, characters: "\r",
+        charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    XCTAssertTrue(controller.handleScopeShortcut(shiftReturn))
     XCTAssertEqual(opens, 1)
     XCTAssertEqual(session.query, "")
     session.setScope(.tasks)
     session.reset()
     XCTAssertEqual(session.query, "")
     XCTAssertEqual(session.scope, .all)
+    XCTAssertFalse(session.isWorkCenterOpen)
   }
 
   @MainActor
@@ -89,11 +98,17 @@ final class LauncherScopeTests: XCTestCase {
       panel.contentViewController = nil
     }
     controller.setPrimary(true)
-    let control = try XCTUnwrap(
-      controller.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+    let scopeBar = try XCTUnwrap(
+      controller.view.subviews.compactMap { $0 as? NSStackView }
+        .first { $0.accessibilityLabel() == "搜索范围" })
+    let topButtons = scopeBar.arrangedSubviews.compactMap { $0 as? NSButton }
+      .filter { $0.identifier?.rawValue.hasPrefix("scope.") == true }
+    let workButtons = scopeBar.arrangedSubviews.compactMap { $0 as? NSButton }
+      .filter { $0.identifier?.rawValue.hasPrefix("work.") == true }
     XCTAssertEqual(
-      (0..<control.segmentCount).map { control.label(forSegment: $0) },
-      ["全部", "窗口", "标签页", "网站", "会话", "任务"])
+      topButtons.map(\.attributedTitle.string),
+      ["全部 6", "窗口 1", "标签页 1", "网站 2"])
+    XCTAssertTrue(workButtons.allSatisfy(\.isHidden))
     let expected: [SearchScope: Set<WindowSearchNodeID>] = [
       .all: [
         .window(window.id), .tab(tab.id), .site(bookmark.id), .site(site.id),
@@ -101,29 +116,75 @@ final class LauncherScopeTests: XCTestCase {
       ],
       .windows: [.window(window.id)], .tabs: [.tab(tab.id)],
       .sites: [.site(bookmark.id), .site(site.id)],
-      .sessions: [.work(conversation.key)], .tasks: [.work(task.key)],
     ]
-    for (index, scope) in SearchScope.allCases.enumerated() {
-      control.selectedSegment = index
-      XCTAssertTrue(control.sendAction(try XCTUnwrap(control.action), to: control.target))
+    for (index, scope) in SearchScope.topLevelScopes.enumerated() {
+      let button = topButtons[index]
+      XCTAssertTrue(button.sendAction(try XCTUnwrap(button.action), to: button.target))
       await drainRendering()
       XCTAssertEqual(session.query, "Same")
       XCTAssertEqual(session.effectiveScope, scope)
+      XCTAssertFalse(session.isWorkCenterOpen)
       XCTAssertEqual(
         Set(session.displayVisibleNodes.filter(\.isSelectable).map(\.id)), expected[scope])
-      XCTAssertEqual(control.selectedSegment, index)
     }
+    session.updateQuery("tb Same")
+    XCTAssertEqual(session.scopeLabel, "标签页")
+    XCTAssertEqual(session.displayVisibleNodes.compactMap(\.tab), [tab])
     session.updateQuery("bm Same")
     XCTAssertEqual(session.scopeLabel, "书签")
     XCTAssertEqual(session.displayVisibleNodes.compactMap(\.site), [bookmark])
-    control.selectedSegment = 0
-    XCTAssertTrue(control.sendAction(try XCTUnwrap(control.action), to: control.target))
+    XCTAssertTrue(topButtons[0].sendAction(try XCTUnwrap(topButtons[0].action), to: topButtons[0].target))
     XCTAssertEqual(session.query, "Same")
     XCTAssertEqual(session.effectiveScope, .all)
 
+    let cmd5 = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+        windowNumber: panel.windowNumber, context: nil, characters: "5",
+        charactersIgnoringModifiers: "5", isARepeat: false, keyCode: 23))
+    XCTAssertTrue(controller.handleScopeShortcut(cmd5))
+    await drainRendering()
+    XCTAssertTrue(session.isWorkCenterOpen)
+    XCTAssertTrue(topButtons.allSatisfy(\.isHidden))
+    XCTAssertFalse(workButtons.contains(where: \.isHidden))
+    XCTAssertEqual(
+      workButtons.map(\.attributedTitle.string),
+      ["全部动态 2", "待处理 0", "等待回复 0", "待验收 0", "仅会话 1", "仅任务 1"])
+
+    let sessionsButton = try XCTUnwrap(
+      workButtons.first { $0.identifier?.rawValue == "work.sessions" })
+    XCTAssertTrue(sessionsButton.sendAction(try XCTUnwrap(sessionsButton.action), to: sessionsButton.target))
+    await drainRendering()
+    XCTAssertEqual(
+      Set(session.displayVisibleNodes.filter(\.isSelectable).map(\.id)),
+      [.work(conversation.key)])
+
+    let tasksButton = try XCTUnwrap(
+      workButtons.first { $0.identifier?.rawValue == "work.tasks" })
+    XCTAssertTrue(tasksButton.sendAction(try XCTUnwrap(tasksButton.action), to: tasksButton.target))
+    await drainRendering()
+    XCTAssertEqual(
+      Set(session.displayVisibleNodes.filter(\.isSelectable).map(\.id)),
+      [.work(task.key)])
+
     let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    for (key, scope) in [
+      ("1", SearchScope.all), ("2", .windows), ("3", .tabs), ("4", .sites),
+    ] {
+      let event = try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+          windowNumber: panel.windowNumber, context: nil, characters: key,
+          charactersIgnoringModifiers: key, isARepeat: false, keyCode: 18))
+      XCTAssertTrue(controller.handleScopeShortcut(event))
+      XCTAssertEqual(session.query, "Same")
+      XCTAssertEqual(session.effectiveScope, scope)
+      XCTAssertFalse(session.isWorkCenterOpen)
+    }
+
     var opened: WindowItem?
     controller.onActivateWindow = { opened = $0 }
+    session.setScope(.windows)
     session.selectWindow(id: window.id)
     session.replaceWork([
       WorkItem(
@@ -136,17 +197,6 @@ final class LauncherScopeTests: XCTestCase {
         search, textView: NSTextView(),
         doCommandBy: #selector(NSResponder.insertNewline(_:))))
     XCTAssertEqual(opened, window)
-
-    for (key, scope) in [("1", SearchScope.all), ("2", .windows), ("3", .sites)] {
-      let event = try XCTUnwrap(
-        NSEvent.keyEvent(
-          with: .keyDown, location: .zero,
-          modifierFlags: .command, timestamp: 0, windowNumber: panel.windowNumber, context: nil,
-          characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 18))
-      XCTAssertTrue(controller.handleScopeShortcut(event))
-      XCTAssertEqual(session.query, "Same")
-      XCTAssertEqual(session.effectiveScope, scope)
-    }
     session.replaceWork([])
     session.setScope(.all)
     XCTAssertEqual(
@@ -169,7 +219,7 @@ final class LauncherScopeTests: XCTestCase {
           search, textView: NSTextView(),
           doCommandBy: #selector(NSResponder.insertNewline(_:))))
     }
-    for prefix in ["w", "bm", "s", "t", "p", "@", "@wait", "@run", "@error", "@review", "@next"] {
+    for prefix in ["w", "tb", "bm", "s", "t", "p", "@", "@wait", "@run", "@error", "@review", "@next"] {
       session.updateQuery("\(prefix) missing.example")
       XCTAssertTrue(session.displayEntries.isEmpty, prefix)
       confirm()
@@ -224,9 +274,10 @@ final class LauncherScopeTests: XCTestCase {
     controller.onRequestAccessibility = { permissionRequests += 1 }
     button.performClick(nil)
     XCTAssertEqual(permissionRequests, 1)
-    let scopes = try XCTUnwrap(
-      controller.view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-    XCTAssertGreaterThan(scopes.frame.width, 0)
+    let scopeBar = try XCTUnwrap(
+      controller.view.subviews.compactMap { $0 as? NSStackView }
+        .first { $0.accessibilityLabel() == "搜索范围" })
+    XCTAssertGreaterThan(scopeBar.frame.width, 0)
     let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
     var showedCenter = false
     session.showWorkCenter = { showedCenter = true }
@@ -236,6 +287,14 @@ final class LauncherScopeTests: XCTestCase {
       controller.control(
         search, textView: NSTextView(),
         doCommandBy: #selector(NSResponder.insertNewline(_:))))
+    XCTAssertTrue(session.isWorkCenterOpen)
+    XCTAssertFalse(showedCenter)
+    let shiftReturn = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .shift, timestamp: 0,
+        windowNumber: panel.windowNumber, context: nil, characters: "\r",
+        charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+    XCTAssertTrue(controller.handleScopeShortcut(shiftReturn))
     XCTAssertTrue(showedCenter)
     XCTAssertNil(opened)
     session.updateQuery("@next")

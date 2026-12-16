@@ -163,7 +163,7 @@ final class WorkHistorySearchTests: XCTestCase {
   }
 
   func testOnlyExplicitMetadataSearchesExpandHistoryAndPrefixesOverrideStoredScope() throws {
-    for query in ["", "  ", "s ", "t ", "p ", "w old", "bm old", "@", "@next old", "@wait old"] {
+    for query in ["", "  ", "s ", "t ", "p ", "w old", "tb old", "bm old", "@", "@next old", "@wait old"] {
       XCTAssertNil(WorkHistoryQuery(query, scope: .all), query)
     }
     for scope in [SearchScope.windows, .tabs, .sites] {
