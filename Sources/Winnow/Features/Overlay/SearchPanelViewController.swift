@@ -217,14 +217,18 @@ private final class WindowResultsOutlineView: NSOutlineView {
 private final class WindowResultsScrollView: NSScrollView {
   override func tile() {
     super.tile()
+    syncDocumentWidth()
+  }
+
+  func syncDocumentWidth() {
     guard let table = documentView as? NSTableView else { return }
     let width = contentView.bounds.width
     guard width > 0 else { return }
-    if table.frame.width != width {
-      table.setFrameSize(NSSize(width: width, height: table.frame.height))
-    }
     if let column = table.tableColumns.first, column.width != width {
       column.width = width
+    }
+    if table.frame.width != width {
+      table.setFrameSize(NSSize(width: width, height: table.frame.height))
     }
   }
 }
@@ -234,6 +238,10 @@ private final class WindowResultsClipView: NSClipView {
     var bounds = super.constrainBoundsRect(proposedBounds)
     bounds.origin.x = 0
     return bounds
+  }
+
+  override func scroll(to newOrigin: NSPoint) {
+    super.scroll(to: NSPoint(x: 0, y: newOrigin.y))
   }
 }
 
@@ -363,7 +371,7 @@ private final class SearchResultCell: NSTableCellView {
       heading.trailingAnchor.constraint(equalTo: text.trailingAnchor),
       detailLabel.trailingAnchor.constraint(equalTo: text.trailingAnchor),
       text.trailingAnchor.constraint(equalTo: countLabel.leadingAnchor, constant: -12),
-      countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+      countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
       countLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
     ])
   }
@@ -556,6 +564,7 @@ final class SearchPanelViewController: NSViewController,
   private let permissionButton = NSButton(title: "授予窗口权限", target: nil, action: nil)
   private let outlineView = WindowResultsOutlineView()
   private let scrollView = WindowResultsScrollView()
+  private let bottomSeparator = NSBox()
   private let statusContainer = NSView()
   private let statusLabel = NSTextField(labelWithString: "")
   private let shortcutLabel = NSTextField(labelWithString: "")
@@ -651,6 +660,9 @@ final class SearchPanelViewController: NSViewController,
     separator.boxType = .separator
     separator.translatesAutoresizingMaskIntoConstraints = false
     rootView.addSubview(separator)
+    bottomSeparator.boxType = .separator
+    bottomSeparator.translatesAutoresizingMaskIntoConstraints = false
+    rootView.addSubview(bottomSeparator)
 
     let clickRecognizer = NSClickGestureRecognizer(
       target: self,
@@ -714,6 +726,9 @@ final class SearchPanelViewController: NSViewController,
       separator.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
       separator.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
       separator.topAnchor.constraint(equalTo: scopeBar.bottomAnchor, constant: 6),
+      bottomSeparator.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
+      bottomSeparator.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
+      bottomSeparator.topAnchor.constraint(equalTo: scrollView.bottomAnchor, constant: 4),
       shortcutLabel.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
       shortcutLabel.trailingAnchor.constraint(equalTo: rootView.trailingAnchor, constant: -20),
       shortcutLabel.bottomAnchor.constraint(equalTo: rootView.bottomAnchor, constant: -14),
@@ -1260,6 +1275,7 @@ final class SearchPanelViewController: NSViewController,
     )
     column.resizingMask = .autoresizingMask
     outlineView.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+    outlineView.autoresizesOutlineColumn = false
     outlineView.autoresizingMask = [.width]
     outlineView.addTableColumn(column)
     outlineView.outlineTableColumn = column
@@ -1417,6 +1433,7 @@ final class SearchPanelViewController: NSViewController,
       }
     }
     synchronizeExpansion(session.displayEntries)
+    scrollView.syncDocumentWidth()
     synchronizeSelection()
     isSynchronizingOutline = false
     updateScopeBar()
@@ -1498,6 +1515,7 @@ final class SearchPanelViewController: NSViewController,
     freshnessLabel.isHidden = !hasDiscoveryWarning
     let showsResults = contentState == .results
     scrollView.isHidden = !showsResults
+    bottomSeparator.isHidden = !showsResults
     statusContainer.isHidden = showsResults
 
     progressIndicator.stopAnimation(nil)

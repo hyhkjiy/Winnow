@@ -171,6 +171,96 @@ final class SearchPanelViewControllerTests: XCTestCase {
     }
   }
 
+  @MainActor
+  func testExpandingGroupsAfterReloadDoesNotWidenOutlineOrAllowHorizontalScroll() async throws {
+    let session = SearchSession()
+    let initialWindows =
+      (0..<12).map {
+        WindowItem(
+          processIdentifier: pid_t(100 + $0), applicationName: "Editor \($0)",
+          title: "Document \($0)")
+      } + [
+        WindowItem(processIdentifier: 200, applicationName: "ChatGPT", title: "ChatGPT"),
+        WindowItem(processIdentifier: 200, applicationName: "ChatGPT", title: "ChatGPT"),
+        WindowItem(
+          processIdentifier: 300, applicationBundleIdentifier: "com.google.Chrome",
+          applicationName: "Google Chrome", title: "Browser Window"),
+      ]
+    let tabs = [
+      BrowserTab(
+        browserBundleIdentifier: "com.google.Chrome", browserName: "Google Chrome",
+        windowIdentifier: 1, windowTitle: "Browser Window", title: "Tab One",
+        url: "https://example.com/1", index: 1, processIdentifier: 300),
+      BrowserTab(
+        browserBundleIdentifier: "com.google.Chrome", browserName: "Google Chrome",
+        windowIdentifier: 1, windowTitle: "Browser Window", title: "Tab Two",
+        url: "https://example.com/2", index: 2, processIdentifier: 300),
+    ]
+    session.replaceWindows(with: initialWindows)
+    session.replaceTabs(with: tabs)
+
+    let controller = SearchPanelViewController(session: session)
+    let panel = SearchPanel(
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 500),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.setContentSize(NSSize(width: 640, height: 500))
+    defer { panel.contentViewController = nil }
+
+    controller.setPrimary(true)
+    controller.view.layoutSubtreeIfNeeded()
+    await drainScheduledRendering()
+
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+
+    let refreshedWindows =
+      Array(initialWindows.dropLast()) + [
+        WindowItem(
+          processIdentifier: 300, applicationBundleIdentifier: "com.google.Chrome",
+          applicationName: "Google Chrome", title: "Browser Window Updated")
+      ]
+    session.replaceWindows(with: refreshedWindows)
+    let chatGPTGroup = try XCTUnwrap(
+      session.displayEntries.first {
+        $0.isApplication && $0.activationWindow?.applicationName == "ChatGPT"
+      })
+    session.setApplicationExpanded(nodeID: chatGPTGroup.id, expanded: true)
+    if let browserNode = session.displayEntries.first(where: {
+      $0.isExpandable && !$0.children.isEmpty && $0.id != chatGPTGroup.id
+    }) {
+      session.setApplicationExpanded(nodeID: browserNode.id, expanded: true)
+      if let nestedWindow = browserNode.children.first(where: { $0.isExpandable }) {
+        session.setApplicationExpanded(nodeID: nestedWindow.id, expanded: true)
+      }
+    }
+    await drainScheduledRendering()
+
+    XCTAssertFalse(outline.autoresizesOutlineColumn)
+    XCTAssertEqual(outline.frame.width, scroll.contentView.bounds.width, accuracy: 0.5)
+    XCTAssertEqual(
+      try XCTUnwrap(outline.tableColumns.first).width, scroll.contentView.bounds.width,
+      accuracy: 0.5)
+
+    let groupRow = outline.row(forItem: chatGPTGroup)
+    XCTAssertGreaterThanOrEqual(groupRow, 0)
+    let rowView = try XCTUnwrap(outline.rowView(atRow: groupRow, makeIfNecessary: true))
+    XCTAssertLessThanOrEqual(rowView.frame.maxX, scroll.contentView.bounds.maxX + 0.5)
+    let cell = try XCTUnwrap(outline.view(atColumn: 0, row: groupRow, makeIfNecessary: true))
+    cell.layoutSubtreeIfNeeded()
+    let countLabel = try XCTUnwrap(
+      cell.subviews.compactMap { $0 as? NSTextField }
+        .first { $0.stringValue == "2 windows" })
+    XCTAssertGreaterThanOrEqual(countLabel.frame.width, countLabel.intrinsicContentSize.width)
+    XCTAssertLessThanOrEqual(
+      countLabel.convert(countLabel.bounds, to: outline).maxX,
+      scroll.contentView.bounds.maxX)
+
+    scroll.contentView.scroll(to: NSPoint(x: 24, y: 10))
+    XCTAssertEqual(scroll.contentView.bounds.minX, 0)
+    XCTAssertEqual(scroll.contentView.bounds.minY, 10)
+  }
+
   func testReturnTogglesGroupWithoutActivatingAnArbitraryWindow() async {
     await MainActor.run {
       let session = SearchSession()
