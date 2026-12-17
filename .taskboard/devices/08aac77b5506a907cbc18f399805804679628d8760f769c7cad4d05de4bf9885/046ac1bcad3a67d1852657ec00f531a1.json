@@ -8,7 +8,7 @@
     {
       "client": "Codex",
       "configuration": "已配置",
-      "connected": "2026-12-16T07:30:25.220065+00:00"
+      "connected": "2026-12-17T02:04:57.774818+00:00"
     },
     {
       "client": "Claude Code",
@@ -23,12 +23,12 @@
     {
       "client": "Antigravity",
       "configuration": "已配置",
-      "connected": "2026-12-16T09:04:52.098027+00:00"
+      "connected": "2026-12-17T02:31:51.977698+00:00"
     },
     {
       "client": "OpenCode",
       "configuration": "已配置",
-      "connected": "2026-12-16T09:04:56.571312+00:00"
+      "connected": "2026-12-17T02:31:57.097354+00:00"
     }
   ],
   "task_agents": [],
@@ -79,6 +79,7 @@
     "android_sdk",
     "git",
     "java",
+    "node",
     "python3"
   ],
   "persona": "适合macOS开发与调试",
@@ -87,8 +88,8 @@
   "active_load": {
     "active_count": 0
   },
-  "last_seen_at": "2026-12-16T09:05:10.571257+00:00",
+  "last_seen_at": "2026-12-17T02:32:10.293460+00:00",
   "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
   "short_code": "jx0",
-  "updated": "2026-12-16T09:05:10.642824+00:00"
+  "updated": "2026-12-17T02:32:10.364863+00:00"
 }
