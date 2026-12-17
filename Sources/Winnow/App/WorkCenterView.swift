@@ -1,20 +1,25 @@
+import AppKit
 import SwiftUI
 
 @MainActor
 struct WorkCenterView: View {
   @ObservedObject var model: WorkCenterModel
   let open: (WorkItem) -> Void
+  var activateWindow: (WindowItem) -> Void = { _ in }
+  var refresh: () -> Void = {}
 
   @State private var showsDetail = false
   @State private var showsCoverage = false
+  @State private var detail: WorkDetailSnapshot?
+  @State private var loadedDetailID: String?
 
   var body: some View {
     GeometryReader { geometry in
-      let wide = geometry.size.width >= 1000
+      let wide = geometry.size.width >= 960
       HStack(spacing: 0) {
         if wide {
           sidebar
-            .frame(width: 176)
+            .frame(width: 216)
           Divider()
         }
         VStack(spacing: 0) {
@@ -25,7 +30,7 @@ struct WorkCenterView: View {
           ZStack {
             HStack(spacing: 0) {
               workList(wide: wide)
-                .frame(width: wide ? min(390, max(300, geometry.size.width * 0.32)) : nil)
+                .frame(width: wide ? min(390, max(300, geometry.size.width * 0.33)) : nil)
                 .opacity(!wide && showsDetail ? 0 : 1)
                 .allowsHitTesting(wide || !showsDetail)
                 .accessibilityHidden(!wide && showsDetail)
@@ -53,53 +58,211 @@ struct WorkCenterView: View {
   }
 
   private var sidebar: some View {
-    VStack(alignment: .leading, spacing: 18) {
+    VStack(alignment: .leading, spacing: 14) {
       Label("工作中心", systemImage: "rectangle.3.group")
         .font(.headline)
-        .padding(.horizontal, 16)
-        .padding(.top, 22)
-      VStack(spacing: 4) {
-        ForEach(Array(WorkCenterSection.allCases), id: \.rawValue) { section in
-          Button {
-            model.section = section
-            showsDetail = false
-          } label: {
-            HStack(spacing: 9) {
-              Image(systemName: sectionSymbol(section))
-                .frame(width: 18)
-              Text(section.rawValue)
-              Spacer(minLength: 0)
-            }
-            .font(.system(size: 13, weight: model.section == section ? .semibold : .regular))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .foregroundStyle(model.section == section ? Color.accentColor : Color.primary)
-            .background(
-              model.section == section ? Color.accentColor.opacity(0.12) : Color.clear,
-              in: RoundedRectangle(cornerRadius: 7)
-            )
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(model.section == section ? .isSelected : [])
+        .padding(.horizontal, 14)
+        .padding(.top, 18)
+
+      VStack(alignment: .leading, spacing: 4) {
+        sidebarGroupTitle("总览")
+        sidebarButton(
+          title: "需你介入",
+          symbol: "exclamationmark.circle",
+          isSelected: model.destination == .needsAttention,
+          badge: model.attentionTotalCount > 0 ? "\(model.attentionTotalCount)" : nil,
+          badgeColor: model.blockedTotalCount > 0 ? .orange : .accentColor
+        ) {
+          model.openDestination(.needsAttention)
+          showsDetail = false
+        }
+        sidebarButton(
+          title: "运行中",
+          symbol: "play.circle",
+          isSelected: model.destination == .running,
+          badge: model.runningTotalCount > 0 ? "\(model.runningTotalCount)" : nil,
+          badgeColor: model.stalledRunningCount > 0 ? .orange : .green
+        ) {
+          model.openDestination(.running)
+          showsDetail = false
+        }
+        sidebarButton(
+          title: "全部会话",
+          symbol: "square.stack",
+          isSelected: model.destination == .allSessions
+        ) {
+          model.openDestination(.allSessions)
+          showsDetail = false
+        }
+        sidebarButton(
+          title: "稍后处理",
+          symbol: "clock",
+          isSelected: model.destination == .snoozed
+        ) {
+          model.openDestination(.snoozed)
+          showsDetail = false
         }
       }
       .padding(.horizontal, 8)
-      Spacer(minLength: 16)
+
+      Divider()
+        .padding(.horizontal, 12)
+
+      VStack(alignment: .leading, spacing: 6) {
+        sidebarGroupTitle("活跃项目")
+          .padding(.horizontal, 8)
+        if model.projectSummaries.isEmpty {
+          Text("暂无活跃项目")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
+        } else {
+          ScrollView {
+            LazyVStack(spacing: 3) {
+              ForEach(model.projectSummaries) { summary in
+                projectSidebarRow(summary)
+              }
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 12)
+          }
+        }
+      }
+      Spacer(minLength: 0)
     }
     .background(.bar)
   }
 
+  private func sidebarGroupTitle(_ text: String) -> some View {
+    Text(text)
+      .font(.caption2.weight(.semibold))
+      .foregroundStyle(.secondary)
+      .padding(.horizontal, 10)
+      .padding(.bottom, 2)
+  }
+
+  private func sidebarButton(
+    title: String,
+    symbol: String,
+    isSelected: Bool,
+    badge: String? = nil,
+    badgeColor: Color = .secondary,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        Image(systemName: symbol)
+          .frame(width: 16)
+        Text(title)
+          .lineLimit(1)
+        Spacer(minLength: 4)
+        if let badge {
+          Text(badge)
+            .font(.caption2.weight(.semibold).monospacedDigit())
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .foregroundStyle(badgeColor)
+            .background(badgeColor.opacity(0.14), in: Capsule())
+        }
+      }
+      .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+      .padding(.horizontal, 10)
+      .padding(.vertical, 7)
+      .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+      .background(
+        isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+        in: RoundedRectangle(cornerRadius: 7)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+  }
+
+  private func projectSidebarRow(_ summary: WorkProjectSummary) -> some View {
+    let selected = model.destination == .project(summary.id)
+    return Button {
+      model.openDestination(.project(summary.id))
+      showsDetail = false
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: "folder")
+          .font(.caption)
+          .foregroundStyle(selected ? Color.accentColor : .secondary)
+          .frame(width: 16)
+        Text(summary.name)
+          .lineLimit(1)
+          .truncationMode(.middle)
+        Spacer(minLength: 4)
+        HStack(spacing: 4) {
+          if summary.attentionCount > 0 {
+            compactCountBadge(
+              "\(summary.attentionCount)",
+              color: summary.blockedCount > 0 ? .orange : .accentColor)
+          }
+          if summary.runningCount > 0 {
+            compactCountBadge(
+              "\(summary.runningCount)",
+              color: summary.stalledCount > 0 ? .orange : .green)
+          }
+          if summary.attentionCount == 0 && summary.runningCount == 0 {
+            Text("\(summary.totalCount)")
+              .font(.caption2.monospacedDigit())
+              .foregroundStyle(.secondary)
+          }
+        }
+      }
+      .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+      .padding(.horizontal, 10)
+      .padding(.vertical, 6)
+      .foregroundStyle(selected ? Color.accentColor : Color.primary)
+      .background(
+        selected ? Color.accentColor.opacity(0.12) : Color.clear,
+        in: RoundedRectangle(cornerRadius: 7)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help(summary.canonicalPath ?? summary.name)
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
+  private func compactCountBadge(_ text: String, color: Color) -> some View {
+    Text(text)
+      .font(.caption2.weight(.semibold).monospacedDigit())
+      .padding(.horizontal, 5)
+      .padding(.vertical, 1)
+      .foregroundStyle(color)
+      .background(color.opacity(0.14), in: Capsule())
+  }
+
   private func header(wide: Bool) -> some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(spacing: 12) {
+    VStack(alignment: .leading, spacing: 11) {
+      HStack(spacing: 10) {
         if wide {
-          Text(model.section.rawValue)
-            .font(.title2.weight(.semibold))
+          VStack(alignment: .leading, spacing: 2) {
+            Text(destinationTitle)
+              .font(.title3.weight(.semibold))
+            if let path = model.activeProjectSummary?.canonicalPath {
+              Text(abbreviatedPath(path))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+          }
         } else {
-          Picker("工作视图", selection: $model.section) {
-            ForEach(Array(WorkCenterSection.allCases), id: \.rawValue) { section in
-              Text(section.rawValue).tag(section)
+          Picker("工作视图", selection: compactDestinationBinding) {
+            Text("需你介入 (\(model.attentionTotalCount))").tag(WorkCenterDestination.needsAttention)
+            Text("运行中 (\(model.runningTotalCount))").tag(WorkCenterDestination.running)
+            Text("全部会话").tag(WorkCenterDestination.allSessions)
+            Text("稍后处理").tag(WorkCenterDestination.snoozed)
+            if !model.projectSummaries.isEmpty {
+              Divider()
+              ForEach(model.projectSummaries) { summary in
+                Text("项目 · \(summary.name)").tag(WorkCenterDestination.project(summary.id))
+              }
             }
           }
           .labelsHidden()
@@ -109,11 +272,18 @@ struct WorkCenterView: View {
           .font(.callout.monospacedDigit())
           .foregroundStyle(.secondary)
         Spacer(minLength: 0)
+        Button(action: refresh) {
+          Image(systemName: "arrow.clockwise")
+        }
+        .buttonStyle(.borderless)
+        .help("刷新工作动态与窗口")
+        .accessibilityLabel("刷新")
       }
+
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass")
           .foregroundStyle(.secondary)
-        TextField("搜索工作", text: $model.query)
+        TextField("搜索标题、项目、分支或原因", text: $model.query)
           .textFieldStyle(.plain)
           .accessibilityLabel("搜索工作")
         if !model.query.isEmpty {
@@ -128,20 +298,19 @@ struct WorkCenterView: View {
           .accessibilityLabel("清除搜索")
         }
       }
-      .padding(9)
+      .padding(8)
       .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
       .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)))
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 10) { filters }
-        VStack(alignment: .leading, spacing: 8) {
-          projectFilter
-          HStack(spacing: 12) {
-            sourceFilter
-            periodFilter
-          }
-        }
+
+      if model.destination == .needsAttention {
+        attentionChips
+      } else if case .project = model.destination {
+        projectContextBars
+      } else if model.destination == .allSessions {
+        sourceChips(sources: WorkSource.allCases.filter { $0 != .bosun })
       }
-      if hasFilters {
+
+      if hasActiveFilters {
         HStack(spacing: 6) {
           Image(systemName: "line.3.horizontal.decrease.circle")
           Text("已应用筛选")
@@ -153,50 +322,147 @@ struct WorkCenterView: View {
         .foregroundStyle(.secondary)
       }
     }
-    .padding(18)
-    .onChange(of: model.section) { _, _ in showsDetail = false }
-    .onChange(of: model.project) { _, _ in showsDetail = false }
+    .padding(16)
+    .onChange(of: model.destination) { _, _ in showsDetail = false }
+    .onChange(of: model.attentionFilter) { _, _ in showsDetail = false }
     .onChange(of: model.source) { _, _ in showsDetail = false }
-    .onChange(of: model.period) { _, _ in showsDetail = false }
     .onChange(of: model.query) { _, _ in showsDetail = false }
   }
 
+  private var compactDestinationBinding: Binding<WorkCenterDestination> {
+    Binding(
+      get: { model.destination },
+      set: { model.openDestination($0) }
+    )
+  }
+
+  private var destinationTitle: String {
+    switch model.destination {
+    case .needsAttention: "需你介入"
+    case .running: "运行中"
+    case .project: model.activeProjectSummary?.name ?? "项目"
+    case .allSessions: "全部会话"
+    case .snoozed: "稍后处理"
+    }
+  }
+
+  private var attentionChips: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 6) {
+        filterChip(
+          title: "全部",
+          count: model.attentionTotalCount,
+          selected: model.attentionFilter == nil
+        ) {
+          model.attentionFilter = nil
+        }
+        ForEach(
+          [
+            WorkCenterSection.attention, .possible, .review, .unread,
+          ], id: \.rawValue
+        ) { sub in
+          let count = model.attentionSubcount(sub)
+          if count > 0 || model.attentionFilter == sub {
+            filterChip(
+              title: sub == .attention ? "受阻与等你" : sub.rawValue,
+              count: count,
+              selected: model.attentionFilter == sub
+            ) {
+              model.attentionFilter = model.attentionFilter == sub ? nil : sub
+            }
+          }
+        }
+      }
+    }
+  }
+
   @ViewBuilder
-  private var filters: some View {
-    projectFilter
-    sourceFilter
-    periodFilter
-  }
-
-  private var projectFilter: some View {
-    Picker("项目", selection: $model.project) {
-      Text("全部项目").tag(nil as String?)
-      ForEach(model.projects, id: \.self) { project in
-        Text(project.isEmpty ? "项目未知" : project).tag(Optional(project))
+  private var projectContextBars: some View {
+    let sources = model.activeProjectSources
+    if sources.count > 1 || model.source != nil {
+      sourceChips(sources: sources)
+    }
+    let projectWindows = model.activeProjectWindows
+    if !projectWindows.isEmpty {
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 6) {
+          Label("已开窗口", systemImage: "macwindow")
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.secondary)
+          ForEach(projectWindows) { window in
+            Button {
+              activateWindow(window)
+            } label: {
+              HStack(spacing: 4) {
+                Text(window.applicationName)
+                  .fontWeight(.medium)
+                Text(window.title)
+                  .lineLimit(1)
+                  .truncationMode(.middle)
+                  .foregroundStyle(.secondary)
+              }
+              .font(.caption)
+              .padding(.horizontal, 8)
+              .padding(.vertical, 4)
+              .frame(maxWidth: 220)
+              .background(
+                Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+              .overlay(
+                RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .help("切换到 \(window.applicationName) — \(window.title)")
+          }
+        }
       }
     }
   }
 
-  private var sourceFilter: some View {
-    Picker("来源", selection: $model.source) {
-      Text("全部来源").tag(nil as WorkSource?)
-      ForEach(WorkSource.allCases, id: \.rawValue) { source in
-        Text(source.rawValue).tag(Optional(source))
+  private func sourceChips(sources: [WorkSource]) -> some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 6) {
+        filterChip(title: "全部来源", count: nil, selected: model.source == nil) {
+          model.source = nil
+        }
+        ForEach(sources, id: \.rawValue) { source in
+          filterChip(title: source.rawValue, count: nil, selected: model.source == source) {
+            model.source = model.source == source ? nil : source
+          }
+        }
       }
     }
   }
 
-  private var periodFilter: some View {
-    Picker("时间", selection: $model.period) {
-      ForEach(Array(WorkPeriod.allCases), id: \.rawValue) { period in
-        Text(period.rawValue).tag(period)
+  private func filterChip(
+    title: String, count: Int?, selected: Bool, action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      HStack(spacing: 4) {
+        Text(title)
+        if let count {
+          Text("\(count)")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(selected ? Color.accentColor : .secondary)
+        }
       }
+      .font(.caption.weight(selected ? .semibold : .regular))
+      .padding(.horizontal, 9)
+      .padding(.vertical, 4)
+      .foregroundStyle(selected ? Color.accentColor : Color.primary)
+      .background(
+        selected ? Color.accentColor.opacity(0.14) : Color(nsColor: .controlBackgroundColor),
+        in: Capsule()
+      )
+      .overlay(
+        Capsule().strokeBorder(
+          selected ? Color.accentColor.opacity(0.35) : .primary.opacity(0.08)))
     }
+    .buttonStyle(.plain)
   }
 
-  private var hasFilters: Bool {
+  private var hasActiveFilters: Bool {
     model.project != nil || model.source != nil || !model.query.isEmpty
-      || model.period != .all
+      || model.period != .all || model.attentionFilter != nil
   }
 
   private func clearFilters() {
@@ -204,25 +470,39 @@ struct WorkCenterView: View {
     model.source = nil
     model.query = ""
     model.period = .all
+    model.attentionFilter = nil
   }
 
   @ViewBuilder
   private func workList(wide: Bool) -> some View {
-    if model.section == .snoozed {
+    if model.destination == .snoozed {
       deferredList(wide: wide)
     } else {
       ZStack {
         // Keep this List mounted beneath compact details so returning retains its scroll position.
         List(selection: $model.selection) {
-          ForEach(model.items, id: \.key) { item in
-            workRow(item)
-              .tag(item.key)
-              .contentShape(Rectangle())
-              .onTapGesture {
-                model.selection = item.key
-                if !wide { showsDetail = true }
+          ForEach(model.groupedItems) { group in
+            Section {
+              ForEach(group.items, id: \.key) { item in
+                workRow(item)
+                  .tag(item.key)
+                  .contentShape(Rectangle())
+                  .onTapGesture {
+                    model.selection = item.key
+                    if !wide { showsDetail = true }
+                  }
+                  .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
               }
-              .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
+            } header: {
+              HStack {
+                Text(group.title)
+                Spacer()
+                Text("\(group.items.count)")
+                  .monospacedDigit()
+              }
+              .font(.caption.weight(.semibold))
+              .foregroundStyle(.secondary)
+            }
           }
         }
         .listStyle(.inset)
@@ -231,16 +511,16 @@ struct WorkCenterView: View {
         }
         if model.items.isEmpty {
           VStack(spacing: 12) {
-            Image(systemName: "tray")
+            Image(systemName: emptySymbol)
               .font(.system(size: 30, weight: .light))
               .foregroundStyle(.secondary)
-            Text("没有符合条件的工作")
+            Text(emptyTitle)
               .font(.headline)
-            Text("试试其他视图或调整筛选。可用内容也受下方覆盖范围影响。")
+            Text(emptySubtitle)
               .font(.callout)
               .foregroundStyle(.secondary)
               .multilineTextAlignment(.center)
-            if hasFilters {
+            if hasActiveFilters {
               Button("清除筛选", action: clearFilters)
             }
           }
@@ -250,7 +530,32 @@ struct WorkCenterView: View {
         }
       }
     }
+  }
 
+  private var emptySymbol: String {
+    switch model.destination {
+    case .needsAttention: "checkmark.circle"
+    case .running: "play.slash"
+    default: "tray"
+    }
+  }
+
+  private var emptyTitle: String {
+    if hasActiveFilters { return "没有符合条件的工作" }
+    switch model.destination {
+    case .needsAttention: return "目前没有需要你介入的事项"
+    case .running: return "当前没有运行中的 Agent"
+    default: return "暂无工作记录"
+    }
+  }
+
+  private var emptySubtitle: String {
+    if hasActiveFilters { return "试试清除筛选或切换左侧视图。可用内容也受下方覆盖范围影响。" }
+    switch model.destination {
+    case .needsAttention: return "可以在左侧查看「运行中」或具体项目。可用内容受下方覆盖范围影响。"
+    case .running: return "有新的执行中会话时会自动出现在这里。"
+    default: return "请确认相关来源已开启，或查看下方覆盖范围。"
+    }
   }
 
   private func deferredList(wide: Bool) -> some View {
@@ -290,12 +595,34 @@ struct WorkCenterView: View {
   }
 
   private func workRow(_ item: WorkItem) -> some View {
-    VStack(alignment: .leading, spacing: 7) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(item.project.isEmpty ? "项目未知" : item.project)
-          .font(.caption.weight(.medium))
-          .lineLimit(1)
-          .truncationMode(.middle)
+    let inProjectView: Bool =
+      if case .project = model.destination { true } else { false }
+    let contextText: String = {
+      if inProjectView {
+        if let branch = item.gitBranch, !branch.isEmpty { return branch }
+        if let workspace = item.workspaces.first, !workspace.isEmpty {
+          return abbreviatedPath(workspace)
+        }
+        return ""
+      }
+      return item.project.isEmpty ? "项目未知" : item.project
+    }()
+
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text(item.source.rawValue)
+          .font(.caption2.weight(.semibold))
+          .padding(.horizontal, 6)
+          .padding(.vertical, 1.5)
+          .foregroundStyle(.secondary)
+          .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+        if !contextText.isEmpty {
+          Text(contextText)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
         Spacer(minLength: 8)
         Text(item.updated, style: .relative)
           .font(.caption)
@@ -308,18 +635,28 @@ struct WorkCenterView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       HStack(spacing: 6) {
         statusBadge(item.factStatus)
-        if item.personalState != .none {
-          Text(item.personalState.label).font(.caption2).foregroundStyle(.secondary)
+        if let stalledText = stalledLabel(for: item) {
+          Text(stalledText)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.orange)
         }
         if item.status == .possible {
           Text("Jev 推断")
             .font(.caption2)
             .foregroundStyle(.orange)
         }
-        Spacer(minLength: 4)
-        Text(item.source.rawValue)
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        if item.personalState != .none {
+          Text(item.personalState.label)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+        }
+        if let reason = item.statusReason, !reason.isEmpty {
+          Text("· " + reason)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 0)
       }
     }
     .padding(.vertical, 2)
@@ -341,102 +678,120 @@ struct WorkCenterView: View {
           .keyboardShortcut(.escape, modifiers: [])
           Spacer()
         }
-        .padding(16)
+        .padding(14)
         Divider()
       }
-      if let record = model.selectedDeferred, model.section == .snoozed {
+      if let record = model.selectedDeferred, model.destination == .snoozed {
         deferredDetail(record)
       } else if let item = model.selected {
+        let taskKey = "\(item.key)|\(item.updated.timeIntervalSince1970)|\(item.factStatus.rawValue)"
         ScrollView {
-          VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 12) {
-              Text(item.source.rawValue)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+          VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+              HStack(spacing: 8) {
+                Text(item.source.rawValue)
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(.secondary)
+                if !item.project.isEmpty {
+                  Text("·")
+                    .foregroundStyle(.tertiary)
+                  Text(item.project)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                }
+                if let branch = item.gitBranch, !branch.isEmpty {
+                  Text(branch)
+                    .font(.caption2.monospaced())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                    .foregroundStyle(.secondary)
+                }
+              }
               Text(item.title.isEmpty ? "未命名会话" : item.title)
-                .font(.title2.weight(.semibold))
+                .font(.title3.weight(.semibold))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
               HStack(spacing: 8) {
                 statusBadge(item.factStatus)
+                if let stalledText = stalledLabel(for: item) {
+                  Label(stalledText, systemImage: "hourglass")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+                }
                 if item.status == .possible {
                   Label("Jev · 可能需回复", systemImage: "sparkles")
                     .font(.caption)
                     .foregroundStyle(.orange)
                 }
+                if item.personalState != .none {
+                  Text(item.personalState.label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
               }
             }
-            detailCard("关注原因", symbol: "scope") {
-              Text(attentionReason(item))
-                .font(.callout)
-                .textSelection(.enabled)
-              if item.status == .possible {
-                Text("Jev 的推断独立于来源事实，需结合会话确认。")
-                  .font(.caption)
-                  .foregroundStyle(.secondary)
-              }
-            }
-            detailCard("个人处置", symbol: "clock") {
-              personalActions(item)
-            }
-            detailCard("来源与依据", symbol: "doc.text.magnifyingglass") {
-              metadata("事实状态", value: factLabel(item.factStatus))
-              metadata("项目", value: item.project.isEmpty ? "项目未知" : item.project)
-              metadata("来源", value: item.source.rawValue)
-              metadata("更新时间", value: item.updated.formatted(date: .abbreviated, time: .standard))
-              metadata("会话标识", value: item.id)
-              if let reply = item.reply,
-                !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-              {
-                Divider().padding(.vertical, 4)
-                Text("可用回复摘录")
-                  .font(.caption.weight(.semibold))
-                  .foregroundStyle(.secondary)
-                Text(reply)
+
+            inlineActionBar(item)
+
+            if let blocker = currentBlocker(for: item) {
+              detailCard("阻塞 / 报错原因", symbol: "exclamationmark.triangle", accent: .orange) {
+                Text(blocker)
                   .font(.callout)
                   .textSelection(.enabled)
+                  .fixedSize(horizontal: false, vertical: true)
               }
             }
+
+            recentOutputCard(item: item, taskKey: taskKey)
+
             if item.source == .bosun {
               WorkAssociationView(task: item, open: open)
             }
-            detailCard("定位能力", symbol: "arrow.up.forward.app") {
-              Text(
-                item.url == nil
-                  ? "仅可打开来源应用，无法直接定位这条会话。"
-                  : "可通过来源提供的链接进入；实际定位由来源应用处理。"
-              )
-              .font(.callout)
-              .foregroundStyle(.secondary)
-            }
-            detailCard("覆盖范围", symbol: "info.circle") {
-              Text(coverageText)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-            }
+
+            locationAndWindowsCard(for: item)
           }
-          .frame(maxWidth: 680, alignment: .leading)
+          .frame(maxWidth: 700, alignment: .leading)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(24)
+          .padding(22)
         }
         .id(item.key)
+        .task(id: taskKey) {
+          detail = nil
+          loadedDetailID = nil
+          let snapshotItem = item
+          let worker = Task.detached(priority: .utility) {
+            WorkDetailLoader.load(for: snapshotItem)
+          }
+          let loaded = await withTaskCancellationHandler {
+            await worker.value
+          } onCancel: {
+            worker.cancel()
+          }
+          guard !Task.isCancelled else { return }
+          detail = loaded
+          loadedDetailID = taskKey
+        }
         Divider()
         HStack {
-          Text(item.url == nil ? "仅打开应用（自动复制会话标题）" : "通过来源链接进入")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          Text(
+            item.url == nil
+              ? "未提供会话直达链接，点击将打开 \(item.source.rawValue) 并复制标题"
+              : "支持直达链接定位（\(item.url?.scheme ?? "")://）"
+          )
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .truncationMode(.middle)
           Spacer(minLength: 12)
           Button {
             open(item)
           } label: {
-            Label(
-              item.url == nil ? "打开 \(item.source.rawValue)" : "进入来源",
-              systemImage: "arrow.up.forward")
+            Label(primaryOpenLabel(for: item), systemImage: "arrow.up.forward")
           }
           .buttonStyle(.borderedProminent)
         }
-        .padding(16)
+        .padding(14)
       } else {
         VStack(spacing: 12) {
           Image(systemName: "rectangle.and.text.magnifyingglass")
@@ -444,7 +799,7 @@ struct WorkCenterView: View {
             .foregroundStyle(.tertiary)
           Text("选择一条工作")
             .font(.headline)
-          Text("查看关注原因、来源事实和可用定位操作。")
+          Text("查看最近输出、报错原因、工作区路径和关联窗口。")
             .font(.callout)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
@@ -453,6 +808,200 @@ struct WorkCenterView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
+  }
+
+  private func currentBlocker(for item: WorkItem) -> String? {
+    if let err = detail?.errorMessage, !err.isEmpty { return err }
+    if let reason = item.statusReason, !reason.isEmpty { return reason }
+    return nil
+  }
+
+  @ViewBuilder
+  private func recentOutputCard(item: WorkItem, taskKey: String) -> some View {
+    let isLoaded = loadedDetailID == taskKey
+    if !isLoaded {
+      detailCard("最近输出", symbol: "text.bubble") {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("正在读取最近输出…")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+      }
+    } else if let excerpt = detail?.excerpt, !excerpt.isEmpty {
+      detailCard(detail?.excerptLabel ?? "最近输出", symbol: "text.bubble") {
+        Text(excerpt)
+          .font(.callout)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    } else if currentBlocker(for: item) == nil, item.source != .bosun {
+      detailCard("最近输出", symbol: "text.bubble") {
+        Text(detail?.note ?? "暂无可读的最近输出。")
+          .font(.callout)
+          .foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  private func inlineActionBar(_ item: WorkItem) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Button {
+          open(item)
+        } label: {
+          Label(primaryOpenLabel(for: item), systemImage: "arrow.up.forward")
+        }
+        .buttonStyle(.borderedProminent)
+
+        if let clue = WorkItemOpener.clipboardClue(for: item) {
+          Button {
+            copyToClipboard(clue)
+          } label: {
+            Label("复制标题", systemImage: "doc.on.doc")
+          }
+        }
+
+        if item.needsPersonalAttention {
+          Button("标记已查看") { model.markViewed(item) }
+            .disabled(item.requestKey == nil || !model.supportsPersonalActions)
+          Menu("稍后处理") {
+            Button("15 分钟后") { model.snooze(item, until: Date().addingTimeInterval(900)) }
+            Button("1 小时后") { model.snooze(item, until: Date().addingTimeInterval(3600)) }
+            Button("明天此时") { model.snooze(item, until: Date().addingTimeInterval(86400)) }
+          }
+          .disabled(item.requestKey == nil || !model.supportsPersonalActions)
+        }
+      }
+      if item.needsPersonalAttention, item.requestKey == nil {
+        Text("来源未提供稳定请求版本，暂不能保存“已查看”或“稍后处理”。")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      if !model.actionMessage.isEmpty {
+        Text(model.actionMessage)
+          .font(.callout)
+          .foregroundStyle(.red)
+      }
+    }
+  }
+
+  private func locationAndWindowsCard(for item: WorkItem) -> some View {
+    let paths = displayPaths(for: item)
+    let windows = model.relatedWindows(for: item)
+    return detailCard("位置与关联窗口", symbol: "folder") {
+      if !paths.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("工作区路径")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          ForEach(paths, id: \.self) { path in
+            HStack(spacing: 8) {
+              Text(abbreviatedPath(path))
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+              Spacer(minLength: 4)
+              Button {
+                copyToClipboard(path)
+              } label: {
+                Image(systemName: "doc.on.doc")
+                  .font(.caption)
+              }
+              .buttonStyle(.borderless)
+              .help("复制完整路径")
+            }
+          }
+        }
+      }
+
+      HStack(spacing: 18) {
+        metadata("更新时间", value: item.updated.formatted(date: .abbreviated, time: .standard))
+        metadata("标识", value: item.nativeID)
+      }
+
+      if !windows.isEmpty {
+        Divider().padding(.vertical, 2)
+        Text("同项目已开窗口")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        VStack(spacing: 6) {
+          ForEach(windows) { window in
+            Button {
+              activateWindow(window)
+            } label: {
+              HStack(spacing: 8) {
+                Image(systemName: "macwindow")
+                  .foregroundStyle(.secondary)
+                Text(window.applicationName)
+                  .font(.caption.weight(.medium))
+                Text(window.title)
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                  .lineLimit(1)
+                  .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text("切换")
+                  .font(.caption2)
+                  .foregroundStyle(Color.accentColor)
+              }
+              .padding(.horizontal, 10)
+              .padding(.vertical, 7)
+              .background(
+                Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+              .overlay(
+                RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+    }
+  }
+
+  private func primaryOpenLabel(for item: WorkItem) -> String {
+    if item.url != nil {
+      return item.source == .bosun ? "进入任务" : "直达会话"
+    }
+    return "打开 \(item.source.rawValue)"
+  }
+
+  private func displayPaths(for item: WorkItem) -> [String] {
+    var seen = Set<String>()
+    var result: [String] = []
+    for raw in item.workspaces {
+      let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !clean.isEmpty else { continue }
+      let path = WorkAssociationWorkspace.localURL(clean)?.path ?? clean
+      if seen.insert(path).inserted {
+        result.append(path)
+      }
+    }
+    return result
+  }
+
+  private func abbreviatedPath(_ path: String) -> String {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    if path == home { return "~" }
+    if path.hasPrefix(home + "/") {
+      return "~" + String(path.dropFirst(home.count))
+    }
+    return path
+  }
+
+  private func copyToClipboard(_ text: String) {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(text, forType: .string)
+  }
+
+  private func stalledLabel(for item: WorkItem) -> String? {
+    guard item.isStalledRunning() else { return nil }
+    let minutes = max(1, Int(Date().timeIntervalSince(item.updated) / 60))
+    if minutes >= 60 {
+      return "已静止 \(minutes / 60) 小时+"
+    }
+    return "已静止 \(minutes) 分钟"
   }
 
   private func deferredDetail(_ record: WorkPersonalRecord) -> some View {
@@ -491,46 +1040,24 @@ struct WorkCenterView: View {
     }
   }
 
-  private func personalActions(_ item: WorkItem) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      if item.personalState != .none {
-        Text(item.personalState.label).font(.callout)
-      }
-      if item.needsPersonalAttention {
-        HStack(spacing: 12) {
-          Button("标记已查看") { model.markViewed(item) }
-          Menu("稍后处理") {
-            Button("15 分钟后") { model.snooze(item, until: Date().addingTimeInterval(900)) }
-            Button("1 小时后") { model.snooze(item, until: Date().addingTimeInterval(3600)) }
-            Button("明天此时") { model.snooze(item, until: Date().addingTimeInterval(86400)) }
-          }
-        }
-        .disabled(item.requestKey == nil || !model.supportsPersonalActions)
-        if item.requestKey == nil {
-          Text("来源未提供稳定请求版本，暂不能保存这次请求的个人状态。")
-            .font(.caption).foregroundStyle(.secondary)
-        }
-      }
-      Text("已查看仍保留待答复事实；稍后处理只影响本机当前待办。")
-        .font(.caption).foregroundStyle(.secondary)
-      if !model.actionMessage.isEmpty {
-        Text(model.actionMessage).font(.callout).foregroundStyle(.red)
-      }
-    }
-  }
-
   private func detailCard<Content: View>(
-    _ title: String, symbol: String, @ViewBuilder content: () -> Content
+    _ title: String, symbol: String, accent: Color? = nil, @ViewBuilder content: () -> Content
   ) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 10) {
       Label(title, systemImage: symbol)
         .font(.subheadline.weight(.semibold))
+        .foregroundStyle(accent ?? .primary)
       content()
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(16)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.05)))
+    .padding(15)
+    .background(
+      (accent?.opacity(0.06) ?? Color(nsColor: .controlBackgroundColor)),
+      in: RoundedRectangle(cornerRadius: 12)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 12).strokeBorder(
+        accent?.opacity(0.28) ?? .primary.opacity(0.05)))
   }
 
   private func metadata(_ label: String, value: String) -> some View {
@@ -601,34 +1128,6 @@ struct WorkCenterView: View {
     case .review, .unread: .accentColor
     case .running: .green
     case .ended, .unknown: .secondary
-    }
-  }
-
-  private func attentionReason(_ item: WorkItem) -> String {
-    if item.status == .possible {
-      return "Jev 推断这条会话可能需要你回复。来源事实状态为“\(factLabel(item.factStatus))”。"
-    }
-    switch item.factStatus {
-    case .waiting: return "来源报告正在等待你回答。"
-    case .blocked: return "来源报告工作受阻，需要你介入。"
-    case .review: return "来源报告这项工作待验收。"
-    case .unread: return "工作已结束，结果尚未阅读。"
-    case .running: return "来源报告工作仍在运行。"
-    case .ended: return "来源报告工作已结束。"
-    case .unknown: return "来源未提供可确认的状态，请进入来源核实。"
-    case .possible: return "这条会话可能需要回复，请进入来源核实。"
-    }
-  }
-
-  private func sectionSymbol(_ section: WorkCenterSection) -> String {
-    switch section {
-    case .attention: "person.crop.circle.badge.exclamationmark"
-    case .possible: "bubble.left.and.bubble.right"
-    case .review: "checkmark.seal"
-    case .unread: "envelope.badge"
-    case .running: "play.circle"
-    case .sessions: "square.stack"
-    case .snoozed: "clock"
     }
   }
 }

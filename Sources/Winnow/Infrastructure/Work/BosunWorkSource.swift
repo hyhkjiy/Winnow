@@ -102,7 +102,8 @@ enum BosunWorkSource {
         guard !email.isEmpty, matchesEmail(owner, email) else { continue }
         let workBlock = fields["work_block"].flatMap(children)
         // 与 Bosun 原生收件箱一致：交接/验收回执不替代任务的显式 work_block。
-        let blocked = scalar(workBlock?["reason"]).map { !$0.isEmpty } == true
+        let blockReason = scalar(workBlock?["reason"])?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let blocked = blockReason.map { !$0.isEmpty } == true
         guard query != nil || blocked || status == "in_review" else { continue }
         let item = WorkItem(
           source: .bosun, id: "bosun:\(checkout):\(id)", project: name,
@@ -119,7 +120,8 @@ enum BosunWorkSource {
             ? scalar(workBlock?["since"]).map { "block:\($0)" }
             : (status == "in_review"
               ? reviewRequestID(file: file, id: id, version: scalar(fields["version"]).flatMap(Int.init))
-              : nil), workspaces: [repository.path])
+              : nil), workspaces: [repository.path],
+          statusReason: blocked ? blockReason : nil)
         if query?.matches(item) != false { items.append(item) }
       }
       if !reasons.isEmpty {

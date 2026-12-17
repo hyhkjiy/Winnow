@@ -5,7 +5,11 @@ import SwiftUI
 final class WorkCenterWindowController: NSWindowController {
   let model = WorkCenterModel()
 
-  init(open: @escaping (WorkItem) -> Void) {
+  init(
+    open: @escaping (WorkItem) -> Void,
+    activateWindow: @escaping (WindowItem) -> Void = { _ in },
+    refresh: @escaping () -> Void = {}
+  ) {
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1060, height: 640),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
@@ -13,7 +17,9 @@ final class WorkCenterWindowController: NSWindowController {
     window.title = "Winnow 工作中心"
     window.isReleasedWhenClosed = false
     super.init(window: window)
-    let host = NSHostingController(rootView: WorkCenterView(model: model, open: open))
+    let host = NSHostingController(
+      rootView: WorkCenterView(
+        model: model, open: open, activateWindow: activateWindow, refresh: refresh))
     host.sizingOptions = []
     window.contentViewController = host
     window.contentMinSize = NSSize(width: 460, height: 420)

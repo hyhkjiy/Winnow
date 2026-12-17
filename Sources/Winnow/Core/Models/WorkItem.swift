@@ -82,6 +82,17 @@ struct WorkItem: Equatable, Sendable {
   var factStatus: WorkStatus { observedStatus ?? status }
 
   var workspaces: [String] = []
+  var statusReason: String? = nil
+  var gitBranch: String? = nil
+
+  var isActionableAttention: Bool {
+    factStatus == .waiting || factStatus == .blocked || status == .possible
+      || factStatus == .review || factStatus == .unread || hasUnreadResult
+  }
+
+  func isStalledRunning(at now: Date = Date(), threshold: TimeInterval = 300) -> Bool {
+    factStatus == .running && now.timeIntervalSince(updated) >= threshold
+  }
 
   var nativeID: String {
     source == .bosun ? String(id.split(separator: ":").last ?? Substring(id)) : id

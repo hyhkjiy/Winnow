@@ -77,4 +77,82 @@ final class WorkCenterTests: XCTestCase {
       XCTAssertEqual(center.model.query, "a")
     }
   }
+
+  func testDefaultNeedsAttentionMergesActionableItemsAndAttentionFilterSubsets() async {
+    let model = WorkCenterModel()
+    let now = Date()
+    var possible = item("p", .possible)
+    possible.observedStatus = .unread
+    let items = [
+      WorkItem(source: .codex, id: "w", project: "A", title: "Wait", status: .waiting, updated: now.addingTimeInterval(-30)),
+      WorkItem(source: .bosun, id: "b", project: "A", title: "Block", status: .blocked, updated: now.addingTimeInterval(-20)),
+      possible,
+      WorkItem(source: .bosun, id: "r", project: "A", title: "Review", status: .review, updated: now.addingTimeInterval(-10)),
+      WorkItem(source: .openCode, id: "u", project: "A", title: "Unread", status: .unread, updated: now),
+      WorkItem(source: .codex, id: "run", project: "A", title: "Run", status: .running, updated: now),
+    ]
+    model.replace(items, warning: "", disabled: [])
+    XCTAssertEqual(model.destination, .needsAttention)
+    XCTAssertNil(model.attentionFilter)
+    XCTAssertEqual(model.items.map(\.id), ["b", "w", "p", "r", "u"])
+    XCTAssertEqual(model.groupedItems.map(\.title), ["受阻与等你", "可能需回复", "待验收", "未读结果"])
+    XCTAssertEqual(model.attentionTotalCount, 5)
+    XCTAssertEqual(model.blockedTotalCount, 2)
+
+    model.attentionFilter = .review
+    XCTAssertEqual(model.items.map(\.id), ["r"])
+    model.attentionFilter = .attention
+    XCTAssertEqual(model.items.map(\.id), ["w", "b"])
+  }
+
+  func testProjectAggregationMultiWorkspaceAndStalledRunningAndWindowMatching() async throws {
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let repoA = temp.appendingPathComponent("alpha")
+    let repoB = temp.appendingPathComponent("beta")
+    try FileManager.default.createDirectory(at: repoA.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: repoB, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: temp) }
+
+    let now = Date()
+    let codexA = WorkItem(
+      source: .codex, id: "c1", project: "alpha", title: "Codex A", status: .blocked,
+      updated: now.addingTimeInterval(-10), workspaces: [repoA.path])
+    let bosunA = WorkItem(
+      source: .bosun, id: "bosun:alpha:T-1", project: "alpha", title: "Bosun A", status: .review,
+      updated: now.addingTimeInterval(-5), workspaces: [repoA.path], statusReason: "需要验收")
+    let agMulti = WorkItem(
+      source: .antigravity, id: "ag1", project: "alpha", title: "Multi AG", status: .running,
+      updated: now.addingTimeInterval(-600), workspaces: [repoA.absoluteURL.absoluteString, repoB.absoluteURL.absoluteString])
+    let openCodeB = WorkItem(
+      source: .openCode, id: "ses_b", project: "beta", title: "OC B", status: .running,
+      updated: now.addingTimeInterval(-20), workspaces: [repoB.path])
+
+    let model = WorkCenterModel()
+    model.replace([codexA, bosunA, agMulti, openCodeB], warning: "", disabled: [])
+    XCTAssertEqual(model.stalledRunningCount, 1)
+
+    model.openDestination(.running)
+    XCTAssertEqual(model.groupedItems.map(\.id), ["stalled", "active"])
+    XCTAssertEqual(model.items.map(\.id), ["ag1", "ses_b"])
+
+    let alphaSummary = try XCTUnwrap(model.projectSummaries.first { $0.name == "alpha" })
+    let betaSummary = try XCTUnwrap(model.projectSummaries.first { $0.name == "beta" })
+    XCTAssertEqual(alphaSummary.attentionCount, 2)
+    XCTAssertEqual(alphaSummary.runningCount, 1)
+    XCTAssertEqual(alphaSummary.stalledCount, 1)
+    XCTAssertEqual(alphaSummary.totalCount, 3)
+    XCTAssertEqual(betaSummary.totalCount, 2)
+
+    model.openDestination(.project(alphaSummary.id))
+    XCTAssertEqual(Set(model.items.map(\.id)), Set(["c1", "bosun:alpha:T-1", "ag1"]))
+    XCTAssertEqual(model.groupedItems.map(\.id), ["project-attention", "project-running"])
+
+    let windows = [
+      WindowItem(processIdentifier: 1, applicationBundleIdentifier: "com.microsoft.VSCode", applicationName: "Code", title: "alpha — WorkCenterView.swift"),
+      WindowItem(processIdentifier: 2, applicationBundleIdentifier: "com.microsoft.VSCode", applicationName: "Code", title: "alphabet — notes.md"),
+      WindowItem(processIdentifier: 3, applicationBundleIdentifier: Bundle.main.bundleIdentifier, applicationName: "Winnow", title: "alpha Winnow"),
+    ]
+    model.replaceWindows(windows)
+    XCTAssertEqual(model.activeProjectWindows.map(\.title), ["alpha — WorkCenterView.swift"])
+  }
 }

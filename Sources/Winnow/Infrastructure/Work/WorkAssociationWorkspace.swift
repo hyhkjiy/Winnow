@@ -17,6 +17,19 @@ enum WorkAssociationWorkspace {
     return url.standardizedFileURL.resolvingSymlinksInPath()
   }
 
+  static func repositoryRoot(for value: String) -> URL? {
+    guard let url = localURL(value) else { return nil }
+    return repositoryRoot(for: url)
+  }
+
+  static func repositoryRoot(for url: URL) -> URL {
+    let standardized = url.standardizedFileURL.resolvingSymlinksInPath()
+    if let git = gitDirectory(standardized) {
+      return git.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+    }
+    return standardized
+  }
+
   static func matches(task: WorkItem, session: WorkItem) -> Bool {
     let expected = task.workspaces.compactMap(localURL)
     let actual = session.workspaces.compactMap(localURL)

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 @MainActor
 final class WorkNavigation: NSObject {
@@ -10,6 +11,7 @@ final class WorkNavigation: NSObject {
   private let index: WorkIndex
   private let nextKey = GlobalHotKeyManager(identifier: 2)
   private var center: WorkCenterWindowController?
+  private var windowsObserver: AnyCancellable?
   private var timer: Timer?
   private let notice = WorkNavigationNoticeController()
   private var externalOrigin: WorkNavigationOrigin?
@@ -40,6 +42,9 @@ final class WorkNavigation: NSObject {
   func start() {
     session.showWorkCenter = { [weak self] in self?.showAll() }
     session.onWorkChanged = { [weak self] in self?.updateCenter() }
+    windowsObserver = session.$allWindows.sink { [weak self] windows in
+      self?.center?.model.replaceWindows(windows)
+    }
     overlay.onShowWork = { [weak self] in self?.index.refresh() }
     overlay.onOpenWork = { [weak self] work in self?.open(work) }
     nextKey.onPressed = { [weak self] in self?.next() }
@@ -53,6 +58,8 @@ final class WorkNavigation: NSObject {
 
   func stop() {
     timer?.invalidate()
+    windowsObserver?.cancel()
+    windowsObserver = nil
     nextKey.unregister()
     notice.close()
   }
@@ -147,16 +154,39 @@ final class WorkNavigation: NSObject {
     rememberExternalOrigin()
     if overlay.isVisible { overlay.hide() }
     if center == nil {
-      center = WorkCenterWindowController { [weak self] item in self?.open(item) }
+      center = WorkCenterWindowController(
+        open: { [weak self] item in self?.open(item) },
+        activateWindow: { [weak self] window in self?.activateWindow(window) },
+        refresh: { [weak self] in self?.refreshAll() })
       center?.model.bind(to: index)
     }
+    center?.model.replaceWindows(session.allWindows)
     updateCenter()
     center?.show()
+    refreshAll()
+  }
+
+  private func refreshAll() {
     index.refresh()
+    overlay.requestRefresh()
+  }
+
+  private func activateWindow(_ window: WindowItem) {
+    Task { [environment] in
+      do {
+        try await environment.windowActivator.activate(window)
+      } catch {
+        PrivacyLogger.windowFailure(
+          processIdentifier: window.processIdentifier,
+          code: -1
+        )
+      }
+    }
   }
 
   private func updateCenter() {
     updateSummary()
+    center?.model.replaceWindows(session.allWindows)
     center?.model.replace(
       index.allItems, warning: session.workWarning,
       disabled: WorkSource.allCases.filter { !index.enabled($0) })

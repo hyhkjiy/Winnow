@@ -220,11 +220,49 @@ final class OpenCodeWorkSourceTests: XCTestCase {
     let time = Int(Date().timeIntervalSince1970 * 1000) - 1000
     try idle(time: time, viewed: time - 1)
     try execute("UPDATE session_v2 SET time_busy = \(time + 1)")
-    XCTAssertEqual(
-      try OpenCodeWorkSource.load(home: home, includeReplies: true).first?.status, .unknown)
+    let running = try XCTUnwrap(OpenCodeWorkSource.load(home: home, includeReplies: true).first)
+    XCTAssertEqual(running.status, .running)
+    XCTAssertNil(running.reply)
     try execute("UPDATE session_v2 SET time_busy = 1, time_idle = \(time - 1)")
     XCTAssertEqual(
       try OpenCodeWorkSource.load(home: home, includeReplies: true).first?.status, .unknown)
+  }
+
+  func testSessionURLAndProjectWorktreeAndSuspendedState() throws {
+    XCTAssertEqual(
+      OpenCodeWorkSource.sessionURL(for: "ses_d9c1ac144")?.absoluteString,
+      "opencode://session/ses_d9c1ac144")
+    XCTAssertNil(OpenCodeWorkSource.sessionURL(for: "s"))
+    XCTAssertNil(OpenCodeWorkSource.sessionURL(for: "ses_bad/path"))
+    XCTAssertNil(OpenCodeWorkSource.sessionURL(for: "ses..bad"))
+
+    try execute(
+      """
+      CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT NOT NULL, name TEXT);
+      ALTER TABLE session_v2 ADD COLUMN project_id TEXT;
+      ALTER TABLE session_v2 ADD COLUMN time_suspended INTEGER;
+      INSERT INTO project VALUES ('p1', '/repo/bahoudu', 'bahoudu');
+      """)
+    let nowMs = Int(Date().timeIntervalSince1970 * 1000)
+    try execute(
+      """
+      INSERT INTO session_v2 (id, project_id, directory, title, time_updated, time_busy, time_idle, time_suspended)
+      VALUES
+        ('ses_active123', 'p1', '/Users/test/.local/share/opencode/worktree/abc/tidy-lagoon', 'Worktree Run', \(nowMs), \(nowMs - 5000), \(nowMs - 20000), NULL),
+        ('ses_suspended1', 'p1', '/repo/bahoudu', 'Suspended', \(nowMs - 1000), \(nowMs - 5000), NULL, \(nowMs - 4000)),
+        ('ses_stale12345', 'p1', '/repo/bahoudu', 'Stale Busy', \(nowMs - 4_000_000), \(nowMs - 4_000_000), NULL, NULL);
+      """)
+    let items = try OpenCodeWorkSource.load(home: home, includeReplies: false)
+    let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+    XCTAssertEqual(byID["ses_active123"]?.status, .running)
+    XCTAssertEqual(byID["ses_active123"]?.project, "bahoudu")
+    XCTAssertEqual(
+      byID["ses_active123"]?.url?.absoluteString, "opencode://session/ses_active123")
+    XCTAssertEqual(
+      byID["ses_active123"]?.workspaces,
+      ["/Users/test/.local/share/opencode/worktree/abc/tidy-lagoon", "/repo/bahoudu"])
+    XCTAssertEqual(byID["ses_suspended1"]?.status, .unknown)
+    XCTAssertEqual(byID["ses_stale12345"]?.status, .unknown)
   }
 
   func testFailedAndInterruptedIdleDoNotExposeOldReply() throws {

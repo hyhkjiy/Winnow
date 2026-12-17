@@ -77,7 +77,9 @@ final class BosunWorkSourceTests: XCTestCase {
     XCTAssertEqual(items.count, 2)
     XCTAssertEqual(items.first(where: { $0.id.hasSuffix(":review") })?.title, "验收: 修复 '引号'")
     XCTAssertEqual(items.first(where: { $0.id.hasSuffix(":review") })?.status, .review)
+    XCTAssertNil(items.first(where: { $0.id.hasSuffix(":review") })?.statusReason)
     XCTAssertEqual(items.first(where: { $0.id.hasSuffix(":blocked") })?.status, .blocked)
+    XCTAssertEqual(items.first(where: { $0.id.hasSuffix(":blocked") })?.statusReason, "等待授权")
     for item in items {
       XCTAssertEqual(item.source, .bosun)
       XCTAssertNil(item.reply)
