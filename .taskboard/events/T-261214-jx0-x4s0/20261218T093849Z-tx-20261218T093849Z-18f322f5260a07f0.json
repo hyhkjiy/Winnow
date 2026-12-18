@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "transaction_id": "tx-20261218T093849Z-18f322f5260a07f0",
+  "task_id": "T-261214-jx0-x4s0",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "human",
+    "id": "hyhkjiy@163.com",
+    "display_name": "james",
+    "email": "hyhkjiy@163.com"
+  },
+  "occurred_at": "2026-12-18T17:38:49+08:00",
+  "note": "勾选验收项 AC-1",
+  "before_version": 6,
+  "after_version": 7,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "在真实桌面会话分别触发等待输入、审批、普通结束和解除，逐例对照原界面与可观察信号，记录线程和请求身份是否足够去重及撤销。",
+          "evidence_required": true,
+          "blocked_reason": "缺输入/审批/解除的真实桌面可控样本及原界面对照，完成信号不足以证明请求级去重和撤销。",
+          "missing_capabilities": [
+            "codex_ui_observation",
+            "controlled_desktop_wait_fixtures"
+          ],
+          "unblock_hint": "准备无真实授权副作用的测试夹具并提供原界面核验。"
+        },
+        {
+          "id": "AC-2",
+          "text": "验证观察端晚启动、重连和同项目多线程情形，说明哪些状态可恢复、哪些无法确定，并给出可复核的限制依据。",
+          "evidence_required": true,
+          "blocked_reason": "只验证工具调用层晚接入与游标重放；未验证传输断线/应用重启及多线程等待请求恢复。",
+          "missing_capabilities": [
+            "controlled_desktop_wait_fixtures"
+          ],
+          "unblock_hint": "在可控多线程等待场景补做断线重连、晚启动的权威快照对照。"
+        },
+        {
+          "id": "AC-3",
+          "text": "对两个同名或相近标题的有效线程和一个失效标识执行跳转，记录实际目标与预期、错误表现及能否程序化确认。",
+          "evidence_required": true,
+          "blocked_reason": "UI 安全限制无法核验落点，未具备两个相近标题测试线程和失效标识场景。",
+          "missing_capabilities": [
+            "codex_ui_observation",
+            "similar_title_thread_fixtures"
+          ],
+          "unblock_hint": "[sensitive line omitted]"
+        },
+        {
+          "id": "AC-4",
+          "text": "按输入、审批、解除、跳转分别给出可用、条件可用或不可用结论，附复现实验和降级显示建议。仅有协议说明或缺失实验环境不能作为完成证据。",
+          "evidence_required": true,
+          "blocked_reason": "已给出部分矩阵和降级建议，但输入/审批/解除/跳转仍缺实验证据，环境缺失不能替代通过。",
+          "missing_capabilities": [
+            "codex_ui_observation",
+            "controlled_desktop_wait_fixtures",
+            "similar_title_thread_fixtures"
+          ],
+          "unblock_hint": "补齐 AC-1～3 的真实实验后更新能力判断并验收。"
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "在真实桌面会话分别触发等待输入、审批、普通结束和解除，逐例对照原界面与可观察信号，记录线程和请求身份是否足够去重及撤销。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "验证观察端晚启动、重连和同项目多线程情形，说明哪些状态可恢复、哪些无法确定，并给出可复核的限制依据。",
+          "evidence_required": true,
+          "blocked_reason": "只验证工具调用层晚接入与游标重放；未验证传输断线/应用重启及多线程等待请求恢复。",
+          "missing_capabilities": [
+            "controlled_desktop_wait_fixtures"
+          ],
+          "unblock_hint": "在可控多线程等待场景补做断线重连、晚启动的权威快照对照。"
+        },
+        {
+          "id": "AC-3",
+          "text": "对两个同名或相近标题的有效线程和一个失效标识执行跳转，记录实际目标与预期、错误表现及能否程序化确认。",
+          "evidence_required": true,
+          "blocked_reason": "UI 安全限制无法核验落点，未具备两个相近标题测试线程和失效标识场景。",
+          "missing_capabilities": [
+            "codex_ui_observation",
+            "similar_title_thread_fixtures"
+          ],
+          "unblock_hint": "[sensitive line omitted]"
+        },
+        {
+          "id": "AC-4",
+          "text": "按输入、审批、解除、跳转分别给出可用、条件可用或不可用结论，附复现实验和降级显示建议。仅有协议说明或缺失实验环境不能作为完成证据。",
+          "evidence_required": true,
+          "blocked_reason": "已给出部分矩阵和降级建议，但输入/审批/解除/跳转仍缺实验证据，环境缺失不能替代通过。",
+          "missing_capabilities": [
+            "codex_ui_observation",
+            "controlled_desktop_wait_fixtures",
+            "similar_title_thread_fixtures"
+          ],
+          "unblock_hint": "补齐 AC-1～3 的真实实验后更新能力判断并验收。"
+        }
+      ]
+    },
+    "partial_handoff": {
+      "before": {
+        "completed_and_verified": "已核实桌面宿主/CLI 版本差异、只读状态字段、同项目线程 SQLite 投影与桌面观察接口不一致；实测完成事件晚接入、游标复用抑制重放及丢游标重复唤醒；记录输入/审批/解除/跳转能力矩阵、脱敏复现步骤和降级建议。均非完整验收，AC-1～4 未勾选。",
+        "blocked_items": [
+          {
+            "acceptance_id": "AC-1",
+            "blocked_reason": "缺输入/审批/解除的真实桌面可控样本及原界面对照，完成信号不足以证明请求级去重和撤销。",
+            "missing_capabilities": [
+              "codex_ui_observation",
+              "controlled_desktop_wait_fixtures"
+            ],
+            "unblock_hint": "准备无真实授权副作用的测试夹具并提供原界面核验。"
+          },
+          {
+            "acceptance_id": "AC-2",
+            "blocked_reason": "只验证工具调用层晚接入与游标重放；未验证传输断线/应用重启及多线程等待请求恢复。",
+            "missing_capabilities": [
+              "controlled_desktop_wait_fixtures"
+            ],
+            "unblock_hint": "在可控多线程等待场景补做断线重连、晚启动的权威快照对照。"
+          },
+          {
+            "acceptance_id": "AC-3",
+            "blocked_reason": "UI 安全限制无法核验落点，未具备两个相近标题测试线程和失效标识场景。",
+            "missing_capabilities": [
+              "codex_ui_observation",
+              "similar_title_thread_fixtures"
+            ],
+            "unblock_hint": "[sensitive line omitted]"
+          },
+          {
+            "acceptance_id": "AC-4",
+            "blocked_reason": "已给出部分矩阵和降级建议，但输入/审批/解除/跳转仍缺实验证据，环境缺失不能替代通过。",
+            "missing_capabilities": [
+              "codex_ui_observation",
+              "controlled_desktop_wait_fixtures",
+              "similar_title_thread_fixtures"
+            ],
+            "unblock_hint": "补齐 AC-1～3 的真实实验后更新能力判断并验收。"
+          }
+        ],
+        "blocked_summary": "Computer Use 明确拒绝 com.openai.codex UI 访问，无法对照原界面或验证指定线程跳转；契约未给出可控等待输入/审批/解除及相近标题线程样本。用户禁止创建真实授权或代答，因此不补造审批环境。",
+        "missing_capabilities": [
+          "codex_ui_observation",
+          "controlled_desktop_wait_fixtures",
+          "similar_title_thread_fixtures"
+        ],
+        "unblock_or_handoff": "提供遵守当前安全策略的原界面核验通道及本机桌面测试项目中已准备好的输入/审批/解除夹具、两个相近标题线程和失效标识；由用户处理真实应答/授权。补测传输断线恢复、多线程并发和跳转落点后另行验收，不把本次部分结果判定通过。",
+        "remaining_acceptance_ids": [
+          "AC-1",
+          "AC-2",
+          "AC-3",
+          "AC-4"
+        ]
+      },
+      "after": {
+        "completed_and_verified": "已核实桌面宿主/CLI 版本差异、只读状态字段、同项目线程 SQLite 投影与桌面观察接口不一致；实测完成事件晚接入、游标复用抑制重放及丢游标重复唤醒；记录输入/审批/解除/跳转能力矩阵、脱敏复现步骤和降级建议。均非完整验收，AC-1～4 未勾选。",
+        "blocked_items": [
+          {
+            "acceptance_id": "AC-2",
+            "blocked_reason": "只验证工具调用层晚接入与游标重放；未验证传输断线/应用重启及多线程等待请求恢复。",
+            "missing_capabilities": [
+              "controlled_desktop_wait_fixtures"
+            ],
+            "unblock_hint": "在可控多线程等待场景补做断线重连、晚启动的权威快照对照。"
+          },
+          {
+            "acceptance_id": "AC-3",
+            "blocked_reason": "UI 安全限制无法核验落点，未具备两个相近标题测试线程和失效标识场景。",
+            "missing_capabilities": [
+              "codex_ui_observation",
+              "similar_title_thread_fixtures"
+            ],
+            "unblock_hint": "[sensitive line omitted]"
+          },
+          {
+            "acceptance_id": "AC-4",
+            "blocked_reason": "已给出部分矩阵和降级建议，但输入/审批/解除/跳转仍缺实验证据，环境缺失不能替代通过。",
+            "missing_capabilities": [
+              "codex_ui_observation",
+              "controlled_desktop_wait_fixtures",
+              "similar_title_thread_fixtures"
+            ],
+            "unblock_hint": "补齐 AC-1～3 的真实实验后更新能力判断并验收。"
+          }
+        ],
+        "blocked_summary": "Computer Use 明确拒绝 com.openai.codex UI 访问，无法对照原界面或验证指定线程跳转；契约未给出可控等待输入/审批/解除及相近标题线程样本。用户禁止创建真实授权或代答，因此不补造审批环境。",
+        "missing_capabilities": [
+          "codex_ui_observation",
+          "controlled_desktop_wait_fixtures",
+          "similar_title_thread_fixtures"
+        ],
+        "unblock_or_handoff": "提供遵守当前安全策略的原界面核验通道及本机桌面测试项目中已准备好的输入/审批/解除夹具、两个相近标题线程和失效标识；由用户处理真实应答/授权。补测传输断线恢复、多线程并发和跳转落点后另行验收，不把本次部分结果判定通过。",
+        "remaining_acceptance_ids": [
+          "AC-2",
+          "AC-3",
+          "AC-4"
+        ]
+      }
+    },
+    "review": {
+      "acceptance_id": "AC-1",
+      "result": "passed",
+      "review_version": 5,
+      "evidence": null,
+      "method": "human_confirmation"
+    }
+  }
+}

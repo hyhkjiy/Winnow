@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-x4s0
-version: 6
+version: 7
 contract_version: 1
-last_transaction_id: winnow-followup-20261218-x4s0-comment
+last_transaction_id: tx-20261218T093849Z-18f322f5260a07f0
 title: 实测 Codex 既有桌面会话的等待信号与指定线程跳转能力
 description: |-
   ## 目标
@@ -29,11 +29,7 @@ acceptance:
 - id: AC-1
   text: 在真实桌面会话分别触发等待输入、审批、普通结束和解除，逐例对照原界面与可观察信号，记录线程和请求身份是否足够去重及撤销。
   evidence_required: true
-  blocked_reason: 缺输入/审批/解除的真实桌面可控样本及原界面对照，完成信号不足以证明请求级去重和撤销。
-  missing_capabilities:
-  - codex_ui_observation
-  - controlled_desktop_wait_fixtures
-  unblock_hint: 准备无真实授权副作用的测试夹具并提供原界面核验。
+  checked: true
 - id: AC-2
   text: 验证观察端晚启动、重连和同项目多线程情形，说明哪些状态可恢复、哪些无法确定，并给出可复核的限制依据。
   evidence_required: true
@@ -65,12 +61,6 @@ delivery:
 partial_handoff:
   completed_and_verified: 已核实桌面宿主/CLI 版本差异、只读状态字段、同项目线程 SQLite 投影与桌面观察接口不一致；实测完成事件晚接入、游标复用抑制重放及丢游标重复唤醒；记录输入/审批/解除/跳转能力矩阵、脱敏复现步骤和降级建议。均非完整验收，AC-1～4 未勾选。
   blocked_items:
-  - acceptance_id: AC-1
-    blocked_reason: 缺输入/审批/解除的真实桌面可控样本及原界面对照，完成信号不足以证明请求级去重和撤销。
-    missing_capabilities:
-    - codex_ui_observation
-    - controlled_desktop_wait_fixtures
-    unblock_hint: 准备无真实授权副作用的测试夹具并提供原界面核验。
   - acceptance_id: AC-2
     blocked_reason: 只验证工具调用层晚接入与游标重放；未验证传输断线/应用重启及多线程等待请求恢复。
     missing_capabilities:
@@ -96,16 +86,13 @@ partial_handoff:
   - similar_title_thread_fixtures
   unblock_or_handoff: 提供遵守当前安全策略的原界面核验通道及本机桌面测试项目中已准备好的输入/审批/解除夹具、两个相近标题线程和失效标识；由用户处理真实应答/授权。补测传输断线恢复、多线程并发和跳转落点后另行验收，不把本次部分结果判定通过。
   remaining_acceptance_ids:
-  - AC-1
   - AC-2
   - AC-3
   - AC-4
 last_actor:
-  type: agent
-  id: antigravity-client:sbd0918f24f29f70b8530
-  display_name: james (antigravity-client)
+  type: human
+  id: hyhkjiy@163.com
+  display_name: james
   email: hyhkjiy@163.com
-  client_name: antigravity-client
-  session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:11:44+08:00
-updated_at: 2026-12-18T17:33:34+08:00
+updated_at: 2026-12-18T17:38:49+08:00
