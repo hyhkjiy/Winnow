@@ -72,6 +72,61 @@ final class WorkItemOpenerTests: XCTestCase {
     guard case .failed = result else { return XCTFail("应保留失败结果") }
   }
 
+  func testCLITerminalHintFocusFallbackAndResumeCommand() async {
+    let hint = WorkHookTerminalHint(tty: "/dev/ttys002", tmuxPane: "%1", termProgram: "iTerm.app")
+    var focusedHints: [WorkHookTerminalHint] = []
+    var copied: [String] = []
+
+    let focusOpener = WorkItemOpener(
+      applicationURL: { _ in nil },
+      openLink: { _, _ in XCTFail() },
+      openApplication: { _ in XCTFail() },
+      openTerminal: { h in
+        focusedHints.append(h)
+        return .focused("iTerm2")
+      },
+      copyText: { copied.append($0) })
+
+    let cliWithHint = WorkItem(
+      source: .claudeCode, id: "ses-123", project: "winnow", title: "Fix tests",
+      status: .waiting, updated: Date(), isCLI: true, terminalHint: hint)
+    let focusResult = await focusOpener.open(cliWithHint)
+    XCTAssertEqual(focusResult, .terminalFocused("iTerm2"))
+    XCTAssertEqual(focusedHints, [hint])
+    XCTAssertTrue(copied.isEmpty)
+
+    let fallbackOpener = WorkItemOpener(
+      applicationURL: { _ in nil },
+      openLink: { _, _ in XCTFail() },
+      openApplication: { _ in XCTFail() },
+      openTerminal: { _ in .appFallback("iTerm2") },
+      copyText: { copied.append($0) })
+    let fallbackResult = await fallbackOpener.open(cliWithHint)
+    XCTAssertEqual(fallbackResult, .terminalAppFallback("iTerm2"))
+    XCTAssertEqual(copied, ["Fix tests"])
+
+    // CLI without terminal hint copies resume command without opening any app
+    copied.removeAll()
+    for (source, expected) in [
+      (WorkSource.codex, "codex resume ses-123"),
+      (WorkSource.claudeCode, "claude --resume ses-123"),
+      (WorkSource.geminiCLI, "gemini --resume ses-123"),
+    ] {
+      let noHintCLI = WorkItem(
+        source: source, id: "ses-123", project: "winnow", title: "History",
+        status: .ended, updated: Date(), isCLI: true)
+      let res = await focusOpener.open(noHintCLI)
+      XCTAssertEqual(res, .resumeCommandCopied(expected))
+    }
+    XCTAssertEqual(copied, ["codex resume ses-123", "claude --resume ses-123", "gemini --resume ses-123"])
+
+    // Unsafe session ID rejects resumeCommand
+    let unsafeCLI = WorkItem(
+      source: .claudeCode, id: "bad; rm -rf", project: "winnow", title: "Unsafe",
+      status: .ended, updated: Date(), isCLI: true)
+    XCTAssertNil(unsafeCLI.resumeCommand)
+  }
+
   private func item(title: String = "a", url: URL? = nil) -> WorkItem {
     WorkItem(
       source: .codex, id: "a", project: "p", title: title, status: .waiting,

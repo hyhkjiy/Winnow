@@ -4,9 +4,15 @@ import AppKit
 enum WinnowApp {
   @MainActor
   static func main() {
+    if CommandLine.arguments.contains("--ingest-hook") {
+      WorkHookIngest.run(arguments: Array(CommandLine.arguments.dropFirst()))
+      exit(EXIT_SUCCESS)
+    }
     if CommandLine.arguments.contains("--diagnose-work") {
-      let report = WorkDiagnostics.report(home: FileManager.default.homeDirectoryForCurrentUser)
+      let home = FileManager.default.homeDirectoryForCurrentUser
+      let report = WorkDiagnostics.report(home: home)
       for line in report.lines { print(line) }
+      for line in WorkDiagnostics.hookLines(home: home) { print(line) }
       exit(report.succeeded ? EXIT_SUCCESS : EXIT_FAILURE)
     }
     let application = NSApplication.shared

@@ -12,6 +12,8 @@ struct SettingsView: View {
         .tabItem { Label("网站与书签", systemImage: "globe") }
       permissionsTab
         .tabItem { Label("权限", systemImage: "lock.shield") }
+      integrationsTab
+        .tabItem { Label("工作动态", systemImage: "bolt.horizontal") }
     }
     .frame(width: 640, height: 560)
   }
@@ -140,8 +142,134 @@ struct SettingsView: View {
       } footer: {
         Text("窗口数据只在内存中处理。若权限未生效，请前往“系统设置 → 隐私与安全性”检查。")
       }
+
+      Section {
+        ForEach(model.permissions.browserAutomationStatuses) { entry in
+          BrowserAutomationPermissionRow(
+            entry: entry,
+            isRequesting: model.permissions.requestingBrowserBundleIdentifiers.contains(
+              entry.bundleIdentifier
+            ),
+            onRequest: { model.requestBrowserAutomation(for: entry.bundleIdentifier) },
+            onOpenSettings: model.openBrowserAutomationSettings
+          )
+        }
+        HStack {
+          Button("打开“自动化”设置…") {
+            model.openBrowserAutomationSettings()
+          }
+          Button("刷新状态") {
+            model.refresh()
+          }
+        }
+      } header: {
+        Text("浏览器自动化")
+      } footer: {
+        Text(
+          "用于搜索、切换和关闭 Google Chrome、ego lite 和 Safari 的标签页。macOS 仅在浏览器运行时报告自动化权限状态；Winnow 不会自动启动未运行的浏览器。"
+        )
+      }
     }
     .formStyle(.grouped)
+    .onAppear {
+      model.refresh()
+    }
+  }
+
+  private var integrationsTab: some View {
+    Form {
+      Section {
+        ForEach(WorkSource.allCases, id: \.self) { source in
+          HStack(spacing: 12) {
+            WorkSourceBadge(
+              source: source,
+              hex: settings.sourceBadgeHex(for: source))
+            Spacer()
+            if settings.isSourceBadgeColorCustomized(for: source) {
+              Button("恢复") {
+                settings.setSourceBadgeHex(nil, for: source)
+              }
+              .buttonStyle(.borderless)
+              .foregroundStyle(.secondary)
+            }
+            ColorPicker(
+              "",
+              selection: sourceColorBinding(for: source),
+              supportsOpacity: false
+            )
+            .labelsHidden()
+          }
+        }
+        if !settings.workSourceColorOverrides.isEmpty {
+          Button("全部恢复默认") {
+            settings.resetAllSourceBadgeColors()
+          }
+        }
+      } header: {
+        Text("来源标签颜色")
+      } footer: {
+        Text("用于在搜索浮层和工作中心区分不同工具，支持自定义颜色或恢复默认。")
+      }
+
+      ForEach(HookIntegration.allCases) { integration in
+        HookIntegrationSection(
+          status: model.hookStatus(for: integration),
+          onInstall: { model.installHook(integration) },
+          onUninstall: { model.uninstallHook(integration) },
+          onCopyManual: { model.copyManualHookCommand(integration) },
+          onReveal: { model.revealHookConfig(integration) }
+        )
+      }
+
+      Section {
+        HookStatusRow(
+          title: "Antigravity",
+          detail: model.antigravityDetected
+            ? "已检测到本地会话数据库，变更时会自动刷新。"
+            : "未检测到 ~/.gemini/antigravity/conversation_summaries.db。",
+          symbol: model.antigravityDetected ? "checkmark.circle.fill" : "minus.circle.fill",
+          symbolColor: model.antigravityDetected ? .green : .secondary,
+          badge: model.antigravityDetected ? "自动监听中（无需配置）" : "未检测到数据",
+          badgeColor: model.antigravityDetected ? .green : .secondary
+        )
+      } header: {
+        Text("Antigravity")
+      } footer: {
+        Text("Winnow 自动监听 Antigravity 本地数据库变更，无需安装插件或修改配置。")
+      }
+
+      Section {
+        LabeledContent("Hook 入口") {
+          Text(model.hookLinkPath)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+        }
+        Button("刷新状态") {
+          model.refresh()
+        }
+      } header: {
+        Text("公共入口")
+      } footer: {
+        Text("所有已启用的 Hook 共用此软链入口上报事件；卸载全部集成后自动清理。")
+      }
+    }
+    .formStyle(.grouped)
+    .onAppear {
+      model.refresh()
+    }
+  }
+
+  private func sourceColorBinding(for source: WorkSource) -> Binding<Color> {
+    Binding(
+      get: {
+        WorkSourceBadgePalette.swiftUIColor(hex: settings.sourceBadgeHex(for: source))
+      },
+      set: { newColor in
+        if let hex = WorkSourceBadgePalette.hex(from: newColor) {
+          settings.setSourceBadgeHex(hex, for: source)
+        }
+      })
   }
 
   private var siteStatusText: String {
@@ -189,6 +317,257 @@ private struct PermissionRow: View {
       } else {
         Button("请求权限", action: action)
       }
+    }
+    .padding(.vertical, 2)
+  }
+}
+
+private struct BrowserAutomationPermissionRow: View {
+  let entry: BrowserAutomationPermissionEntry
+  let isRequesting: Bool
+  let onRequest: () -> Void
+  let onOpenSettings: () -> Void
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 12) {
+      Image(systemName: iconName)
+        .foregroundStyle(iconColor)
+        .font(.title3)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(entry.name)
+        Text(detailText)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+      }
+      Spacer()
+      trailingControl
+    }
+    .padding(.vertical, 2)
+  }
+
+  private var iconName: String {
+    switch entry.status {
+    case .granted:
+      return "checkmark.circle.fill"
+    case .notDetermined:
+      return "exclamationmark.triangle.fill"
+    case .denied:
+      return "xmark.circle.fill"
+    case .notRunning, .notInstalled:
+      return "minus.circle.fill"
+    case .unavailable:
+      return "questionmark.circle.fill"
+    }
+  }
+
+  private var iconColor: Color {
+    switch entry.status {
+    case .granted:
+      return .green
+    case .notDetermined:
+      return .orange
+    case .denied:
+      return .red
+    case .notRunning, .notInstalled, .unavailable:
+      return .secondary
+    }
+  }
+
+  private var detailText: String {
+    switch entry.status {
+    case .granted:
+      return "已允许搜索、切换和关闭标签页。"
+    case .notDetermined:
+      return "尚未授权，请求后系统会弹出确认框。"
+    case .denied:
+      return "已被系统拒绝，请在系统设置的“自动化”中开启。"
+    case .notRunning:
+      return "浏览器未运行，启动后可检测状态或请求授权。"
+    case .notInstalled:
+      return "未检测到此浏览器。"
+    case .unavailable:
+      return "暂时无法读取授权状态，请刷新或在系统设置中检查。"
+    }
+  }
+
+  @ViewBuilder
+  private var trailingControl: some View {
+    switch entry.status {
+    case .granted:
+      Text("已授权")
+        .foregroundStyle(.green)
+    case .notDetermined:
+      if isRequesting {
+        HStack(spacing: 6) {
+          ProgressView().controlSize(.small)
+          Text("等待确认…")
+        }
+        .foregroundStyle(.secondary)
+      } else {
+        Button("请求权限", action: onRequest)
+      }
+    case .denied, .unavailable:
+      Button("前往设置…", action: onOpenSettings)
+    case .notRunning:
+      Text("未运行")
+        .foregroundStyle(.secondary)
+    case .notInstalled:
+      Text("未安装")
+        .foregroundStyle(.secondary)
+    }
+  }
+}
+
+private struct HookIntegrationSection: View {
+  let status: HookIntegrationStatus
+  let onInstall: () -> Void
+  let onUninstall: () -> Void
+  let onCopyManual: () -> Void
+  let onReveal: () -> Void
+
+  var body: some View {
+    Section {
+      HookStatusRow(
+        title: status.cliDetected
+          ? status.integration.displayName
+          : "\(status.integration.displayName)（未检测到命令）",
+        detail: detailText,
+        symbol: symbolName,
+        symbolColor: symbolColor,
+        badge: badgeText,
+        badgeColor: badgeColor
+      )
+      if let summary = status.summary {
+        LabeledContent("最近事件") {
+          Text(summary)
+            .foregroundStyle(.secondary)
+        }
+      }
+      LabeledContent(status.integration == .openCode ? "插件位置" : "配置文件") {
+        Text(status.configPath)
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .textSelection(.enabled)
+      }
+      HStack {
+        switch status.state {
+        case .notInstalled:
+          Button("一键安装", action: onInstall)
+            .buttonStyle(.borderedProminent)
+          Button("复制手动命令", action: onCopyManual)
+          Button("在 Finder 中显示", action: onReveal)
+        case .needsUpdate:
+          Button("更新配置", action: onInstall)
+            .buttonStyle(.borderedProminent)
+          Button("卸载", role: .destructive, action: onUninstall)
+          Button("在 Finder 中显示", action: onReveal)
+        case .installed:
+          Button("卸载", role: .destructive, action: onUninstall)
+          Button("复制手动命令", action: onCopyManual)
+          Button("在 Finder 中显示", action: onReveal)
+        case .externalConflict, .invalidConfig:
+          Button("在 Finder 中显示", action: onReveal)
+        }
+      }
+      if let message = status.feedbackMessage {
+        Text(message)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+      }
+    } header: {
+      Text(status.integration.displayName)
+    } footer: {
+      Text(footerText)
+    }
+  }
+
+  private var detailText: String {
+    switch status.state {
+    case .installed:
+      "已配置 Hook 与入口软链，等待授权、问答或回合结束时会实时推送到 Winnow。"
+    case .needsUpdate:
+      "Hook 配置或 Winnow 路径已变更，建议更新配置。"
+    case .notInstalled:
+      status.integration == .openCode
+        ? "尚未安装插件，目前仅每 30 秒或数据库变更时刷新快照。"
+        : "尚未配置 Hook，点击一键安装将增量合并进现有配置并自动备份。"
+    case .externalConflict:
+      "检测到非 Winnow 管理的 winnow.ts 文件，请检查后再操作。"
+    case .invalidConfig:
+      "现有配置文件无法解析为合法 JSON 对象，请检查后再操作。"
+    }
+  }
+
+  private var symbolName: String {
+    switch status.state {
+    case .installed: "checkmark.circle.fill"
+    case .needsUpdate, .externalConflict, .invalidConfig: "exclamationmark.triangle.fill"
+    case .notInstalled: "minus.circle.fill"
+    }
+  }
+
+  private var symbolColor: Color {
+    switch status.state {
+    case .installed: .green
+    case .needsUpdate, .externalConflict, .invalidConfig: .orange
+    case .notInstalled: .secondary
+    }
+  }
+
+  private var badgeText: String {
+    switch status.state {
+    case .installed: "已安装"
+    case .needsUpdate: "需要更新"
+    case .notInstalled: "未安装"
+    case .externalConflict: "存在同名文件"
+    case .invalidConfig: "配置格式异常"
+    }
+  }
+
+  private var badgeColor: Color {
+    switch status.state {
+    case .installed: .green
+    case .needsUpdate, .externalConflict, .invalidConfig: .orange
+    case .notInstalled: .secondary
+    }
+  }
+
+  private var footerText: String {
+    switch status.integration {
+    case .openCode:
+      "仅写入独立插件文件 winnow.ts，不会修改你的 opencode.json。安装或卸载后需重启 OpenCode 生效。"
+    case .codex:
+      "仅增量合并 ~/.codex/hooks.json，不会修改 config.toml。首次触发新 Hook 时需在 Codex TUI 中确认一次信任。"
+    case .claudeCode:
+      "仅增量合并 ~/.claude/settings.json，保留已有 Hook 并自动备份至 .winnow.bak。"
+    case .geminiCLI:
+      "仅增量合并 ~/.gemini/settings.json，保留已有 Hook 并自动备份至 .winnow.bak。Hook 会输出 {} 以满足 Gemini CLI 的 JSON 协议要求。"
+    }
+  }
+}
+
+private struct HookStatusRow: View {
+  let title: String
+  let detail: String
+  let symbol: String
+  let symbolColor: Color
+  let badge: String
+  let badgeColor: Color
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 12) {
+      Image(systemName: symbol)
+        .foregroundStyle(symbolColor)
+        .font(.title3)
+      VStack(alignment: .leading, spacing: 3) {
+        Text(title)
+        Text(detail)
+          .font(.callout)
+          .foregroundStyle(.secondary)
+      }
+      Spacer()
+      Text(badge)
+        .foregroundStyle(badgeColor)
     }
     .padding(.vertical, 2)
   }

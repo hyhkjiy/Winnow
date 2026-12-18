@@ -346,8 +346,9 @@ final class AntigravityWorkSourceTests: XCTestCase {
             updated: Date())
         ]
       })
+    let totalSources = WorkSource.allCases.count
     index.refresh()
-    try await eventually { session.workItems.count == 4 }
+    try await eventually { session.workItems.count == totalSources }
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o000], ofItemAtPath: databaseURL.path)
     defer {
@@ -356,14 +357,14 @@ final class AntigravityWorkSourceTests: XCTestCase {
     }
     index.refresh()
     try await eventually { session.workWarning == "暂不可用 · Antigravity（无法访问）" }
-    XCTAssertEqual(session.workItems.count, 3)
+    XCTAssertEqual(session.workItems.count, totalSources - 1)
     XCTAssertFalse(session.workItems.contains { $0.source == .antigravity })
     session.updateQuery("w Window")
     XCTAssertEqual(session.visibleWindows, [window])
     try FileManager.default.setAttributes(
       [.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
     index.refresh()
-    try await eventually { session.workItems.count == 4 && session.workWarning.isEmpty }
+    try await eventually { session.workItems.count == totalSources && session.workWarning.isEmpty }
     XCTAssertEqual(session.visibleWindows, [window])
     XCTAssertEqual(session.workItems.first { $0.source == .antigravity }?.id, "top")
   }

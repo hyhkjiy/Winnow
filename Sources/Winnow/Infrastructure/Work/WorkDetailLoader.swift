@@ -26,6 +26,10 @@ enum WorkDetailLoader {
         excerptLabel: "最近输出",
         errorMessage: nonEmpty(item.statusReason),
         note: nil)
+    case .claudeCode:
+      ClaudeWorkSource.loadDetail(for: item, home: home)
+    case .geminiCLI:
+      GeminiWorkSource.loadDetail(for: item, home: home)
     }
   }
 
@@ -37,7 +41,7 @@ enum WorkDetailLoader {
     var label = "最近输出"
 
     if (try? WorkDatabase.exists(at: historyURL)) == true,
-      let history = try? WorkDatabase(url: historyURL)
+      let history = try? CodexWorkSource.openDatabase(at: historyURL, allowSnapshot: false)
     {
       let turnColumns = Set(
         (try? history.rows("PRAGMA table_info(thread_turns)").compactMap { $0["name"] }) ?? [])
@@ -79,7 +83,7 @@ enum WorkDetailLoader {
     if excerpt == nil {
       let stateURL = directory.appendingPathComponent("state_5.sqlite")
       if (try? WorkDatabase.exists(at: stateURL)) == true,
-        let state = try? WorkDatabase(url: stateURL)
+        let state = try? CodexWorkSource.openDatabase(at: stateURL, allowSnapshot: false)
       {
         let columns = Set(
           (try? state.rows("PRAGMA table_info(threads)").compactMap { $0["name"] }) ?? [])

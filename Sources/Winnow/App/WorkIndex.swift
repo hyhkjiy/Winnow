@@ -23,6 +23,17 @@ final class WorkIndex {
   var personalStateWarning: String {
     personalStorageError == nil ? "" : "个人状态无法读取或保存，请检查本机存储；来源事实未改变"
   }
+  private struct WorkHookSyntheticEntry {
+    let source: WorkSource
+    let sessionID: String
+    var workspace: String?
+    var status: WorkStatus
+    var reason: String?
+    var updatedAt: Date
+    var expiresAt: Date
+    var isCLI: Bool
+  }
+
   private let defaults: UserDefaults
   private var scans: [WorkSource: Task<Void, Never>] = [:]
   private var entries: [WorkSource: [WorkItem]] = [:]
@@ -32,6 +43,12 @@ final class WorkIndex {
     [:]
   private var scoring: Task<Void, Never>?
   private var pending: [WorkItem] = []
+  private var hookOverlays: [String: WorkHookSignal] = [:]
+  private var syntheticItems: [String: WorkHookSyntheticEntry] = [:]
+  private var terminalHints: [String: WorkHookTerminalHintEntry] = [:]
+  private let terminalHintStoreHome: URL?
+  private var pendingRefreshes: [WorkSource: DispatchWorkItem] = [:]
+  private let hookProgressGrace: TimeInterval = 2.0
   private var jevOffline = false
   private var retryAfter = Date.distantPast
   private let classify: (String) async throws -> Bool
@@ -45,10 +62,14 @@ final class WorkIndex {
       try await JevClassifier().needsReply($0)
     },
     personalStore: WorkPersonalStore? = nil, now: @escaping () -> Date = Date.init,
-    schedulesPersonalRefresh: Bool = true
+    schedulesPersonalRefresh: Bool = true,
+    terminalHintStoreHome: URL? = nil
   ) {
     self.now = now
     self.schedulesPersonalRefresh = schedulesPersonalRefresh
+    self.terminalHintStoreHome =
+      terminalHintStoreHome
+      ?? (load == nil && loadSnapshot == nil ? FileManager.default.homeDirectoryForCurrentUser : nil)
     if let personalStore {
       self.personalStore = personalStore
     } else {
@@ -59,6 +80,9 @@ final class WorkIndex {
         self.personalStore = try! WorkPersonalStore()
         self.personalStorageError = error
       }
+    }
+    if let hintHome = self.terminalHintStoreHome {
+      self.terminalHints = WorkHookTerminalHintStore.load(home: hintHome, now: now())
     }
     self.session = session
     self.defaults = defaults
@@ -78,6 +102,7 @@ final class WorkIndex {
 
   deinit {
     expiryTimer?.invalidate()
+    pendingRefreshes.values.forEach { $0.cancel() }
     if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
   }
 
@@ -137,16 +162,20 @@ final class WorkIndex {
   }
 
   func recheckDeferred() {
+    let currentNow = now()
+    hookOverlays = hookOverlays.filter { !$0.value.isExpired(at: currentNow) }
+    syntheticItems = syntheticItems.filter { $0.value.expiresAt > currentNow }
+    terminalHints = WorkHookTerminalHintStore.prune(terminalHints, now: currentNow)
     let sources = Set(
       deferredRequests.filter {
-        $0.snoozedUntil.map { $0 <= now() } == true
+        $0.snoozedUntil.map { $0 <= currentNow } == true
           && ($0.resolution == .active || $0.resolution == .pendingVerification)
       }.map { $0.identity.source })
     for source in sources {
       scans[source]?.cancel()
       scans[source] = nil
     }
-    do { try personalStore.markDue(at: now()) } catch { personalStorageError = error }
+    do { try personalStore.markDue(at: currentNow) } catch { personalStorageError = error }
     publish()
     refresh()
   }
@@ -160,6 +189,11 @@ final class WorkIndex {
   func toggle(_ source: WorkSource?) {
     if let source {
       defaults.set(enabled(source), forKey: "work.disabled.\(source.rawValue)")
+      pendingRefreshes[source]?.cancel()
+      pendingRefreshes.removeValue(forKey: source)
+      let prefix = source.rawValue + "/"
+      hookOverlays = hookOverlays.filter { !$0.key.hasPrefix(prefix) }
+      syntheticItems = syntheticItems.filter { !$0.key.hasPrefix(prefix) }
     } else {
       defaults.set(!usesJev, forKey: "work.useJev")
     }
@@ -178,9 +212,143 @@ final class WorkIndex {
     refresh()
   }
 
-  func refresh() {
+  func scheduleRefresh(for source: WorkSource, delay: TimeInterval = 0.2) {
+    guard enabled(source) else { return }
+    pendingRefreshes[source]?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.pendingRefreshes.removeValue(forKey: source)
+      self.refresh(sources: [source])
+    }
+    pendingRefreshes[source] = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  func ingestHookEvent(_ event: WorkHookEvent) {
+    guard enabled(event.source) else { return }
+    let key = "\(event.source.rawValue)/\(event.sessionID)"
+    if let existing = hookOverlays[key], event.occurredAt < existing.occurredAt {
+      return
+    }
+    if let existingSynth = syntheticItems[key], event.occurredAt < existingSynth.updatedAt {
+      return
+    }
+
+    let currentNow = now()
+    if let terminal = event.terminal {
+      terminalHints[key] = WorkHookTerminalHintEntry(hint: terminal, updatedAt: event.occurredAt)
+      persistTerminalHints(now: currentNow)
+    }
+
+    let hasSnapshotItem = entries[event.source]?.contains(where: { $0.key == key }) == true
+
+    switch event.kind {
+    case .waitingPermission, .waitingInput, .blocked, .running:
+      let signal = WorkHookSignal(
+        kind: event.kind,
+        requestID: event.requestID,
+        reason: event.reason,
+        occurredAt: event.occurredAt)
+      if !signal.isExpired(at: currentNow) {
+        hookOverlays[key] = signal
+      }
+      if !hasSnapshotItem {
+        let synthStatus: WorkStatus =
+          switch event.kind {
+          case .waitingPermission, .waitingInput: .waiting
+          case .blocked: .blocked
+          case .running: .running
+          case .turnEnded, .cleared, .sessionEnded: .unknown
+          }
+        let synthTTL: TimeInterval =
+          switch event.kind {
+          case .waitingPermission: 2 * 3600
+          case .waitingInput, .blocked, .running: 24 * 3600
+          case .turnEnded: 24 * 3600
+          case .cleared, .sessionEnded: 0
+          }
+        let expiresAt = event.occurredAt.addingTimeInterval(synthTTL)
+        if expiresAt > currentNow {
+          let previous = syntheticItems[key]
+          let workspace = event.workspace ?? previous?.workspace
+          let isCLI =
+            (previous?.isCLI == true)
+            || event.source == .claudeCode || event.source == .geminiCLI || event.terminal != nil
+          syntheticItems[key] = WorkHookSyntheticEntry(
+            source: event.source,
+            sessionID: event.sessionID,
+            workspace: workspace,
+            status: synthStatus,
+            reason: event.reason,
+            updatedAt: event.occurredAt,
+            expiresAt: expiresAt,
+            isCLI: isCLI)
+        }
+        scheduleRefresh(for: event.source, delay: 0.2)
+      }
+    case .cleared:
+      if let existing = hookOverlays[key],
+        let incomingRequest = event.requestID, !incomingRequest.isEmpty,
+        let existingRequest = existing.requestID, !existingRequest.isEmpty,
+        incomingRequest != existingRequest,
+        event.occurredAt <= existing.occurredAt
+      {
+        return
+      }
+      hookOverlays.removeValue(forKey: key)
+      if var synth = syntheticItems[key] {
+        synth.status = .running
+        synth.reason = nil
+        synth.updatedAt = event.occurredAt
+        synth.expiresAt = event.occurredAt.addingTimeInterval(24 * 3600)
+        if let workspace = event.workspace { synth.workspace = workspace }
+        syntheticItems[key] = synth
+      }
+      scheduleRefresh(for: event.source, delay: 0.2)
+    case .turnEnded:
+      hookOverlays.removeValue(forKey: key)
+      if !hasSnapshotItem {
+        let expiresAt = event.occurredAt.addingTimeInterval(24 * 3600)
+        if expiresAt > currentNow {
+          let previous = syntheticItems[key]
+          let workspace = event.workspace ?? previous?.workspace
+          let isCLI =
+            (previous?.isCLI == true)
+            || event.source == .claudeCode || event.source == .geminiCLI || event.terminal != nil
+          syntheticItems[key] = WorkHookSyntheticEntry(
+            source: event.source,
+            sessionID: event.sessionID,
+            workspace: workspace,
+            status: .ended,
+            reason: nil,
+            updatedAt: event.occurredAt,
+            expiresAt: expiresAt,
+            isCLI: isCLI)
+        }
+      }
+      scheduleRefresh(for: event.source, delay: 0.2)
+    case .sessionEnded:
+      hookOverlays.removeValue(forKey: key)
+      syntheticItems.removeValue(forKey: key)
+      if terminalHints.removeValue(forKey: key) != nil {
+        persistTerminalHints(now: currentNow)
+      }
+      scheduleRefresh(for: event.source, delay: 0.2)
+    }
+
+    if entries[event.source] != nil
+      || syntheticItems.values.contains(where: { $0.source == event.source })
+      || event.kind == .sessionEnded
+    {
+      reconcilePersonalState(for: event.source)
+      publish()
+    }
+  }
+
+  func refresh(sources: Set<WorkSource>? = nil) {
     let replies = usesJev && retryAfter <= Date()
-    for source in WorkSource.allCases where enabled(source) && scans[source] == nil {
+    for source in WorkSource.allCases
+    where enabled(source) && scans[source] == nil && (sources == nil || sources!.contains(source)) {
       scans[source] = Task { [weak self, load] in
         let result = await Task.detached(priority: .utility) {
           Result { try load(source, replies) }
@@ -197,6 +365,7 @@ final class WorkIndex {
             item.reply = nil
             return item
           }
+          self.pruneHookOverlays(for: source, snapshotItems: items)
           self.classifications = self.classifications.filter { key, value in
             !key.hasPrefix(source.rawValue + "/")
               || items.contains {
@@ -210,12 +379,7 @@ final class WorkIndex {
             }
           }
           self.failures[source] = nil
-          if self.personalStorageError == nil {
-            do {
-              try self.personalStore.reconcile(
-                source: source, items: items.map(self.assessed), at: self.now())
-            } catch { self.personalStorageError = error }
-          }
+          self.reconcilePersonalState(for: source)
         case .failure(let error):
           self.entries[source] = nil
           self.pending.removeAll { $0.source == source }
@@ -280,8 +444,69 @@ final class WorkIndex {
     return item.updated == updated
   }
 
+  private func pruneHookOverlays(for source: WorkSource, snapshotItems: [WorkItem]) {
+    let prefix = source.rawValue + "/"
+    let currentNow = now()
+    let itemsByKey = Dictionary(
+      snapshotItems.map { ($0.key, $0) },
+      uniquingKeysWith: { first, _ in first })
+    hookOverlays = hookOverlays.filter { key, signal in
+      guard key.hasPrefix(prefix) else { return true }
+      if signal.isExpired(at: currentNow) { return false }
+      if let item = itemsByKey[key],
+        item.updated > signal.occurredAt.addingTimeInterval(hookProgressGrace)
+      {
+        return false
+      }
+      return true
+    }
+    syntheticItems = syntheticItems.filter { key, synth in
+      guard key.hasPrefix(prefix) else { return true }
+      if synth.expiresAt <= currentNow { return false }
+      return itemsByKey[key] == nil
+    }
+  }
+
+  private func reconcilePersonalState(for source: WorkSource) {
+    guard personalStorageError == nil, let items = entries[source] else { return }
+    do {
+      try personalStore.reconcile(
+        source: source, items: items.map(assessed), at: now())
+    } catch { personalStorageError = error }
+  }
+
   private func assessed(_ entry: WorkItem) -> WorkItem {
     var item = entry
+    let currentNow = now()
+    if let signal = hookOverlays[entry.key],
+      !signal.isExpired(at: currentNow),
+      entry.updated <= signal.occurredAt.addingTimeInterval(hookProgressGrace)
+    {
+      switch signal.kind {
+      case .waitingPermission, .waitingInput:
+        item.observedStatus = nil
+        item.status = .waiting
+        item.hasReplyAssessment = false
+        item.requestID = signal.requestIdentityToken
+        item.statusReason = signal.reason ?? item.statusReason
+        return item
+      case .blocked:
+        item.observedStatus = nil
+        item.status = .blocked
+        item.requestID = signal.requestIdentityToken
+        item.statusReason = signal.reason ?? item.statusReason
+        return item
+      case .running:
+        if item.factStatus != .running {
+          item.observedStatus = nil
+          item.status = .running
+          item.hasUnreadResult = false
+        }
+        return item
+      case .turnEnded, .cleared, .sessionEnded:
+        break
+      }
+    }
     if let result = classifications[item.key],
       assessmentMatches(item, result.updated, result.requestKey),
       eligible(item)
@@ -296,15 +521,30 @@ final class WorkIndex {
   }
 
   private func publish() {
+    let currentNow = now()
     let previousDeferredItems = allItems.filter { $0.personalState.defersAction }
-    let items = entries.values.flatMap { $0 }.map { entry in
+    let snapshotItems = entries.values.flatMap { $0 }
+    let snapshotKeys = Set(snapshotItems.map(\.key))
+    let activeSyntheticItems: [WorkItem] = syntheticItems.compactMap { key, synth in
+      guard !snapshotKeys.contains(key),
+        synth.expiresAt > currentNow,
+        enabled(synth.source)
+      else { return nil }
+      return synthesizeWorkItem(from: synth)
+    }
+    let items = (snapshotItems + activeSyntheticItems).map { entry in
       var item = entry
       item.reply = nil
+      if let hintEntry = terminalHints[item.key],
+        currentNow.timeIntervalSince(hintEntry.updatedAt) < WorkHookTerminalHintStore.maxAge
+      {
+        item.terminalHint = hintEntry.hint
+      }
       item = assessed(item)
       if let identity = item.requestIdentity,
         let record = personalStore.records[identity.key]
       {
-        item.personalState = record.state(at: now())
+        item.personalState = record.state(at: currentNow)
       }
       return item
     }.sorted { left, right in
@@ -337,15 +577,64 @@ final class WorkIndex {
   private func scheduleExpiry() {
     expiryTimer?.invalidate()
     expiryTimer = nil
-    guard schedulesPersonalRefresh,
-      let deadline = personalStore.records.values.filter({ $0.resolution == .active })
-        .compactMap(\.snoozedUntil).filter({ $0 > now() }).min()
-    else { return }
+    guard schedulesPersonalRefresh else { return }
+    let currentNow = now()
+    let personalDeadlines = personalStore.records.values
+      .filter { $0.resolution == .active }
+      .compactMap(\.snoozedUntil)
+      .filter { $0 > currentNow }
+    let hookDeadlines = hookOverlays.values
+      .map(\.expiresAt)
+      .filter { $0 > currentNow }
+    let syntheticDeadlines = syntheticItems.values
+      .map(\.expiresAt)
+      .filter { $0 > currentNow }
+    guard let deadline = (personalDeadlines + hookDeadlines + syntheticDeadlines).min() else {
+      return
+    }
     expiryTimer = Timer.scheduledTimer(
-      withTimeInterval: max(0.05, deadline.timeIntervalSince(now())), repeats: false
+      withTimeInterval: max(0.05, deadline.timeIntervalSince(currentNow)), repeats: false
     ) {
       [weak self] _ in Task { @MainActor in self?.recheckDeferred() }
     }
     expiryTimer?.tolerance = 0.5
+  }
+
+  private func persistTerminalHints(now currentNow: Date) {
+    guard let terminalHintStoreHome else { return }
+    terminalHints = WorkHookTerminalHintStore.prune(terminalHints, now: currentNow)
+    WorkHookTerminalHintStore.save(terminalHints, home: terminalHintStoreHome, now: currentNow)
+  }
+
+  private func synthesizeWorkItem(from synth: WorkHookSyntheticEntry) -> WorkItem {
+    let workspace = synth.workspace?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let project: String
+    let workspaces: [String]
+    if !workspace.isEmpty {
+      if let root = WorkAssociationWorkspace.repositoryRoot(for: workspace) {
+        let name = root.lastPathComponent
+        project = name.isEmpty ? synth.source.rawValue : name
+        workspaces = root.path != workspace ? [workspace, root.path] : [workspace]
+      } else {
+        let name = URL(fileURLWithPath: workspace).lastPathComponent
+        project = name.isEmpty || name == "/" ? synth.source.rawValue : name
+        workspaces = [workspace]
+      }
+    } else {
+      project = synth.source.rawValue
+      workspaces = []
+    }
+    return WorkItem(
+      source: synth.source,
+      id: synth.sessionID,
+      project: project,
+      title: "\(synth.source.rawValue) · \(synth.sessionID.suffix(8))",
+      status: synth.status,
+      updated: synth.updatedAt,
+      reply: nil,
+      url: nil,
+      workspaces: workspaces,
+      statusReason: synth.reason,
+      isCLI: synth.isCLI)
   }
 }

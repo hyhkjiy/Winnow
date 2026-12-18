@@ -13,6 +13,8 @@ final class WorkNavigation: NSObject {
   private var center: WorkCenterWindowController?
   private var windowsObserver: AnyCancellable?
   private var timer: Timer?
+  private var hookWatcher: WorkHookWatcher?
+  private var fileWatcher: WorkFileWatcher?
   private let notice = WorkNavigationNoticeController()
   private var externalOrigin: WorkNavigationOrigin?
   private lazy var flow = WorkNavigationFlow(
@@ -49,15 +51,69 @@ final class WorkNavigation: NSObject {
     overlay.onOpenWork = { [weak self] work in self?.open(work) }
     nextKey.onPressed = { [weak self] in self?.next() }
     configureMenu()
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let hookWatcher = WorkHookWatcher(
+      directory: WorkHookSpool.defaultDirectory(home: home)
+    ) { [weak self] events in
+      WorkHookStatusStore.record(events, home: home)
+      for event in events {
+        self?.index.ingestHookEvent(event)
+      }
+    }
+    hookWatcher.start()
+    self.hookWatcher = hookWatcher
+
+    let fileWatcher = WorkFileWatcher(
+      targets: [
+        WorkFileWatcher.Target(
+          source: .codex,
+          files: [
+            home.appendingPathComponent(".codex/state_5.sqlite"),
+            home.appendingPathComponent(".codex/state_5.sqlite-wal"),
+            home.appendingPathComponent(".codex/thread_history_1.sqlite"),
+            home.appendingPathComponent(".codex/thread_history_1.sqlite-wal"),
+          ]),
+        WorkFileWatcher.Target(
+          source: .openCode,
+          files: [
+            home.appendingPathComponent(".local/share/opencode/opencode.db"),
+            home.appendingPathComponent(".local/share/opencode/opencode.db-wal"),
+          ]),
+        WorkFileWatcher.Target(
+          source: .antigravity,
+          files: [
+            home.appendingPathComponent(".gemini/antigravity/conversation_summaries.db"),
+            home.appendingPathComponent(".gemini/antigravity/conversation_summaries.db-wal"),
+          ]),
+        WorkFileWatcher.Target(
+          source: .claudeCode,
+          files: [
+            home.appendingPathComponent(".claude/history.jsonl"),
+          ]),
+      ],
+      debounceInterval: 1.0
+    ) { [weak self] source in
+      self?.index.refresh(sources: [source])
+    }
+    fileWatcher.start()
+    self.fileWatcher = fileWatcher
+
     index.refresh()
     timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-      Task { @MainActor in self?.index.refresh() }
+      Task { @MainActor in
+        self?.hookWatcher?.drain()
+        self?.index.refresh()
+      }
     }
     timer?.tolerance = 4
   }
 
   func stop() {
     timer?.invalidate()
+    hookWatcher?.stop()
+    hookWatcher = nil
+    fileWatcher?.stop()
+    fileWatcher = nil
     windowsObserver?.cancel()
     windowsObserver = nil
     nextKey.unregister()

@@ -9,6 +9,8 @@ struct WorkAssociationView: View {
   @AppStorage("work.disabled.Codex") private var codexDisabled = false
   @AppStorage("work.disabled.OpenCode") private var openCodeDisabled = false
   @AppStorage("work.disabled.Antigravity") private var antigravityDisabled = false
+  @AppStorage("work.disabled.Claude Code") private var claudeCodeDisabled = false
+  @AppStorage("work.disabled.Gemini CLI") private var geminiCLIDisabled = false
   @State private var result: WorkAssociationResult?
   @State private var loadedRequest: Request?
 
@@ -23,6 +25,7 @@ struct WorkAssociationView: View {
       disabled: [
         bosunDisabled ? .bosun : nil, codexDisabled ? .codex : nil,
         openCodeDisabled ? .openCode : nil, antigravityDisabled ? .antigravity : nil,
+        claudeCodeDisabled ? .claudeCode : nil, geminiCLIDisabled ? .geminiCLI : nil,
       ].compactMap { $0 })
   }
 

@@ -2,6 +2,16 @@ import AppKit
 import Observation
 import UniformTypeIdentifiers
 
+struct HookIntegrationStatus: Equatable, Sendable {
+  let integration: HookIntegration
+  var state: HookInstallState = .notInstalled
+  var cliDetected = false
+  var summary: String?
+  var configPath: String
+  var backupPath: String
+  var feedbackMessage: String?
+}
+
 @MainActor
 @Observable
 final class SettingsViewModel {
@@ -11,23 +21,165 @@ final class SettingsViewModel {
   let launchAtLogin: LaunchAtLoginService
 
   private let importCoordinator: ChromeBookmarkImportCoordinator
+  private let hookHome: URL
+  private let hookExecutableURL: URL
   private(set) var isImporting = false
+  private(set) var hookStatuses: [HookIntegration: HookIntegrationStatus] = [:]
+  private(set) var antigravityDetected = false
+
+  var hookLinkPath: String {
+    WorkHookInstaller.hookLinkURL(home: hookHome).path
+  }
+
+  func hookStatus(for integration: HookIntegration) -> HookIntegrationStatus {
+    hookStatuses[integration]
+      ?? HookIntegrationStatus(
+        integration: integration,
+        configPath: integration.configURL(home: hookHome).path,
+        backupPath: integration.backupURL(home: hookHome).path)
+  }
 
   init(
     settings: SettingsStore,
     siteLibrary: SiteLibrary,
-    permissions: PermissionStatusMonitor
+    permissions: PermissionStatusMonitor,
+    hookHome: URL = FileManager.default.homeDirectoryForCurrentUser,
+    hookExecutableURL: URL = Bundle.main.executableURL
+      ?? URL(fileURLWithPath: "/Applications/Winnow.app/Contents/MacOS/Winnow")
   ) {
     self.settings = settings
     self.siteLibrary = siteLibrary
     self.permissions = permissions
+    self.hookHome = hookHome
+    self.hookExecutableURL = hookExecutableURL
     launchAtLogin = LaunchAtLoginService()
     importCoordinator = ChromeBookmarkImportCoordinator(siteLibrary: siteLibrary)
   }
 
   func refresh() {
     permissions.refresh()
+    permissions.refreshBrowserAutomation()
     launchAtLogin.refresh()
+    refreshHookStatus()
+  }
+
+  func refreshHookStatus() {
+    antigravityDetected = WorkHookInstaller.isAntigravityDetected(home: hookHome)
+    let status = WorkHookStatusStore.load(home: hookHome)
+    for integration in HookIntegration.allCases {
+      let existingFeedback = hookStatuses[integration]?.feedbackMessage
+      let summary: String? =
+        if let entry = status.sources[integration.workSource.rawValue] {
+          "最近收到 \(entry.lastKind.rawValue)（\(WorkDiagnostics.formatAge(max(0, Date().timeIntervalSince(entry.lastReceivedAt))))） · 累计 \(entry.receivedCount) 条"
+        } else {
+          nil
+        }
+      hookStatuses[integration] = HookIntegrationStatus(
+        integration: integration,
+        state: WorkHookInstaller.state(
+          for: integration, home: hookHome, executableURL: hookExecutableURL),
+        cliDetected: WorkHookInstaller.isCLIDetected(for: integration, home: hookHome),
+        summary: summary,
+        configPath: integration.configURL(home: hookHome).path,
+        backupPath: integration.backupURL(home: hookHome).path,
+        feedbackMessage: existingFeedback)
+    }
+  }
+
+  func installHook(_ integration: HookIntegration) {
+    if integration.isSharedConfig,
+      !confirmSharedHookChange(integration: integration, isUninstall: false)
+    {
+      return
+    }
+    do {
+      try WorkHookInstaller.install(integration, home: hookHome, executableURL: hookExecutableURL)
+      refreshHookStatus()
+      var entry = hookStatus(for: integration)
+      entry.feedbackMessage =
+        switch integration {
+        case .openCode: "已写入 OpenCode 插件与入口软链，请重启 OpenCode 后生效。"
+        case .codex: "已增量更新 Codex hooks.json，首次触发时请在 Codex TUI 确认信任。"
+        case .claudeCode: "已增量合并 Claude Code settings.json（已自动备份原文件）。"
+        case .geminiCLI: "已增量合并 Gemini CLI settings.json（已自动备份原文件）。"
+        }
+      hookStatuses[integration] = entry
+    } catch {
+      presentError(title: "无法配置 \(integration.displayName) Hook", error: error)
+    }
+  }
+
+  func uninstallHook(_ integration: HookIntegration) {
+    if integration.isSharedConfig,
+      !confirmSharedHookChange(integration: integration, isUninstall: true)
+    {
+      return
+    }
+    do {
+      try WorkHookInstaller.uninstall(integration, home: hookHome)
+      refreshHookStatus()
+      var entry = hookStatus(for: integration)
+      entry.feedbackMessage =
+        integration == .openCode
+        ? "已卸载 OpenCode 插件与未占用的入口软链，请重启 OpenCode 后生效。"
+        : "已从 \(integration.displayName) 配置移除 Winnow Hook（已自动备份原文件）。"
+      hookStatuses[integration] = entry
+    } catch {
+      presentError(title: "无法卸载 \(integration.displayName) Hook", error: error)
+    }
+  }
+
+  func revealHookConfig(_ integration: HookIntegration) {
+    let configURL = integration.configURL(home: hookHome)
+    let fm = FileManager.default
+    if fm.fileExists(atPath: configURL.path) {
+      NSWorkspace.shared.activateFileViewerSelecting([configURL])
+      return
+    }
+    let parentDir = configURL.deletingLastPathComponent()
+    if fm.fileExists(atPath: parentDir.path) {
+      NSWorkspace.shared.open(parentDir)
+      return
+    }
+    let grandParentDir = parentDir.deletingLastPathComponent()
+    if fm.fileExists(atPath: grandParentDir.path) {
+      NSWorkspace.shared.open(grandParentDir)
+    }
+  }
+
+  func copyManualHookCommand(_ integration: HookIntegration) {
+    let command = WorkHookInstaller.manualInstallCommand(
+      for: integration, executableURL: hookExecutableURL)
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    pasteboard.setString(command, forType: .string)
+    var entry = hookStatus(for: integration)
+    entry.feedbackMessage = "已复制手动配置命令。"
+    hookStatuses[integration] = entry
+  }
+
+  private func confirmSharedHookChange(
+    integration: HookIntegration,
+    isUninstall: Bool
+  ) -> Bool {
+    let configPath = integration.configURL(home: hookHome).path
+    let backupPath = integration.backupURL(home: hookHome).path
+    let alert = NSAlert()
+    alert.alertStyle = .informational
+    if isUninstall {
+      alert.messageText = "将从 \(integration.displayName) 配置文件移除 Winnow Hook"
+      alert.informativeText =
+        "目标文件：\(configPath)\n修改前会自动备份到：\(backupPath)\n\n仅移除 Winnow 托管的 Hook 条目，保留其他配置。"
+      alert.addButton(withTitle: "继续卸载")
+    } else {
+      alert.messageText = "将增量更新 \(integration.displayName) 配置文件"
+      alert.informativeText =
+        "目标文件：\(configPath)\n修改前会自动备份到：\(backupPath)\n\nWinnow 仅添加或更新自身的 Hook 条目，不会删除已有配置。"
+      alert.addButton(withTitle: "继续安装")
+    }
+    alert.addButton(withTitle: "取消")
+    NSApplication.shared.activate(ignoringOtherApps: true)
+    return alert.runModal() == .alertFirstButtonReturn
   }
 
   func chooseSiteCatalog() {
@@ -111,6 +263,14 @@ final class SettingsViewModel {
 
   func requestScreenCapture() {
     permissions.requestScreenCapture()
+  }
+
+  func requestBrowserAutomation(for bundleIdentifier: String) {
+    permissions.requestBrowserAutomation(for: bundleIdentifier)
+  }
+
+  func openBrowserAutomationSettings() {
+    permissions.openBrowserAutomationSettings()
   }
 
   private func pickChromeDirectory() -> URL? {

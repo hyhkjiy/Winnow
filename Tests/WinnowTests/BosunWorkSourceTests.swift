@@ -347,9 +347,10 @@ final class BosunWorkSourceTests: XCTestCase {
             title: "原任务", status: .running, updated: .distantPast)
         ])
       })
+    let totalSources = WorkSource.allCases.count
     index.refresh()
     try await eventually {
-      session.workItems.count == 4 && session.workWarning.contains("无法解析的负责人")
+      session.workItems.count == totalSources && session.workWarning.contains("无法解析的负责人")
     }
     let legacy = try XCTUnwrap(session.workItems.first { $0.source == .bosun })
     XCTAssertEqual(legacy.title, "验收任务")
@@ -359,11 +360,11 @@ final class BosunWorkSourceTests: XCTestCase {
     try FileManager.default.removeItem(at: unknown)
     index.refresh()
     try await eventually { !session.workWarning.contains("无法解析的负责人") }
-    XCTAssertEqual(session.workItems.count, 4)
+    XCTAssertEqual(session.workItems.count, totalSources)
     XCTAssertTrue(session.workWarning.contains("旧任务规则兼容归属"))
     XCTAssertTrue(session.workAlert.isEmpty)
     index.toggle(.bosun)
-    try await eventually { session.workItems.count == 3 }
+    try await eventually { session.workItems.count == totalSources - 1 }
     XCTAssertTrue(session.workItems.allSatisfy { $0.source != .bosun })
     XCTAssertTrue(session.workWarning.isEmpty)
     XCTAssertEqual(try Data(contentsOf: file), before)

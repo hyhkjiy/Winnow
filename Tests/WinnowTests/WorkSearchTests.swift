@@ -86,15 +86,18 @@ final class WorkSearchTests: XCTestCase {
         calls += 1
         return true
       })
+    let sessionSourcesCount = WorkSource.allCases.filter { $0 != .bosun }.count
     index.refresh()
-    try await eventually { session.workItems.count == 3 && session.workWarning.contains("Bosun") }
+    try await eventually {
+      session.workItems.count == sessionSourcesCount && session.workWarning.contains("Bosun")
+    }
     XCTAssertEqual(calls, 0)
     index.toggle(nil)
     try await eventually { session.workItems.first?.status == .possible }
     XCTAssertEqual(calls, 1)
     XCTAssertTrue(session.workItems.allSatisfy { $0.reply == nil })
     index.toggle(.codex)
-    try await eventually { session.workItems.count == 2 }
+    try await eventually { session.workItems.count == sessionSourcesCount - 1 }
     XCTAssertFalse(session.workItems.contains { $0.source == .codex })
   }
 

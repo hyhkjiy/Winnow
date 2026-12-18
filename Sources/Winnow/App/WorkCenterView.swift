@@ -610,12 +610,9 @@ struct WorkCenterView: View {
 
     return VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(item.source.rawValue)
-          .font(.caption2.weight(.semibold))
-          .padding(.horizontal, 6)
-          .padding(.vertical, 1.5)
-          .foregroundStyle(.secondary)
-          .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+        WorkSourceBadge(
+          source: item.source,
+          hex: SettingsStore.shared.sourceBadgeHex(for: item.source))
         if !contextText.isEmpty {
           Text(contextText)
             .font(.caption.weight(.medium))
@@ -689,9 +686,9 @@ struct WorkCenterView: View {
           VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 10) {
               HStack(spacing: 8) {
-                Text(item.source.rawValue)
-                  .font(.caption.weight(.semibold))
-                  .foregroundStyle(.secondary)
+                WorkSourceBadge(
+                  source: item.source,
+                  hex: SettingsStore.shared.sourceBadgeHex(for: item.source))
                 if !item.project.isEmpty {
                   Text("·")
                     .foregroundStyle(.tertiary)
@@ -962,6 +959,12 @@ struct WorkCenterView: View {
   private func primaryOpenLabel(for item: WorkItem) -> String {
     if item.url != nil {
       return item.source == .bosun ? "进入任务" : "直达会话"
+    }
+    if item.terminalHint != nil {
+      return "直达终端"
+    }
+    if item.isCLI {
+      return "复制恢复命令"
     }
     return "打开 \(item.source.rawValue)"
   }

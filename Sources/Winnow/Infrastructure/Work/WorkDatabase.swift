@@ -47,7 +47,23 @@ final class WorkDatabase {
   private let snapshotDirectory: URL?
 
   convenience init(url: URL) throws {
-    try self.init(url: url, snapshotDirectory: nil)
+    try self.init(url: url, snapshotDirectory: nil, immutable: false)
+  }
+
+  /// Opens a WAL database read-only with `immutable=1` only when no `-wal`, `-shm`, or `-journal`
+  /// sidecars exist. Returns `nil` if any sidecar is present. Avoids copying large idle databases.
+  static func openImmutableIfCheckpointed(at url: URL) throws -> WorkDatabase? {
+    let resolved = url.resolvingSymlinksInPath()
+    guard try stamp(resolved) != nil else { return nil }
+    guard FileManager.default.isReadableFile(atPath: resolved.path) else {
+      throw Failure(kind: .inaccessible, operation: .open, sqliteCode: SQLITE_CANTOPEN)
+    }
+    for suffix in sidecarSuffixes {
+      if try stamp(URL(fileURLWithPath: resolved.path + suffix)) != nil {
+        return nil
+      }
+    }
+    return try WorkDatabase(url: resolved, snapshotDirectory: nil, immutable: true)
   }
 
   // Copy the main file AND its journal from a stable interval. SQLite may create/rebuild
@@ -56,17 +72,26 @@ final class WorkDatabase {
     let directory = try Self.makeSnapshot(of: url)
     do {
       try self.init(
-        url: directory.appendingPathComponent("metadata.db"), snapshotDirectory: directory)
+        url: directory.appendingPathComponent("metadata.db"),
+        snapshotDirectory: directory,
+        immutable: false)
     } catch {
       try? FileManager.default.removeItem(at: directory)
       throw error
     }
   }
 
-  private init(url: URL, snapshotDirectory: URL?) throws {
+  private init(url: URL, snapshotDirectory: URL?, immutable: Bool = false) throws {
     var connection: OpaquePointer?
     // readonly_shm keeps the fast path from updating the source WAL index/read marks.
-    let path = snapshotDirectory == nil ? url.absoluteString + "?mode=ro&readonly_shm=1" : url.path
+    let path =
+      if snapshotDirectory != nil {
+        url.path
+      } else if immutable {
+        url.absoluteString + "?mode=ro&immutable=1"
+      } else {
+        url.absoluteString + "?mode=ro&readonly_shm=1"
+      }
     let flags =
       snapshotDirectory == nil
       ? SQLITE_OPEN_READONLY | SQLITE_OPEN_URI : SQLITE_OPEN_READWRITE
@@ -131,6 +156,7 @@ final class WorkDatabase {
     fileprivate let files: [Stamp?]
   }
 
+  private static let sidecarSuffixes = ["-wal", "-shm", "-journal"]
   private static let suffixes = ["", "-wal", "-journal"]
 
   static func version(of url: URL) throws -> Version {

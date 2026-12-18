@@ -5,17 +5,22 @@ struct WorkItemOpener {
   let applicationURL: (String) -> URL?
   let openLink: (URL, URL) async throws -> Void
   let openApplication: (URL) async throws -> Void
+  let openTerminal: (WorkHookTerminalHint) async -> WorkTerminalFocusResult
   let copyText: (String) -> Void
 
   init(
     applicationURL: @escaping (String) -> URL?,
     openLink: @escaping (URL, URL) async throws -> Void,
     openApplication: @escaping (URL) async throws -> Void,
+    openTerminal: @escaping (WorkHookTerminalHint) async -> WorkTerminalFocusResult = { _ in
+      .failed("未配置终端定位")
+    },
     copyText: @escaping (String) -> Void = { _ in }
   ) {
     self.applicationURL = applicationURL
     self.openLink = openLink
     self.openApplication = openApplication
+    self.openTerminal = openTerminal
     self.copyText = copyText
   }
 
@@ -29,6 +34,9 @@ struct WorkItemOpener {
       openApplication: { app in
         _ = try await workspace.openApplication(at: app, configuration: .init())
       },
+      openTerminal: { hint in
+        await WorkTerminalNavigator.focus(hint)
+      },
       copyText: { text in
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -38,7 +46,9 @@ struct WorkItemOpener {
 
   static func clipboardClue(for item: WorkItem) -> String? {
     let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-    let fallbacks: Set<String> = ["Antigravity 会话", "OpenCode", "Codex"]
+    let fallbacks: Set<String> = [
+      "Antigravity 会话", "OpenCode", "Codex", "Claude Code", "Gemini CLI",
+    ]
     if !title.isEmpty, !fallbacks.contains(title) {
       return title
     }
@@ -47,14 +57,48 @@ struct WorkItemOpener {
   }
 
   func open(_ item: WorkItem) async -> WorkOpenResult {
+    if let url = item.url {
+      guard let app = applicationURL(item.source.bundleID) else {
+        return .failed("未找到 \(item.source.rawValue) 应用，请先安装或手动打开来源。")
+      }
+      do {
+        try await openLink(url, app)
+        return .linkDispatched
+      } catch {
+        return .failed(error.localizedDescription)
+      }
+    }
+
+    if let hint = item.terminalHint {
+      switch await openTerminal(hint) {
+      case .focused(let appName):
+        return .terminalFocused(appName)
+      case .appFallback(let appName):
+        if let clue = Self.clipboardClue(for: item) {
+          copyText(clue)
+        }
+        return .terminalAppFallback(appName)
+      case .failed(let reason):
+        if item.isCLI, let command = item.resumeCommand {
+          copyText(command)
+          return .resumeCommandCopied(command)
+        }
+        return .failed(reason)
+      }
+    }
+
+    if item.isCLI {
+      if let command = item.resumeCommand {
+        copyText(command)
+        return .resumeCommandCopied(command)
+      }
+      return .failed("该 CLI 会话暂无活动终端绑定，请手动在终端中恢复。")
+    }
+
     guard let app = applicationURL(item.source.bundleID) else {
       return .failed("未找到 \(item.source.rawValue) 应用，请先安装或手动打开来源。")
     }
     do {
-      if let url = item.url {
-        try await openLink(url, app)
-        return .linkDispatched
-      }
       try await openApplication(app)
       if let clue = Self.clipboardClue(for: item) {
         copyText(clue)

@@ -108,6 +108,118 @@ final class CodexWorkSourceTests: XCTestCase {
     XCTAssertEqual(byID[staleRunID]?.project, "Bem Main")
   }
 
+  func testIncludesInteractiveCLISessionsAndExcludesExecAndT3Code() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = home.appendingPathComponent(".codex")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+
+    let desktopID = UUID().uuidString
+    let cliID = UUID().uuidString
+    let execID = UUID().uuidString
+    let t3ID = UUID().uuidString
+    let childID = UUID().uuidString
+    let state = directory.appendingPathComponent("state_5.sqlite")
+    let nowSec = Int(Date().timeIntervalSince1970)
+    try execute(
+      state,
+      """
+      CREATE TABLE threads(id, cwd, name, title, updated_at, archived, source, attached_thread_parent_id, originator);
+      CREATE TABLE thread_read_receipts(thread_id, first_unread_turn);
+      INSERT INTO threads VALUES
+        ('\(desktopID)', '/repo/a', 'Desktop Task', 'Desktop Title', \(nowSec), 0, 'vscode', NULL, 'Codex Desktop'),
+        ('\(cliID)', '/repo/b', '', 'CLI Fallback Title', \(nowSec - 1), 0, 'cli', NULL, 'codex_cli_rs'),
+        ('\(execID)', '/repo/c', 'Headless Exec', 'Headless Exec', \(nowSec - 2), 0, 'exec', NULL, NULL),
+        ('\(t3ID)', '/repo/d', 'T3 Thread', 'T3 Thread', \(nowSec - 3), 0, 'vscode', NULL, 'T3 Code'),
+        ('\(childID)', '/repo/e', 'Subagent', 'Subagent', \(nowSec - 4), 0, 'cli', '\(cliID)', 'codex_cli_rs');
+      """)
+
+    let items = try CodexWorkSource.load(home: home, includeReplies: false)
+    XCTAssertEqual(items.map(\.id), [desktopID, cliID])
+
+    let desktop = try XCTUnwrap(items.first { $0.id == desktopID })
+    XCTAssertEqual(desktop.url?.absoluteString, "codex://threads/\(desktopID)")
+    XCTAssertFalse(desktop.isCLI)
+
+    let cli = try XCTUnwrap(items.first { $0.id == cliID })
+    XCTAssertNil(cli.url)
+    XCTAssertTrue(cli.isCLI)
+    XCTAssertEqual(cli.title, "CLI Fallback Title")
+    XCTAssertEqual(cli.resumeCommand, "codex resume \(cliID)")
+  }
+
+  func testReadsCleanlyCheckpointedWALDatabaseWithoutSHM() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = home.appendingPathComponent(".codex")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o600],
+        ofItemAtPath: directory.appendingPathComponent("state_5.sqlite").path)
+      try? FileManager.default.removeItem(at: home)
+    }
+
+    let id = UUID().uuidString
+    let stateURL = directory.appendingPathComponent("state_5.sqlite")
+    let historyURL = directory.appendingPathComponent("thread_history_1.sqlite")
+    let nowSec = Int(Date().timeIntervalSince1970)
+
+    try execute(
+      stateURL,
+      """
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE threads(id, cwd, name, updated_at, archived, source, attached_thread_parent_id, originator);
+      CREATE TABLE thread_read_receipts(thread_id, first_unread_turn);
+      INSERT INTO threads VALUES
+        ('\(id)', '/repo/demo', 'Checkpointed WAL', \(nowSec), 0, 'vscode', NULL, 'Codex Desktop');
+      INSERT INTO thread_read_receipts VALUES ('\(id)', 't1');
+      PRAGMA wal_checkpoint(TRUNCATE);
+      """)
+    try execute(
+      historyURL,
+      """
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE thread_turns(thread_id, status, turn_id, final_agent_item_id, completed_at, rollout_ordinal);
+      CREATE TABLE thread_items(thread_id, turn_id, item_id, item_type, item_json);
+      INSERT INTO thread_turns VALUES ('\(id)', 'completed', 't1', 'm1', \(nowSec), 1);
+      INSERT INTO thread_items VALUES ('\(id)', 't1', 'm1', 'agentMessage', '{"text":"已完成检查"}');
+      PRAGMA wal_checkpoint(TRUNCATE);
+      """)
+
+    // Remove sidecars to mirror idle Codex on disk
+    for base in [stateURL, historyURL] {
+      for suffix in ["-wal", "-shm"] {
+        let sidecar = URL(fileURLWithPath: base.path + suffix)
+        if FileManager.default.fileExists(atPath: sidecar.path) {
+          try FileManager.default.removeItem(at: sidecar)
+        }
+      }
+    }
+
+    // Also make directory read-only so SQLite cannot create -shm during readonly_shm=1 open
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+
+    let items = try CodexWorkSource.load(home: home, includeReplies: true)
+    XCTAssertEqual(items.map(\.id), [id])
+    XCTAssertEqual(items.first?.status, .unread)
+    XCTAssertEqual(items.first?.reply, "已完成检查")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path + "-shm"))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path + "-wal"))
+
+    // openImmutableIfCheckpointed returns nil when -wal exists
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    try Data("wal".utf8).write(to: URL(fileURLWithPath: stateURL.path + "-wal"))
+    XCTAssertNil(try WorkDatabase.openImmutableIfCheckpointed(at: stateURL))
+    try FileManager.default.removeItem(atPath: stateURL.path + "-wal")
+
+    // Throws .inaccessible when DB itself is unreadable
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: stateURL.path)
+    XCTAssertThrowsError(try WorkDatabase.openImmutableIfCheckpointed(at: stateURL)) { error in
+      XCTAssertEqual((error as? WorkDatabase.Failure)?.kind, .inaccessible)
+    }
+  }
+
   private func execute(_ url: URL, _ sql: String) throws {
     var database: OpaquePointer?
     defer { sqlite3_close(database) }

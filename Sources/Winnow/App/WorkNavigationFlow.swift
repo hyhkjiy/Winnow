@@ -3,6 +3,9 @@ import Foundation
 enum WorkOpenResult: Equatable {
   case linkDispatched
   case applicationOpened
+  case terminalFocused(String)
+  case terminalAppFallback(String)
+  case resumeCommandCopied(String)
   case failed(String)
 }
 
@@ -85,12 +88,14 @@ final class WorkNavigationFlow {
       isActive = true
     }
     skip(item)
-    if item.url == nil {
+    if !item.canNavigateDirectly {
       showCenter(.attention, item.key)
       present(
         WorkNavigationFeedback(
-          title: "仅可打开来源应用",
-          message: "这条请求没有直达链接，请在工作中心查看线索并打开应用。本轮先跳过此请求版本，再次处理下一个会继续前进；请求仍保留，实际解除以来源为准。",
+          title: item.isCLI ? "暂无活动终端绑定" : "仅可打开来源应用",
+          message: item.isCLI
+            ? "这条 CLI 会话暂无活动终端定位线索，可在工作中心点击复制恢复命令。本轮先跳过此请求版本，再次处理下一个会继续前进。"
+            : "这条请求没有直达链接，请在工作中心查看线索并打开应用。本轮先跳过此请求版本，再次处理下一个会继续前进；请求仍保留，实际解除以来源为准。",
           item: item))
     } else {
       open(item)
@@ -106,8 +111,28 @@ final class WorkNavigationFlow {
       defer { isBusy = false }
       let result = await openItem(item)
       switch result {
-      case .linkDispatched:
+      case .linkDispatched, .terminalFocused:
         break
+      case .terminalAppFallback(let appName):
+        if let clue = WorkItemOpener.clipboardClue(for: item) {
+          present(
+            WorkNavigationFeedback(
+              title: "已激活 \(appName)（未匹配具体标签页）",
+              message: "已复制「\(clue)」以便在终端中查找。",
+              item: item))
+        } else {
+          present(
+            WorkNavigationFeedback(
+              title: "已激活 \(appName)",
+              message: "未匹配到具体终端标签页，请在终端窗口中查看。",
+              item: item))
+        }
+      case .resumeCommandCopied(let command):
+        present(
+          WorkNavigationFeedback(
+            title: "已复制恢复命令",
+            message: "该 CLI 会话暂无活动终端绑定，已复制 `\(command)`，请在终端中粘贴继续。",
+            item: item))
       case .applicationOpened:
         if let clue = WorkItemOpener.clipboardClue(for: item) {
           present(

@@ -5,6 +5,8 @@ enum WorkSource: String, CaseIterable, Codable, Sendable {
   case openCode = "OpenCode"
   case antigravity = "Antigravity"
   case bosun = "Bosun"
+  case claudeCode = "Claude Code"
+  case geminiCLI = "Gemini CLI"
 
   var bundleID: String {
     switch self {
@@ -12,6 +14,7 @@ enum WorkSource: String, CaseIterable, Codable, Sendable {
     case .openCode: "ai.opencode.desktop"
     case .antigravity: "com.google.antigravity"
     case .bosun: "dev.bosun.desktop"
+    case .claudeCode, .geminiCLI: ""
     }
   }
 
@@ -26,6 +29,8 @@ enum WorkSource: String, CaseIterable, Codable, Sendable {
     case .openCode: try OpenCodeWorkSource.load(home: home, includeReplies: includeReplies)
     case .antigravity: try AntigravityWorkSource.load(home: home, includeReplies: includeReplies)
     case .bosun: try BosunWorkSource.load(home: home)
+    case .claudeCode: try ClaudeWorkSource.load(home: home)
+    case .geminiCLI: try GeminiWorkSource.load(home: home)
     }
   }
 }
@@ -84,6 +89,27 @@ struct WorkItem: Equatable, Sendable {
   var workspaces: [String] = []
   var statusReason: String? = nil
   var gitBranch: String? = nil
+  var isCLI: Bool = false
+  var terminalHint: WorkHookTerminalHint? = nil
+
+  var canNavigateDirectly: Bool { url != nil || terminalHint != nil }
+
+  var resumeCommand: String? {
+    guard isCLI else { return nil }
+    let trimmed = nativeID.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed.count <= 256,
+      trimmed.utf8.allSatisfy({ byte in
+        (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+          || byte == 0x2D || byte == 0x2E || byte == 0x3A || byte == 0x5F
+      })
+    else { return nil }
+    switch source {
+    case .codex: return "codex resume \(trimmed)"
+    case .claudeCode: return "claude --resume \(trimmed)"
+    case .geminiCLI: return "gemini --resume \(trimmed)"
+    case .openCode, .antigravity, .bosun: return nil
+    }
+  }
 
   var isActionableAttention: Bool {
     factStatus == .waiting || factStatus == .blocked || status == .possible

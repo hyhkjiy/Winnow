@@ -169,11 +169,12 @@ final class WorkHistorySearchTests: XCTestCase {
     for scope in [SearchScope.windows, .tabs, .sites] {
       XCTAssertNil(WorkHistoryQuery("old", scope: scope))
     }
+    let sessionSources = WorkSource.allCases.filter { $0 != .bosun }
     for (text, scope, sources) in [
       ("old", SearchScope.all, WorkSource.allCases),
-      ("old", .sessions, [.codex, .openCode, .antigravity]),
+      ("old", .sessions, sessionSources),
       ("old", .tasks, [.bosun]),
-      ("s old", .tasks, [.codex, .openCode, .antigravity]),
+      ("s old", .tasks, sessionSources),
       ("t old", .sites, [.bosun]),
       ("p old", .sites, WorkSource.allCases),
     ] {

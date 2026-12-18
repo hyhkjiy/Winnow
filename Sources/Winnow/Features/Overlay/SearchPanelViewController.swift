@@ -307,6 +307,9 @@ private final class SearchResultCell: NSTableCellView {
   let icon = NSImageView()
   private let badge = NSBox()
   private let badgeLabel = NSTextField(labelWithString: "")
+  private let sourceBadge = NSBox()
+  private let sourceBadgeLabel = NSTextField(labelWithString: "")
+  private let detailRow = NSStackView()
   let titleLabel = NSTextField(labelWithString: "")
   let detailLabel = NSTextField(labelWithString: "")
   let countLabel = NSTextField(labelWithString: "")
@@ -327,6 +330,22 @@ private final class SearchResultCell: NSTableCellView {
     badgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
     badgeLabel.setContentHuggingPriority(.required, for: .horizontal)
     badge.addSubview(badgeLabel)
+    sourceBadge.boxType = .custom
+    sourceBadge.titlePosition = .noTitle
+    sourceBadge.cornerRadius = 4
+    sourceBadge.borderWidth = 0.5
+    sourceBadge.contentViewMargins = .zero
+    sourceBadge.isHidden = true
+    sourceBadge.setAccessibilityElement(false)
+    sourceBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
+    sourceBadge.setContentHuggingPriority(.required, for: .horizontal)
+    sourceBadgeLabel.font = .systemFont(ofSize: 10, weight: .semibold)
+    sourceBadgeLabel.alignment = .center
+    sourceBadgeLabel.setAccessibilityElement(false)
+    sourceBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
+    sourceBadgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+    sourceBadgeLabel.setContentHuggingPriority(.required, for: .horizontal)
+    sourceBadge.addSubview(sourceBadgeLabel)
     let separator = NSTextField(labelWithString: "·")
     separator.textColor = .secondaryLabelColor
     separator.setAccessibilityElement(false)
@@ -347,7 +366,13 @@ private final class SearchResultCell: NSTableCellView {
     heading.orientation = .horizontal
     heading.alignment = .centerY
     heading.spacing = 5
-    let text = NSStackView(views: [heading, detailLabel])
+    detailRow.orientation = .horizontal
+    detailRow.alignment = .centerY
+    detailRow.spacing = 5
+    detailRow.detachesHiddenViews = true
+    detailRow.addArrangedSubview(sourceBadge)
+    detailRow.addArrangedSubview(detailLabel)
+    let text = NSStackView(views: [heading, detailRow])
     text.orientation = .vertical
     text.alignment = .leading
     text.spacing = 2
@@ -368,8 +393,12 @@ private final class SearchResultCell: NSTableCellView {
       badgeLabel.trailingAnchor.constraint(equalTo: badge.trailingAnchor, constant: -5),
       badgeLabel.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
       badge.heightAnchor.constraint(equalTo: badgeLabel.heightAnchor, constant: 3),
+      sourceBadgeLabel.leadingAnchor.constraint(equalTo: sourceBadge.leadingAnchor, constant: 5),
+      sourceBadgeLabel.trailingAnchor.constraint(equalTo: sourceBadge.trailingAnchor, constant: -5),
+      sourceBadgeLabel.centerYAnchor.constraint(equalTo: sourceBadge.centerYAnchor),
+      sourceBadge.heightAnchor.constraint(equalTo: sourceBadgeLabel.heightAnchor, constant: 2),
       heading.trailingAnchor.constraint(equalTo: text.trailingAnchor),
-      detailLabel.trailingAnchor.constraint(equalTo: text.trailingAnchor),
+      detailRow.trailingAnchor.constraint(equalTo: text.trailingAnchor),
       text.trailingAnchor.constraint(equalTo: countLabel.leadingAnchor, constant: -12),
       countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
       countLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -380,6 +409,27 @@ private final class SearchResultCell: NSTableCellView {
     badgeLabel.stringValue = label
     badge.fillColor = color.withAlphaComponent(0.23)
     titleLabel.setAccessibilityLabel("\(label) · \(titleLabel.stringValue)")
+  }
+
+  func setSourceBadge(_ label: String?, hex: String?) {
+    guard let label, let hex, !label.isEmpty else {
+      sourceBadge.isHidden = true
+      sourceBadgeLabel.stringValue = ""
+      detailRow.isHidden = detailLabel.isHidden
+      return
+    }
+    sourceBadgeLabel.stringValue = label
+    sourceBadgeLabel.textColor = WorkSourceBadgePalette.nsTextColor(hex: hex)
+    sourceBadge.fillColor = WorkSourceBadgePalette.nsFillColor(hex: hex)
+    sourceBadge.borderColor = WorkSourceBadgePalette.nsBorderColor(hex: hex)
+    sourceBadge.isHidden = false
+    detailRow.isHidden = false
+  }
+
+  func setDetailText(_ text: String) {
+    detailLabel.stringValue = text
+    detailLabel.isHidden = text.isEmpty
+    detailRow.isHidden = sourceBadge.isHidden && detailLabel.isHidden
   }
 
   @available(*, unavailable)
@@ -959,7 +1009,9 @@ final class SearchPanelViewController: NSViewController,
     }
     var details: [String] = []
     if let work = node.work {
-      details = [work.source == .bosun ? "任务" : "会话", work.source.rawValue, work.project].filter {
+      cell.setSourceBadge(
+        work.source.rawValue, hex: SettingsStore.shared.sourceBadgeHex(for: work.source))
+      details = [work.source == .bosun ? "任务" : "", work.project].filter {
         !$0.isEmpty
       }
       if work.source == .bosun, let taskID = work.id.split(separator: ":").last {
@@ -968,7 +1020,12 @@ final class SearchPanelViewController: NSViewController,
       if work.status == .possible { details.append("jev 推测") }
       details += work.workspaces
       details.append(work.updated.formatted(.relative(presentation: .named)))
-      details.append(work.url == nil ? "仅打开应用" : (work.source == .bosun ? "直达任务" : "直达会话"))
+      details.append(
+        work.url != nil
+          ? (work.source == .bosun ? "直达任务" : "直达会话")
+          : (work.terminalHint != nil ? "直达终端" : (work.isCLI ? "复制恢复命令" : "仅打开应用")))
+    } else {
+      cell.setSourceBadge(nil, hex: nil)
     }
     if node.kind == .workOverview { details = ["查看需要关注的会话与任务"] }
     if let tab = node.tab {
@@ -995,8 +1052,7 @@ final class SearchPanelViewController: NSViewController,
       if window.discoveryConfidence == .probable { details.append("Likely match") }
       if window.discoveryConfidence == .inventoryOnly { details.append("Limited access") }
     }
-    cell.detailLabel.stringValue = details.joined(separator: " · ")
-    cell.detailLabel.isHidden = details.isEmpty
+    cell.setDetailText(details.joined(separator: " · "))
     cell.countLabel.stringValue =
       node.kind == .workOverview
       ? "⌘5 / ↵ 进入 ›"
@@ -1414,6 +1470,18 @@ final class SearchPanelViewController: NSViewController,
         }
       }
       .store(in: &cancellables)
+
+    NotificationCenter.default.publisher(for: SettingsStore.workSourceColorsDidChangeNotification)
+      .sink { [weak self] _ in
+        self?.reloadSourceBadges()
+      }
+      .store(in: &cancellables)
+  }
+
+  private func reloadSourceBadges() {
+    guard !renderedEntries.isEmpty else { return }
+    renderedEntries = []
+    render()
   }
 
   private func render() {
@@ -1610,8 +1678,11 @@ final class SearchPanelViewController: NSViewController,
     }
     if let work = session.selectedNode?.work {
       let action =
-        work.url == nil
-        ? "打开 \(work.source.rawValue) 并复制标题" : (work.source == .bosun ? "前往任务" : "前往会话")
+        work.url != nil
+        ? (work.source == .bosun ? "前往任务" : "前往会话")
+        : (work.terminalHint != nil
+          ? "前往终端"
+          : (work.isCLI ? "复制恢复命令" : "打开 \(work.source.rawValue) 并复制标题"))
       shortcutLabel.stringValue =
         session.isInWorkCenterView
         ? "↵ \(action)    ⇧⌘[/] 切筛选    ⇧↵ 独立窗口    ⌫/esc 返回"

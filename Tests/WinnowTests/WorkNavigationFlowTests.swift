@@ -176,6 +176,20 @@ final class WorkNavigationFlowTests: XCTestCase {
     }
     XCTAssertFalse(controller.isVisible)
   }
+
+  func testNextDispatchesDirectlyToCLIItemWithTerminalHint() async {
+    let harness = Harness()
+    harness.result = .terminalFocused("iTerm2")
+    let cliWithHint = WorkItem(
+      source: .claudeCode, id: "cl-1", project: "demo", title: "Needs permission",
+      status: .waiting, updated: Date(timeIntervalSince1970: 10), isCLI: true,
+      terminalHint: WorkHookTerminalHint(tty: "/dev/ttys003", tmuxPane: nil, termProgram: "iTerm.app"))
+    harness.flow.next([cliWithHint])
+    await harness.settle()
+    XCTAssertEqual(harness.opened, [cliWithHint])
+    XCTAssertTrue(harness.shown.isEmpty)
+    XCTAssertTrue(harness.feedback.isEmpty)
+  }
 }
 
 @MainActor

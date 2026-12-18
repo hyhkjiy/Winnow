@@ -16,7 +16,7 @@ enum WorkHistorySource {
     switch source {
     case .codex:
       items = try CodexWorkSource.load(home: home, includeReplies: false, history: query)
-      coverage = "Codex：仅本机桌面端顶层、非归档会话"
+      coverage = "Codex：仅本机桌面端与交互式 CLI 顶层、非归档会话"
     case .openCode:
       items = try OpenCodeWorkSource.load(home: home, includeReplies: false, history: query)
       coverage = "OpenCode：仅本机顶层、非归档会话"
@@ -34,6 +34,12 @@ enum WorkHistorySource {
       }
       let legacyCount = items.filter(\.assigneeLegacyFallback).count
       if legacyCount > 0 { coverage += "；\(legacyCount) 项按旧任务规则兼容归属" }
+    case .claudeCode:
+      items = try ClaudeWorkSource.load(home: home, history: query)
+      coverage = "Claude Code：仅本机非 SDK 顶层会话（~/.claude/projects）"
+    case .geminiCLI:
+      items = try GeminiWorkSource.load(home: home, history: query)
+      coverage = "Gemini CLI：仅本机会话文件（~/.gemini/tmp）"
     }
     let relativePath: String =
       switch source {
@@ -41,8 +47,15 @@ enum WorkHistorySource {
       case .openCode: ".local/share/opencode/opencode.db"
       case .antigravity: ".gemini/antigravity/conversation_summaries.db"
       case .bosun: "Library/Application Support/Bosun/state.json"
+      case .claudeCode: ".claude/projects"
+      case .geminiCLI: ".gemini/tmp"
       }
-    if try !WorkDatabase.exists(at: home.appendingPathComponent(relativePath)) {
+    let indexURL = home.appendingPathComponent(relativePath)
+    if source == .claudeCode || source == .geminiCLI {
+      if !FileManager.default.fileExists(atPath: indexURL.path) {
+        coverage += "；未发现本机索引"
+      }
+    } else if try !WorkDatabase.exists(at: indexURL) {
       coverage += "；未发现本机索引"
     }
     if items.count > 200 {

@@ -1,25 +1,66 @@
 import Foundation
 
 enum CodexWorkSource {
+  static func openDatabase(at url: URL, allowSnapshot: Bool) throws -> WorkDatabase {
+    do {
+      let database = try WorkDatabase(url: url)
+      _ = try database.rows("SELECT 1 FROM sqlite_master LIMIT 1")
+      return database
+    } catch let failure as WorkDatabase.Failure where failure.canRetryWithSnapshot {
+      if let immutable = try WorkDatabase.openImmutableIfCheckpointed(at: url) {
+        return immutable
+      }
+      if allowSnapshot {
+        return try WorkDatabase(snapshotOf: url)
+      }
+      throw failure
+    }
+  }
+
   static func load(home: URL, includeReplies: Bool, history query: WorkHistoryQuery? = nil) throws
     -> [WorkItem]
   {
     let directory = home.appendingPathComponent(".codex")
-    guard
-      FileManager.default.fileExists(
-        atPath: directory.appendingPathComponent("state_5.sqlite").path)
-    else { return [] }
-    let state = try WorkDatabase(url: directory.appendingPathComponent("state_5.sqlite"))
+    let stateURL = directory.appendingPathComponent("state_5.sqlite")
+    guard FileManager.default.fileExists(atPath: stateURL.path) else { return [] }
+    let beforeVersion = try? WorkDatabase.version(of: stateURL)
+    do {
+      return try loadWithState(
+        state: try openDatabase(at: stateURL, allowSnapshot: true),
+        directory: directory,
+        includeReplies: includeReplies,
+        history: query)
+    } catch is WorkDatabase.Failure
+      where beforeVersion != nil && (try? WorkDatabase.version(of: stateURL)) != beforeVersion
+    {
+      return try loadWithState(
+        state: try openDatabase(at: stateURL, allowSnapshot: true),
+        directory: directory,
+        includeReplies: includeReplies,
+        history: query)
+    }
+  }
+
+  private static func loadWithState(
+    state: WorkDatabase,
+    directory: URL,
+    includeReplies: Bool,
+    history query: WorkHistoryQuery?
+  ) throws -> [WorkItem] {
     let threadColumns = Set(
       try state.rows("PRAGMA table_info(threads)").compactMap { $0["name"] })
     let gitBranchColumn = threadColumns.contains("git_branch") ? ", git_branch" : ""
     let gitOriginColumn = threadColumns.contains("git_origin_url") ? ", git_origin_url" : ""
+    let titleColumn = threadColumns.contains("title") ? ", title" : ""
     let select = """
-      SELECT id, cwd, name, updated_at,
-             first_unread_turn IS NOT NULL AS unread\(gitBranchColumn)\(gitOriginColumn)
+      SELECT id, cwd, name, updated_at, source,
+             first_unread_turn IS NOT NULL AS unread\(gitBranchColumn)\(gitOriginColumn)\(titleColumn)
       FROM threads LEFT JOIN thread_read_receipts ON thread_id = id
-      WHERE archived = 0 AND source = 'vscode' AND attached_thread_parent_id IS NULL
-        AND originator IN ('Codex Desktop', 'codex_work_desktop')
+      WHERE archived = 0 AND attached_thread_parent_id IS NULL
+        AND (
+          (source = 'vscode' AND originator IN ('Codex Desktop', 'codex_work_desktop'))
+          OR source = 'cli'
+        )
       """
     let threads =
       try query.map {
@@ -30,8 +71,9 @@ enum CodexWorkSource {
     let projectNames = loadProjectNames(in: state)
     let history =
       query == nil
-      ? try? WorkDatabase(
-        url: directory.appendingPathComponent("thread_history_1.sqlite")) : nil
+      ? try? openDatabase(
+        at: directory.appendingPathComponent("thread_history_1.sqlite"),
+        allowSnapshot: false) : nil
     let historyTurnColumns =
       (try? history?.rows("PRAGMA table_info(thread_turns)").compactMap { $0["name"] }) ?? []
     let errorColumn = Set(historyTurnColumns).contains("error_json") ? ", error_json" : ""
@@ -76,15 +118,19 @@ enum CodexWorkSource {
         cwd: cwd, gitOriginURL: row["git_origin_url"], projectNames: projectNames)
       let branch = row["git_branch"]?.trimmingCharacters(in: .whitespacesAndNewlines)
       let name = row["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let fallbackTitle = row["title"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let resolvedTitle = !name.isEmpty ? name : (!fallbackTitle.isEmpty ? fallbackTitle : "Codex · \(id.suffix(8))")
+      let isCLI = row["source"] == "cli"
       var item = WorkItem(
         source: .codex, id: id, project: project,
-        title: name.isEmpty ? "Codex · \(id.suffix(8))" : name, status: status, updated: updated,
-        reply: reply, url: URL(string: "codex://threads/\(id)"),
+        title: resolvedTitle, status: status, updated: updated,
+        reply: reply, url: isCLI ? nil : URL(string: "codex://threads/\(id)"),
         requestID: turn?["turn_id"].map {
           "turn:\($0):\(turn?["final_agent_item_id"] ?? "pending")"
         }, workspaces: workspaces,
         statusReason: statusReason,
-        gitBranch: branch?.isEmpty == false ? branch : nil)
+        gitBranch: branch?.isEmpty == false ? branch : nil,
+        isCLI: isCLI)
       item.hasUnreadResult = row["unread"] == "1"
       return item
     }
