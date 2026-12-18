@@ -242,122 +242,139 @@ final class WorkIndex {
   }
 
   func ingestHookEvent(_ event: WorkHookEvent) {
-    guard enabled(event.source) else { return }
-    let key = "\(event.source.rawValue)/\(event.sessionID)"
-    if let existing = hookOverlays[key], event.occurredAt < existing.occurredAt {
-      return
-    }
-    if let existingSynth = syntheticItems[key], event.occurredAt < existingSynth.updatedAt {
-      return
-    }
+    ingestHookEvents([event])
+  }
 
-    let currentNow = now()
-    if let terminal = event.terminal {
-      terminalHints[key] = WorkHookTerminalHintEntry(hint: terminal, updatedAt: event.occurredAt)
-      persistTerminalHints(now: currentNow)
-    }
-
-    let hasSnapshotItem = entries[event.source]?.contains(where: { $0.key == key }) == true
-
-    switch event.kind {
-    case .waitingPermission, .waitingInput, .blocked, .running:
-      let signal = WorkHookSignal(
-        kind: event.kind,
-        requestID: event.requestID,
-        reason: event.reason,
-        occurredAt: event.occurredAt)
-      if !signal.isExpired(at: currentNow) {
-        hookOverlays[key] = signal
+  func ingestHookEvents(_ events: [WorkHookEvent]) {
+    var touchedSources = Set<WorkSource>()
+    var needsPublish = false
+    for event in events {
+      guard enabled(event.source) else { continue }
+      let key = "\(event.source.rawValue)/\(event.sessionID)"
+      if let existing = hookOverlays[key], event.occurredAt < existing.occurredAt {
+        continue
       }
-      if !hasSnapshotItem {
-        let synthStatus: WorkStatus =
-          switch event.kind {
-          case .waitingPermission, .waitingInput: .waiting
-          case .blocked: .blocked
-          case .running: .running
-          case .turnEnded, .cleared, .sessionEnded: .unknown
+      if let existingSynth = syntheticItems[key], event.occurredAt < existingSynth.updatedAt {
+        continue
+      }
+
+      let currentNow = now()
+      if let terminal = event.terminal {
+        terminalHints[key] = WorkHookTerminalHintEntry(hint: terminal, updatedAt: event.occurredAt)
+        persistTerminalHints(now: currentNow)
+      }
+
+      let hasSnapshotItem = entries[event.source]?.contains(where: { $0.key == key }) == true
+
+      switch event.kind {
+      case .waitingPermission, .waitingInput, .blocked, .running:
+        let signal = WorkHookSignal(
+          kind: event.kind,
+          requestID: event.requestID,
+          reason: event.reason,
+          occurredAt: event.occurredAt)
+        if !signal.isExpired(at: currentNow) {
+          hookOverlays[key] = signal
+        }
+        if !hasSnapshotItem {
+          let synthStatus: WorkStatus =
+            switch event.kind {
+            case .waitingPermission, .waitingInput: .waiting
+            case .blocked: .blocked
+            case .running: .running
+            case .turnEnded, .cleared, .sessionEnded: .unknown
+            }
+          let synthTTL: TimeInterval =
+            switch event.kind {
+            case .waitingPermission: 2 * 3600
+            case .waitingInput, .blocked, .running: 24 * 3600
+            case .turnEnded: 24 * 3600
+            case .cleared, .sessionEnded: 0
+            }
+          let expiresAt = event.occurredAt.addingTimeInterval(synthTTL)
+          if expiresAt > currentNow {
+            let previous = syntheticItems[key]
+            let workspace = event.workspace ?? previous?.workspace
+            let isCLI =
+              (previous?.isCLI == true)
+              || event.source == .claudeCode || event.source == .geminiCLI
+              || event.terminal != nil
+            syntheticItems[key] = WorkHookSyntheticEntry(
+              source: event.source,
+              sessionID: event.sessionID,
+              workspace: workspace,
+              status: synthStatus,
+              reason: event.reason,
+              updatedAt: event.occurredAt,
+              expiresAt: expiresAt,
+              isCLI: isCLI)
           }
-        let synthTTL: TimeInterval =
-          switch event.kind {
-          case .waitingPermission: 2 * 3600
-          case .waitingInput, .blocked, .running: 24 * 3600
-          case .turnEnded: 24 * 3600
-          case .cleared, .sessionEnded: 0
+          scheduleRefresh(for: event.source, delay: 0.2)
+        }
+      case .cleared:
+        if let existing = hookOverlays[key],
+          let incomingRequest = event.requestID, !incomingRequest.isEmpty,
+          let existingRequest = existing.requestID, !existingRequest.isEmpty,
+          incomingRequest != existingRequest,
+          event.occurredAt <= existing.occurredAt
+        {
+          continue
+        }
+        hookOverlays.removeValue(forKey: key)
+        if var synth = syntheticItems[key] {
+          synth.status = .running
+          synth.reason = nil
+          synth.updatedAt = event.occurredAt
+          synth.expiresAt = event.occurredAt.addingTimeInterval(24 * 3600)
+          if let workspace = event.workspace { synth.workspace = workspace }
+          syntheticItems[key] = synth
+        }
+        scheduleRefresh(for: event.source, delay: 0.2)
+      case .turnEnded:
+        hookOverlays.removeValue(forKey: key)
+        if !hasSnapshotItem {
+          let expiresAt = event.occurredAt.addingTimeInterval(24 * 3600)
+          if expiresAt > currentNow {
+            let previous = syntheticItems[key]
+            let workspace = event.workspace ?? previous?.workspace
+            let isCLI =
+              (previous?.isCLI == true)
+              || event.source == .claudeCode || event.source == .geminiCLI
+              || event.terminal != nil
+            syntheticItems[key] = WorkHookSyntheticEntry(
+              source: event.source,
+              sessionID: event.sessionID,
+              workspace: workspace,
+              status: .ended,
+              reason: nil,
+              updatedAt: event.occurredAt,
+              expiresAt: expiresAt,
+              isCLI: isCLI)
           }
-        let expiresAt = event.occurredAt.addingTimeInterval(synthTTL)
-        if expiresAt > currentNow {
-          let previous = syntheticItems[key]
-          let workspace = event.workspace ?? previous?.workspace
-          let isCLI =
-            (previous?.isCLI == true)
-            || event.source == .claudeCode || event.source == .geminiCLI || event.terminal != nil
-          syntheticItems[key] = WorkHookSyntheticEntry(
-            source: event.source,
-            sessionID: event.sessionID,
-            workspace: workspace,
-            status: synthStatus,
-            reason: event.reason,
-            updatedAt: event.occurredAt,
-            expiresAt: expiresAt,
-            isCLI: isCLI)
+        }
+        scheduleRefresh(for: event.source, delay: 0.2)
+      case .sessionEnded:
+        hookOverlays.removeValue(forKey: key)
+        syntheticItems.removeValue(forKey: key)
+        if terminalHints.removeValue(forKey: key) != nil {
+          persistTerminalHints(now: currentNow)
         }
         scheduleRefresh(for: event.source, delay: 0.2)
       }
-    case .cleared:
-      if let existing = hookOverlays[key],
-        let incomingRequest = event.requestID, !incomingRequest.isEmpty,
-        let existingRequest = existing.requestID, !existingRequest.isEmpty,
-        incomingRequest != existingRequest,
-        event.occurredAt <= existing.occurredAt
+
+      if entries[event.source] != nil
+        || syntheticItems.values.contains(where: { $0.source == event.source })
+        || event.kind == .sessionEnded
       {
-        return
+        touchedSources.insert(event.source)
+        needsPublish = true
       }
-      hookOverlays.removeValue(forKey: key)
-      if var synth = syntheticItems[key] {
-        synth.status = .running
-        synth.reason = nil
-        synth.updatedAt = event.occurredAt
-        synth.expiresAt = event.occurredAt.addingTimeInterval(24 * 3600)
-        if let workspace = event.workspace { synth.workspace = workspace }
-        syntheticItems[key] = synth
-      }
-      scheduleRefresh(for: event.source, delay: 0.2)
-    case .turnEnded:
-      hookOverlays.removeValue(forKey: key)
-      if !hasSnapshotItem {
-        let expiresAt = event.occurredAt.addingTimeInterval(24 * 3600)
-        if expiresAt > currentNow {
-          let previous = syntheticItems[key]
-          let workspace = event.workspace ?? previous?.workspace
-          let isCLI =
-            (previous?.isCLI == true)
-            || event.source == .claudeCode || event.source == .geminiCLI || event.terminal != nil
-          syntheticItems[key] = WorkHookSyntheticEntry(
-            source: event.source,
-            sessionID: event.sessionID,
-            workspace: workspace,
-            status: .ended,
-            reason: nil,
-            updatedAt: event.occurredAt,
-            expiresAt: expiresAt,
-            isCLI: isCLI)
-        }
-      }
-      scheduleRefresh(for: event.source, delay: 0.2)
-    case .sessionEnded:
-      hookOverlays.removeValue(forKey: key)
-      syntheticItems.removeValue(forKey: key)
-      if terminalHints.removeValue(forKey: key) != nil {
-        persistTerminalHints(now: currentNow)
-      }
-      scheduleRefresh(for: event.source, delay: 0.2)
     }
 
-    if entries[event.source] != nil
-      || syntheticItems.values.contains(where: { $0.source == event.source })
-      || event.kind == .sessionEnded
-    {
-      reconcilePersonalState(for: event.source)
+    if needsPublish {
+      for source in touchedSources {
+        reconcilePersonalState(for: source)
+      }
       publish()
     }
   }

@@ -50,42 +50,82 @@ enum WorkSourceBadgePalette {
     return NSColor(srgbRed: rgbValue.r, green: rgbValue.g, blue: rgbValue.b, alpha: 1.0)
   }
 
-  static func nsFillColor(hex: String) -> NSColor {
-    let base = nsBaseColor(hex: hex)
-    return NSColor(name: nil) { appearance in
-      let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-      return base.withAlphaComponent(isDark ? 0.22 : 0.13)
+  private struct CachedColors {
+    let fill: NSColor
+    let border: NSColor
+    let text: NSColor
+  }
+
+  private final class ColorCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String: CachedColors] = [:]
+
+    func colors(for key: String, build: () -> CachedColors) -> CachedColors {
+      lock.lock()
+      if let existing = entries[key] {
+        lock.unlock()
+        return existing
+      }
+      lock.unlock()
+
+      let built = build()
+      lock.lock()
+      if let existing = entries[key] {
+        lock.unlock()
+        return existing
+      }
+      entries[key] = built
+      lock.unlock()
+      return built
     }
+  }
+
+  private static let colorCache = ColorCache()
+
+  private static func cachedColors(forHex hex: String) -> CachedColors {
+    let key = normalizedHex(hex) ?? ""
+    return colorCache.colors(for: key) {
+      let base = nsBaseColor(hex: key)
+      let fill = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return base.withAlphaComponent(isDark ? 0.22 : 0.13)
+      }
+      let border = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return base.withAlphaComponent(isDark ? 0.34 : 0.26)
+      }
+      let text = NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        guard let srgb = base.usingColorSpace(.sRGB) else { return base }
+        var h: CGFloat = 0
+        var s: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        srgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        if isDark {
+          let adjustedBrightness = max(b, 0.80)
+          let adjustedSaturation = s > 0.1 ? min(s, 0.72) : s
+          return NSColor(
+            hue: h, saturation: adjustedSaturation, brightness: adjustedBrightness, alpha: 1.0)
+        } else {
+          let adjustedBrightness = min(b, 0.62)
+          return NSColor(hue: h, saturation: s, brightness: adjustedBrightness, alpha: 1.0)
+        }
+      }
+      return CachedColors(fill: fill, border: border, text: text)
+    }
+  }
+
+  static func nsFillColor(hex: String) -> NSColor {
+    cachedColors(forHex: hex).fill
   }
 
   static func nsBorderColor(hex: String) -> NSColor {
-    let base = nsBaseColor(hex: hex)
-    return NSColor(name: nil) { appearance in
-      let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-      return base.withAlphaComponent(isDark ? 0.34 : 0.26)
-    }
+    cachedColors(forHex: hex).border
   }
 
   static func nsTextColor(hex: String) -> NSColor {
-    let base = nsBaseColor(hex: hex)
-    return NSColor(name: nil) { appearance in
-      let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-      guard let srgb = base.usingColorSpace(.sRGB) else { return base }
-      var h: CGFloat = 0
-      var s: CGFloat = 0
-      var b: CGFloat = 0
-      var a: CGFloat = 0
-      srgb.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-      if isDark {
-        let adjustedBrightness = max(b, 0.80)
-        let adjustedSaturation = s > 0.1 ? min(s, 0.72) : s
-        return NSColor(
-          hue: h, saturation: adjustedSaturation, brightness: adjustedBrightness, alpha: 1.0)
-      } else {
-        let adjustedBrightness = min(b, 0.62)
-        return NSColor(hue: h, saturation: s, brightness: adjustedBrightness, alpha: 1.0)
-      }
-    }
+    cachedColors(forHex: hex).text
   }
 
   static func swiftUIColor(hex: String) -> Color {
@@ -99,7 +139,7 @@ enum WorkSourceBadgePalette {
   }
 }
 
-struct WorkSourceBadge: View {
+struct WorkSourceBadge: View, Equatable {
   let source: WorkSource
   let hex: String
 

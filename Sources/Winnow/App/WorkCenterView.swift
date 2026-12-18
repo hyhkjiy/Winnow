@@ -1,5 +1,19 @@
 import AppKit
+import Combine
 import SwiftUI
+
+enum WorkRelativeTime {
+  static func string(from date: Date, now: Date) -> String {
+    let seconds = max(0, Int(now.timeIntervalSince(date)))
+    if seconds < 60 { return "刚刚" }
+    let minutes = seconds / 60
+    if minutes < 60 { return "\(minutes) 分钟前" }
+    let hours = minutes / 60
+    if hours < 24 { return "\(hours) 小时前" }
+    let days = hours / 24
+    return "\(days) 天前"
+  }
+}
 
 @MainActor
 struct WorkCenterView: View {
@@ -10,8 +24,8 @@ struct WorkCenterView: View {
 
   @State private var showsDetail = false
   @State private var showsCoverage = false
-  @State private var detail: WorkDetailSnapshot?
-  @State private var loadedDetailID: String?
+  @State private var relativeNow = Date()
+  private let relativeTimer = Timer.publish(every: 30, on: .main, in: .default).autoconnect()
 
   var body: some View {
     GeometryReader { geometry in
@@ -52,6 +66,7 @@ struct WorkCenterView: View {
       }
       .background(Color(nsColor: .windowBackgroundColor))
     }
+    .onReceive(relativeTimer) { relativeNow = $0 }
     .onChange(of: model.selection) { _, selection in
       if selection == nil { showsDetail = false }
     }
@@ -485,12 +500,14 @@ struct WorkCenterView: View {
             Section {
               ForEach(group.items, id: \.key) { item in
                 workRow(item)
+                  .equatable()
                   .tag(item.key)
-                  .contentShape(Rectangle())
-                  .onTapGesture {
-                    model.selection = item.key
-                    if !wide { showsDetail = true }
-                  }
+                  .modifier(
+                    CompactRowTapModifier(enabled: !wide) {
+                      model.selection = item.key
+                      showsDetail = true
+                    }
+                  )
                   .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
               }
             } header: {
@@ -506,6 +523,7 @@ struct WorkCenterView: View {
           }
         }
         .listStyle(.inset)
+        .transaction { $0.animation = nil }
         .onChange(of: model.selection) { _, key in
           if !wide && key != nil { showsDetail = true }
         }
@@ -571,7 +589,7 @@ struct WorkCenterView: View {
       ForEach(model.deferred) { record in
         VStack(alignment: .leading, spacing: 7) {
           Text(model.item(for: record)?.title ?? record.identity.resourceID)
-            .font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            .font(.system(size: 13, weight: .semibold)).lineLimit(2, reservesSpace: true)
           Text(record.identity.source.rawValue + " · " + record.state(at: Date()).label)
             .font(.caption).foregroundStyle(.secondary)
           if let until = record.snoozedUntil {
@@ -581,20 +599,22 @@ struct WorkCenterView: View {
         }
         .padding(.vertical, 6)
         .tag(record.id)
-        .contentShape(Rectangle())
-        .onTapGesture {
-          model.selection = record.id
-          if !wide { showsDetail = true }
-        }
+        .modifier(
+          CompactRowTapModifier(enabled: !wide) {
+            model.selection = record.id
+            showsDetail = true
+          }
+        )
       }
     }
     .listStyle(.inset)
+    .transaction { $0.animation = nil }
     .onChange(of: model.selection) { _, selection in
       if !wide && selection != nil { showsDetail = true }
     }
   }
 
-  private func workRow(_ item: WorkItem) -> some View {
+  private func workRow(_ item: WorkItem) -> WorkRowView {
     let inProjectView: Bool =
       if case .project = model.destination { true } else { false }
     let contextText: String = {
@@ -608,57 +628,18 @@ struct WorkCenterView: View {
       return item.project.isEmpty ? "项目未知" : item.project
     }()
 
-    return VStack(alignment: .leading, spacing: 6) {
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        WorkSourceBadge(
-          source: item.source,
-          hex: SettingsStore.shared.sourceBadgeHex(for: item.source))
-        if !contextText.isEmpty {
-          Text(contextText)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
-        }
-        Spacer(minLength: 8)
-        Text(item.updated, style: .relative)
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-      }
-      Text(item.title.isEmpty ? "未命名会话" : item.title)
-        .font(.system(size: 13, weight: .semibold))
-        .lineLimit(2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      HStack(spacing: 6) {
-        statusBadge(item.factStatus)
-        if let stalledText = stalledLabel(for: item) {
-          Text(stalledText)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(.orange)
-        }
-        if item.status == .possible {
-          Text("模型推断")
-            .font(.caption2)
-            .foregroundStyle(.orange)
-        }
-        if item.personalState != .none {
-          Text(item.personalState.label)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
-        if let reason = item.statusReason, !reason.isEmpty {
-          Text("· " + reason)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        }
-        Spacer(minLength: 0)
-      }
-    }
-    .padding(.vertical, 2)
-    .help(item.title)
-    .accessibilityElement(children: .combine)
+    return WorkRowView(
+      source: item.source,
+      badgeHex: SettingsStore.shared.sourceBadgeHex(for: item.source),
+      contextText: contextText,
+      relativeTimeText: WorkRelativeTime.string(from: item.updated, now: relativeNow),
+      title: item.title.isEmpty ? "未命名会话" : item.title,
+      factStatus: item.factStatus,
+      stalledText: stalledLabel(for: item),
+      isPossible: item.status == .possible,
+      personalStateLabel: item.personalState != .none ? item.personalState.label : nil,
+      statusReason: item.statusReason
+    )
   }
 
   @ViewBuilder
@@ -681,114 +662,20 @@ struct WorkCenterView: View {
       if let record = model.selectedDeferred, model.destination == .snoozed {
         deferredDetail(record)
       } else if let item = model.selected {
-        let taskKey = "\(item.key)|\(item.updated.timeIntervalSince1970)|\(item.factStatus.rawValue)"
-        ScrollView {
-          VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 10) {
-              HStack(spacing: 8) {
-                WorkSourceBadge(
-                  source: item.source,
-                  hex: SettingsStore.shared.sourceBadgeHex(for: item.source))
-                if !item.project.isEmpty {
-                  Text("·")
-                    .foregroundStyle(.tertiary)
-                  Text(item.project)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                }
-                if let branch = item.gitBranch, !branch.isEmpty {
-                  Text(branch)
-                    .font(.caption2.monospaced())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
-                    .foregroundStyle(.secondary)
-                }
-              }
-              Text(item.title.isEmpty ? "未命名会话" : item.title)
-                .font(.title3.weight(.semibold))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-              HStack(spacing: 8) {
-                statusBadge(item.factStatus)
-                if let stalledText = stalledLabel(for: item) {
-                  Label(stalledText, systemImage: "hourglass")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.orange)
-                }
-                if item.status == .possible {
-                  Label("模型 · 可能需回复", systemImage: "sparkles")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                }
-                if item.personalState != .none {
-                  Text(item.personalState.label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-              }
-            }
-
-            inlineActionBar(item)
-
-            if let blocker = currentBlocker(for: item) {
-              detailCard("阻塞 / 报错原因", symbol: "exclamationmark.triangle", accent: .orange) {
-                Text(blocker)
-                  .font(.callout)
-                  .textSelection(.enabled)
-                  .fixedSize(horizontal: false, vertical: true)
-              }
-            }
-
-            recentOutputCard(item: item, taskKey: taskKey)
-
-            if item.source == .bosun {
-              WorkAssociationView(task: item, open: open)
-            }
-
-            locationAndWindowsCard(for: item)
-          }
-          .frame(maxWidth: 700, alignment: .leading)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(22)
-        }
-        .id(item.key)
-        .task(id: taskKey) {
-          detail = nil
-          loadedDetailID = nil
-          let snapshotItem = item
-          let worker = Task.detached(priority: .utility) {
-            WorkDetailLoader.load(for: snapshotItem)
-          }
-          let loaded = await withTaskCancellationHandler {
-            await worker.value
-          } onCancel: {
-            worker.cancel()
-          }
-          guard !Task.isCancelled else { return }
-          detail = loaded
-          loadedDetailID = taskKey
-        }
-        Divider()
-        HStack {
-          Text(
-            item.url == nil
-              ? "未提供会话直达链接，点击将打开 \(item.source.rawValue) 并复制标题"
-              : "支持直达链接定位（\(item.url?.scheme ?? "")://）"
-          )
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .truncationMode(.middle)
-          Spacer(minLength: 12)
-          Button {
-            open(item)
-          } label: {
-            Label(primaryOpenLabel(for: item), systemImage: "arrow.up.forward")
-          }
-          .buttonStyle(.borderedProminent)
-        }
-        .padding(14)
+        WorkDetailView(
+          item: item,
+          displayPaths: model.selectedDisplayPaths,
+          relatedWindows: model.selectedRelatedWindows,
+          supportsPersonalActions: model.supportsPersonalActions,
+          actionMessage: model.actionMessage,
+          stalledText: stalledLabel(for: item),
+          badgeHex: SettingsStore.shared.sourceBadgeHex(for: item.source),
+          open: open,
+          activateWindow: activateWindow,
+          copyToClipboard: copyToClipboard,
+          markViewed: { model.markViewed($0) },
+          snooze: { model.snooze($0, until: $1) }
+        )
       } else {
         VStack(spacing: 12) {
           Image(systemName: "rectangle.and.text.magnifyingglass")
@@ -805,182 +692,6 @@ struct WorkCenterView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
-  }
-
-  private func currentBlocker(for item: WorkItem) -> String? {
-    if let err = detail?.errorMessage, !err.isEmpty { return err }
-    if let reason = item.statusReason, !reason.isEmpty { return reason }
-    return nil
-  }
-
-  @ViewBuilder
-  private func recentOutputCard(item: WorkItem, taskKey: String) -> some View {
-    let isLoaded = loadedDetailID == taskKey
-    if !isLoaded {
-      detailCard("最近输出", symbol: "text.bubble") {
-        HStack(spacing: 8) {
-          ProgressView().controlSize(.small)
-          Text("正在读取最近输出…")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-        }
-      }
-    } else if let excerpt = detail?.excerpt, !excerpt.isEmpty {
-      detailCard(detail?.excerptLabel ?? "最近输出", symbol: "text.bubble") {
-        Text(excerpt)
-          .font(.callout)
-          .textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-    } else if currentBlocker(for: item) == nil, item.source != .bosun {
-      detailCard("最近输出", symbol: "text.bubble") {
-        Text(detail?.note ?? "暂无可读的最近输出。")
-          .font(.callout)
-          .foregroundStyle(.secondary)
-      }
-    }
-  }
-
-  private func inlineActionBar(_ item: WorkItem) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Button {
-          open(item)
-        } label: {
-          Label(primaryOpenLabel(for: item), systemImage: "arrow.up.forward")
-        }
-        .buttonStyle(.borderedProminent)
-
-        if let clue = WorkItemOpener.clipboardClue(for: item) {
-          Button {
-            copyToClipboard(clue)
-          } label: {
-            Label("复制标题", systemImage: "doc.on.doc")
-          }
-        }
-
-        if item.needsPersonalAttention {
-          Button("标记已查看") { model.markViewed(item) }
-            .disabled(item.requestKey == nil || !model.supportsPersonalActions)
-          Menu("稍后处理") {
-            Button("15 分钟后") { model.snooze(item, until: Date().addingTimeInterval(900)) }
-            Button("1 小时后") { model.snooze(item, until: Date().addingTimeInterval(3600)) }
-            Button("明天此时") { model.snooze(item, until: Date().addingTimeInterval(86400)) }
-          }
-          .disabled(item.requestKey == nil || !model.supportsPersonalActions)
-        }
-      }
-      if item.needsPersonalAttention, item.requestKey == nil {
-        Text("来源未提供稳定请求版本，暂不能保存“已查看”或“稍后处理”。")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-      if !model.actionMessage.isEmpty {
-        Text(model.actionMessage)
-          .font(.callout)
-          .foregroundStyle(.red)
-      }
-    }
-  }
-
-  private func locationAndWindowsCard(for item: WorkItem) -> some View {
-    let paths = displayPaths(for: item)
-    let windows = model.relatedWindows(for: item)
-    return detailCard("位置与关联窗口", symbol: "folder") {
-      if !paths.isEmpty {
-        VStack(alignment: .leading, spacing: 6) {
-          Text("工作区路径")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-          ForEach(paths, id: \.self) { path in
-            HStack(spacing: 8) {
-              Text(abbreviatedPath(path))
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-              Spacer(minLength: 4)
-              Button {
-                copyToClipboard(path)
-              } label: {
-                Image(systemName: "doc.on.doc")
-                  .font(.caption)
-              }
-              .buttonStyle(.borderless)
-              .help("复制完整路径")
-            }
-          }
-        }
-      }
-
-      HStack(spacing: 18) {
-        metadata("更新时间", value: item.updated.formatted(date: .abbreviated, time: .standard))
-        metadata("标识", value: item.nativeID)
-      }
-
-      if !windows.isEmpty {
-        Divider().padding(.vertical, 2)
-        Text("同项目已开窗口")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-        VStack(spacing: 6) {
-          ForEach(windows) { window in
-            Button {
-              activateWindow(window)
-            } label: {
-              HStack(spacing: 8) {
-                Image(systemName: "macwindow")
-                  .foregroundStyle(.secondary)
-                Text(window.applicationName)
-                  .font(.caption.weight(.medium))
-                Text(window.title)
-                  .font(.caption)
-                  .foregroundStyle(.secondary)
-                  .lineLimit(1)
-                  .truncationMode(.middle)
-                Spacer(minLength: 8)
-                Text("切换")
-                  .font(.caption2)
-                  .foregroundStyle(Color.accentColor)
-              }
-              .padding(.horizontal, 10)
-              .padding(.vertical, 7)
-              .background(
-                Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
-              .overlay(
-                RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.06)))
-            }
-            .buttonStyle(.plain)
-          }
-        }
-      }
-    }
-  }
-
-  private func primaryOpenLabel(for item: WorkItem) -> String {
-    if item.url != nil {
-      return item.source == .bosun ? "进入任务" : "直达会话"
-    }
-    if item.terminalHint != nil {
-      return "直达终端"
-    }
-    if item.isCLI {
-      return "复制恢复命令"
-    }
-    return "打开 \(item.source.rawValue)"
-  }
-
-  private func displayPaths(for item: WorkItem) -> [String] {
-    var seen = Set<String>()
-    var result: [String] = []
-    for raw in item.workspaces {
-      let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !clean.isEmpty else { continue }
-      let path = WorkAssociationWorkspace.localURL(clean)?.path ?? clean
-      if seen.insert(path).inserted {
-        result.append(path)
-      }
-    }
-    return result
   }
 
   private func abbreviatedPath(_ path: String) -> String {
@@ -1043,26 +754,6 @@ struct WorkCenterView: View {
     }
   }
 
-  private func detailCard<Content: View>(
-    _ title: String, symbol: String, accent: Color? = nil, @ViewBuilder content: () -> Content
-  ) -> some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Label(title, systemImage: symbol)
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(accent ?? .primary)
-      content()
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(15)
-    .background(
-      (accent?.opacity(0.06) ?? Color(nsColor: .controlBackgroundColor)),
-      in: RoundedRectangle(cornerRadius: 12)
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: 12).strokeBorder(
-        accent?.opacity(0.28) ?? .primary.opacity(0.05)))
-  }
-
   private func metadata(_ label: String, value: String) -> some View {
     VStack(alignment: .leading, spacing: 3) {
       Text(label)
@@ -1111,21 +802,446 @@ struct WorkCenterView: View {
   private var coverageText: String {
     model.coverage.isEmpty ? "覆盖范围暂不可用，当前结果可能不完整。" : model.coverage
   }
+}
 
-  private func factLabel(_ status: WorkStatus) -> String {
-    status == .unread ? "已结束 · 未读" : status.label
+private struct CompactRowTapModifier: ViewModifier {
+  let enabled: Bool
+  let action: () -> Void
+
+  func body(content: Content) -> some View {
+    if enabled {
+      content
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
+    } else {
+      content
+    }
+  }
+}
+
+private struct WorkRowView: View, Equatable {
+  let source: WorkSource
+  let badgeHex: String
+  let contextText: String
+  let relativeTimeText: String
+  let title: String
+  let factStatus: WorkStatus
+  let stalledText: String?
+  let isPossible: Bool
+  let personalStateLabel: String?
+  let statusReason: String?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        WorkSourceBadge(source: source, hex: badgeHex)
+        if !contextText.isEmpty {
+          Text(contextText)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
+        Spacer(minLength: 8)
+        Text(relativeTimeText)
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+      }
+      Text(title)
+        .font(.system(size: 13, weight: .semibold))
+        .lineLimit(2, reservesSpace: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: 6) {
+        WorkStatusBadge(status: factStatus)
+        if let stalledText {
+          Text(stalledText)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.orange)
+            .lineLimit(1)
+        }
+        if isPossible {
+          Text("模型推断")
+            .font(.caption2)
+            .foregroundStyle(.orange)
+            .lineLimit(1)
+        }
+        if let personalStateLabel {
+          Text(personalStateLabel)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        if let statusReason, !statusReason.isEmpty {
+          Text("· " + statusReason)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 0)
+      }
+    }
+    .frame(height: 90, alignment: .center)
+    .accessibilityElement(children: .combine)
+  }
+}
+
+@MainActor
+private struct WorkDetailView: View {
+  let item: WorkItem
+  let displayPaths: [String]
+  let relatedWindows: [WindowItem]
+  let supportsPersonalActions: Bool
+  let actionMessage: String
+  let stalledText: String?
+  let badgeHex: String
+  let open: (WorkItem) -> Void
+  let activateWindow: (WindowItem) -> Void
+  let copyToClipboard: (String) -> Void
+  let markViewed: (WorkItem) -> Void
+  let snooze: (WorkItem, Date) -> Void
+
+  @State private var detail: WorkDetailSnapshot?
+  @State private var loadedDetailKey: String?
+  @State private var detailItemKey: String?
+
+  private var taskKey: String {
+    "\(item.key)|\(item.updated.timeIntervalSince1970)|\(item.factStatus.rawValue)"
   }
 
-  private func statusBadge(_ status: WorkStatus) -> some View {
-    Text(factLabel(status))
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 18) {
+          VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+              WorkSourceBadge(source: item.source, hex: badgeHex)
+              if !item.project.isEmpty {
+                Text("·")
+                  .foregroundStyle(.tertiary)
+                Text(item.project)
+                  .font(.caption.weight(.medium))
+                  .foregroundStyle(.secondary)
+              }
+              if let branch = item.gitBranch, !branch.isEmpty {
+                Text(branch)
+                  .font(.caption2.monospaced())
+                  .padding(.horizontal, 6)
+                  .padding(.vertical, 2)
+                  .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                  .foregroundStyle(.secondary)
+              }
+            }
+            Text(item.title.isEmpty ? "未命名会话" : item.title)
+              .font(.title3.weight(.semibold))
+              .textSelection(.enabled)
+              .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+              WorkStatusBadge(status: item.factStatus)
+              if let stalledText {
+                Label(stalledText, systemImage: "hourglass")
+                  .font(.caption.weight(.medium))
+                  .foregroundStyle(.orange)
+              }
+              if item.status == .possible {
+                Label("模型 · 可能需回复", systemImage: "sparkles")
+                  .font(.caption)
+                  .foregroundStyle(.orange)
+              }
+              if item.personalState != .none {
+                Text(item.personalState.label)
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+            }
+          }
+
+          inlineActionBar
+
+          if let blocker = currentBlocker {
+            detailCard("阻塞 / 报错原因", symbol: "exclamationmark.triangle", accent: .orange) {
+              Text(blocker)
+                .font(.callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+          }
+
+          recentOutputCard
+
+          if item.source == .bosun {
+            WorkAssociationView(task: item, open: open)
+          }
+
+          locationAndWindowsCard
+        }
+        .frame(maxWidth: 700, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(22)
+      }
+      .id(item.key)
+
+      Divider()
+      HStack {
+        Text(
+          item.url == nil
+            ? "未提供会话直达链接，点击将打开 \(item.source.rawValue) 并复制标题"
+            : "支持直达链接定位（\(item.url?.scheme ?? "")://）"
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .truncationMode(.middle)
+        Spacer(minLength: 12)
+        Button {
+          open(item)
+        } label: {
+          Label(primaryOpenLabel, systemImage: "arrow.up.forward")
+        }
+        .buttonStyle(.borderedProminent)
+      }
+      .padding(14)
+    }
+    .task(id: taskKey) {
+      let currentKey = taskKey
+      if detailItemKey != item.key {
+        detailItemKey = item.key
+        detail = nil
+        loadedDetailKey = nil
+      }
+      let snapshotItem = item
+      let worker = Task.detached(priority: .utility) {
+        WorkDetailLoader.load(for: snapshotItem)
+      }
+      let loaded = await withTaskCancellationHandler {
+        await worker.value
+      } onCancel: {
+        worker.cancel()
+      }
+      guard !Task.isCancelled else { return }
+      if detail != loaded {
+        detail = loaded
+      }
+      loadedDetailKey = currentKey
+    }
+  }
+
+  private var currentBlocker: String? {
+    if let err = detail?.errorMessage, !err.isEmpty { return err }
+    if let reason = item.statusReason, !reason.isEmpty { return reason }
+    return nil
+  }
+
+  @ViewBuilder
+  private var recentOutputCard: some View {
+    let isLoadingInitial = detailItemKey != item.key || (detail == nil && loadedDetailKey != taskKey)
+    if isLoadingInitial {
+      detailCard("最近输出", symbol: "text.bubble") {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("正在读取最近输出…")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+      }
+    } else if let excerpt = detail?.excerpt, !excerpt.isEmpty {
+      detailCard(detail?.excerptLabel ?? "最近输出", symbol: "text.bubble") {
+        Text(excerpt)
+          .font(.callout)
+          .textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    } else if currentBlocker == nil, item.source != .bosun {
+      detailCard("最近输出", symbol: "text.bubble") {
+        Text(detail?.note ?? "暂无可读的最近输出。")
+          .font(.callout)
+          .foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  private var inlineActionBar: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Button {
+          open(item)
+        } label: {
+          Label(primaryOpenLabel, systemImage: "arrow.up.forward")
+        }
+        .buttonStyle(.borderedProminent)
+
+        if let clue = WorkItemOpener.clipboardClue(for: item) {
+          Button {
+            copyToClipboard(clue)
+          } label: {
+            Label("复制标题", systemImage: "doc.on.doc")
+          }
+        }
+
+        if item.needsPersonalAttention {
+          Button("标记已查看") { markViewed(item) }
+            .disabled(item.requestKey == nil || !supportsPersonalActions)
+          Menu("稍后处理") {
+            Button("15 分钟后") { snooze(item, Date().addingTimeInterval(900)) }
+            Button("1 小时后") { snooze(item, Date().addingTimeInterval(3600)) }
+            Button("明天此时") { snooze(item, Date().addingTimeInterval(86400)) }
+          }
+          .disabled(item.requestKey == nil || !supportsPersonalActions)
+        }
+      }
+      if item.needsPersonalAttention, item.requestKey == nil {
+        Text("来源未提供稳定请求版本，暂不能保存“已查看”或“稍后处理”。")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      if !actionMessage.isEmpty {
+        Text(actionMessage)
+          .font(.callout)
+          .foregroundStyle(.red)
+      }
+    }
+  }
+
+  private var locationAndWindowsCard: some View {
+    detailCard("位置与关联窗口", symbol: "folder") {
+      if !displayPaths.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          Text("工作区路径")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          ForEach(displayPaths, id: \.self) { path in
+            HStack(spacing: 8) {
+              Text(abbreviatedPath(path))
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+              Spacer(minLength: 4)
+              Button {
+                copyToClipboard(path)
+              } label: {
+                Image(systemName: "doc.on.doc")
+                  .font(.caption)
+              }
+              .buttonStyle(.borderless)
+              .help("复制完整路径")
+            }
+          }
+        }
+      }
+
+      HStack(spacing: 18) {
+        detailMetadata("更新时间", value: item.updated.formatted(date: .abbreviated, time: .standard))
+        detailMetadata("标识", value: item.nativeID)
+      }
+
+      if !relatedWindows.isEmpty {
+        Divider().padding(.vertical, 2)
+        Text("同项目已开窗口")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        VStack(spacing: 6) {
+          ForEach(relatedWindows) { window in
+            Button {
+              activateWindow(window)
+            } label: {
+              HStack(spacing: 8) {
+                Image(systemName: "macwindow")
+                  .foregroundStyle(.secondary)
+                Text(window.applicationName)
+                  .font(.caption.weight(.medium))
+                Text(window.title)
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                  .lineLimit(1)
+                  .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text("切换")
+                  .font(.caption2)
+                  .foregroundStyle(Color.accentColor)
+              }
+              .padding(.horizontal, 10)
+              .padding(.vertical, 7)
+              .background(
+                Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+              .overlay(
+                RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.06)))
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+    }
+  }
+
+  private var primaryOpenLabel: String {
+    if item.url != nil {
+      return item.source == .bosun ? "进入任务" : "直达会话"
+    }
+    if item.terminalHint != nil {
+      return "直达终端"
+    }
+    if item.isCLI {
+      return "复制恢复命令"
+    }
+    return "打开 \(item.source.rawValue)"
+  }
+
+  private func abbreviatedPath(_ path: String) -> String {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    if path == home { return "~" }
+    if path.hasPrefix(home + "/") {
+      return "~" + String(path.dropFirst(home.count))
+    }
+    return path
+  }
+
+  private func detailCard<Content: View>(
+    _ title: String, symbol: String, accent: Color? = nil, @ViewBuilder content: () -> Content
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Label(title, systemImage: symbol)
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(accent ?? .primary)
+      content()
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(15)
+    .background(
+      (accent?.opacity(0.06) ?? Color(nsColor: .controlBackgroundColor)),
+      in: RoundedRectangle(cornerRadius: 12)
+    )
+    .overlay(
+      RoundedRectangle(cornerRadius: 12).strokeBorder(
+        accent?.opacity(0.28) ?? .primary.opacity(0.05)))
+  }
+
+  private func detailMetadata(_ label: String, value: String) -> some View {
+    VStack(alignment: .leading, spacing: 3) {
+      Text(label)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      Text(value)
+        .font(.callout)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+private struct WorkStatusBadge: View, Equatable {
+  let status: WorkStatus
+
+  var body: some View {
+    Text(status == .unread ? "已结束 · 未读" : status.label)
       .font(.caption2.weight(.medium))
+      .lineLimit(1)
       .padding(.horizontal, 7)
       .padding(.vertical, 3)
-      .foregroundStyle(statusColor(status))
-      .background(statusColor(status).opacity(0.1), in: Capsule())
+      .foregroundStyle(color)
+      .background(color.opacity(0.1), in: Capsule())
   }
 
-  private func statusColor(_ status: WorkStatus) -> Color {
+  private var color: Color {
     switch status {
     case .waiting, .blocked, .possible: .orange
     case .review, .unread: .accentColor

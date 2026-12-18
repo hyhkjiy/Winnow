@@ -36,7 +36,10 @@ struct WorkAssociationView: View {
       Text("仅按任务记录中的提供方与原生 ID 核实，不代表全部执行会话。")
         .font(.caption)
         .foregroundStyle(.secondary)
-      if loadedRequest == request, let result {
+      if let result,
+        loadedRequest?.task.key == request.task.key,
+        loadedRequest?.disabled == request.disabled
+      {
         ForEach(result.warnings, id: \.self) { warning in
           Text(warning)
             .font(.caption)
@@ -64,8 +67,10 @@ struct WorkAssociationView: View {
     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.05)))
     .task(id: request) {
       let current = request
-      result = nil
-      loadedRequest = nil
+      if loadedRequest?.task.key != current.task.key || loadedRequest?.disabled != current.disabled {
+        result = nil
+        loadedRequest = nil
+      }
       let worker = Task.detached(priority: .utility) {
         WorkAssociationSearch.load(
           task: current.task,

@@ -47,7 +47,10 @@ final class WorkNavigation: NSObject {
     session.showWorkCenter = { [weak self] in self?.showAll() }
     session.onWorkChanged = { [weak self] in self?.updateCenter() }
     windowsObserver = session.$allWindows.sink { [weak self] windows in
-      self?.center?.model.replaceWindows(windows)
+      guard let self else { return }
+      guard self.center?.window?.isVisible == true else { return }
+      if windows.isEmpty, self.session.phase == .idle { return }
+      self.center?.model.replaceWindows(windows)
     }
     overlay.onShowWork = { [weak self] in self?.index.refresh() }
     overlay.onOpenWork = { [weak self] work in self?.open(work) }
@@ -72,9 +75,7 @@ final class WorkNavigation: NSObject {
       directory: WorkHookSpool.defaultDirectory(home: home)
     ) { [weak self] events in
       WorkHookStatusStore.record(events, home: home)
-      for event in events {
-        self?.index.ingestHookEvent(event)
-      }
+      self?.index.ingestHookEvents(events)
     }
     hookWatcher.start()
     self.hookWatcher = hookWatcher
@@ -243,10 +244,10 @@ final class WorkNavigation: NSObject {
         open: { [weak self] item in self?.open(item) },
         activateWindow: { [weak self] window in self?.activateWindow(window) },
         refresh: { [weak self] in self?.refreshAll() })
+      center?.onBecomeVisible = { [weak self] in self?.updateCenter(force: true) }
       center?.model.bind(to: index)
     }
-    center?.model.replaceWindows(session.allWindows)
-    updateCenter()
+    updateCenter(force: true)
     center?.show()
     refreshAll()
   }
@@ -269,9 +270,12 @@ final class WorkNavigation: NSObject {
     }
   }
 
-  private func updateCenter() {
+  private func updateCenter(force: Bool = false) {
     updateSummary()
-    center?.model.replaceWindows(session.allWindows)
+    guard force || center?.window?.isVisible == true else { return }
+    if !(session.allWindows.isEmpty && session.phase == .idle) {
+      center?.model.replaceWindows(session.allWindows)
+    }
     center?.model.replace(
       index.allItems, warning: session.workWarning,
       disabled: WorkSource.allCases.filter { !index.enabled($0) })

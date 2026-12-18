@@ -3,27 +3,107 @@ import Foundation
 // Compare repository identity as well as exact workspace paths. A linked worktree's
 // .git/commondir identifies its repository without running Git or changing either source.
 enum WorkAssociationWorkspace {
-  static func localURL(_ value: String) -> URL? {
-    let url: URL
-    if value.hasPrefix("/") {
-      url = URL(fileURLWithPath: value)
-    } else if let file = URL(string: value), file.isFileURL,
-      file.host == nil || file.host == "" || file.host == "localhost"
-    {
-      url = file
-    } else {
-      return nil
+  private struct CacheEntry<Value> {
+    let value: Value
+    let expiresAt: TimeInterval
+  }
+
+  private final class Cache: @unchecked Sendable {
+    private let lock = NSLock()
+    private let ttl: TimeInterval = 60
+    private let maxEntries = 512
+    private var localURLs: [String: CacheEntry<URL?>] = [:]
+    private var gitDirectories: [String: CacheEntry<URL?>] = [:]
+
+    func localURL(for key: String, compute: () -> URL?) -> URL? {
+      let now = ProcessInfo.processInfo.systemUptime
+      lock.lock()
+      if let entry = localURLs[key], entry.expiresAt > now {
+        let value = entry.value
+        lock.unlock()
+        return value
+      }
+      lock.unlock()
+
+      let value = compute()
+      let expiresAt = ProcessInfo.processInfo.systemUptime + ttl
+      lock.lock()
+      if localURLs.count >= maxEntries {
+        localURLs = localURLs.filter { $0.value.expiresAt > expiresAt - ttl }
+        if localURLs.count >= maxEntries {
+          localURLs.removeAll(keepingCapacity: true)
+        }
+      }
+      localURLs[key] = CacheEntry(value: value, expiresAt: expiresAt)
+      lock.unlock()
+      return value
     }
-    return url.standardizedFileURL.resolvingSymlinksInPath()
+
+    func gitDirectory(for path: String, compute: () -> URL?) -> URL? {
+      let now = ProcessInfo.processInfo.systemUptime
+      lock.lock()
+      if let entry = gitDirectories[path], entry.expiresAt > now {
+        let value = entry.value
+        lock.unlock()
+        return value
+      }
+      lock.unlock()
+
+      let value = compute()
+      let expiresAt = ProcessInfo.processInfo.systemUptime + ttl
+      lock.lock()
+      if gitDirectories.count >= maxEntries {
+        gitDirectories = gitDirectories.filter { $0.value.expiresAt > expiresAt - ttl }
+        if gitDirectories.count >= maxEntries {
+          gitDirectories.removeAll(keepingCapacity: true)
+        }
+      }
+      gitDirectories[path] = CacheEntry(value: value, expiresAt: expiresAt)
+      lock.unlock()
+      return value
+    }
+
+    func clear() {
+      lock.lock()
+      localURLs.removeAll()
+      gitDirectories.removeAll()
+      lock.unlock()
+    }
+  }
+
+  private static let cache = Cache()
+
+  static func clearCache() {
+    cache.clear()
+  }
+
+  static func localURL(_ value: String) -> URL? {
+    cache.localURL(for: value) {
+      let url: URL
+      if value.hasPrefix("/") {
+        url = URL(fileURLWithPath: value)
+      } else if let file = URL(string: value), file.isFileURL,
+        file.host == nil || file.host == "" || file.host == "localhost"
+      {
+        url = file
+      } else {
+        return nil
+      }
+      return url.standardizedFileURL.resolvingSymlinksInPath()
+    }
   }
 
   static func repositoryRoot(for value: String) -> URL? {
     guard let url = localURL(value) else { return nil }
-    return repositoryRoot(for: url)
+    return repositoryRoot(forResolved: url)
   }
 
   static func repositoryRoot(for url: URL) -> URL {
     let standardized = url.standardizedFileURL.resolvingSymlinksInPath()
+    return repositoryRoot(forResolved: standardized)
+  }
+
+  private static func repositoryRoot(forResolved standardized: URL) -> URL {
     if let git = gitDirectory(standardized) {
       return git.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
     }
@@ -50,6 +130,12 @@ enum WorkAssociationWorkspace {
   }
 
   private static func gitDirectory(_ directory: URL) -> URL? {
+    cache.gitDirectory(for: directory.path) {
+      uncachedGitDirectory(directory)
+    }
+  }
+
+  private static func uncachedGitDirectory(_ directory: URL) -> URL? {
     var current = directory
     while current.path != "/" {
       let marker = current.appendingPathComponent(".git")

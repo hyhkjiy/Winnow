@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 
 @testable import Winnow
@@ -154,5 +155,112 @@ final class WorkCenterTests: XCTestCase {
     ]
     model.replaceWindows(windows)
     XCTAssertEqual(model.activeProjectWindows.map(\.title), ["alpha — WorkCenterView.swift"])
+  }
+
+  func testUnchangedReplaceAndWindowsDoNotEmitObjectWillChange() {
+    let model = WorkCenterModel()
+    let now = Date()
+    let items = [
+      WorkItem(source: .codex, id: "a", project: "A", title: "Wait", status: .waiting, updated: now)
+    ]
+    let windows = [
+      WindowItem(processIdentifier: 1, applicationBundleIdentifier: "com.microsoft.VSCode", applicationName: "Code", title: "A — file.swift")
+    ]
+    model.replace(items, warning: "", disabled: [])
+    model.replaceWindows(windows)
+
+    var emissions = 0
+    let cancellable = model.objectWillChange.sink { _ in emissions += 1 }
+    defer { cancellable.cancel() }
+
+    model.replace(items, warning: "", disabled: [])
+    model.replaceWindows(windows)
+    XCTAssertEqual(emissions, 0)
+  }
+
+  func testSelectedRelatedWindowsAndDisplayPathsUpdateWithSelectionAndWindows() throws {
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let repoA = temp.appendingPathComponent("alpha")
+    try FileManager.default.createDirectory(at: repoA.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.removeItem(at: temp)
+      WorkAssociationWorkspace.clearCache()
+    }
+
+    let now = Date()
+    let model = WorkCenterModel()
+    let a = WorkItem(
+      source: .codex, id: "a", project: "alpha", title: "Task A", status: .waiting,
+      updated: now, workspaces: [repoA.path, repoA.path])
+    let b = WorkItem(
+      source: .codex, id: "b", project: "beta", title: "Task B", status: .waiting,
+      updated: now.addingTimeInterval(-10), workspaces: [])
+    model.replace([a, b], warning: "", disabled: [])
+    XCTAssertEqual(model.selection, a.key)
+    XCTAssertEqual(model.selectedDisplayPaths, [repoA.standardizedFileURL.resolvingSymlinksInPath().path])
+    XCTAssertTrue(model.selectedRelatedWindows.isEmpty)
+
+    let windowA = WindowItem(
+      processIdentifier: 1, applicationBundleIdentifier: "com.microsoft.VSCode",
+      applicationName: "Code", title: "alpha — main.swift")
+    model.replaceWindows([windowA])
+    XCTAssertEqual(model.selectedRelatedWindows.map(\.title), ["alpha — main.swift"])
+
+    model.selection = b.key
+    XCTAssertTrue(model.selectedRelatedWindows.isEmpty)
+    XCTAssertTrue(model.selectedDisplayPaths.isEmpty)
+
+    model.selection = nil
+    XCTAssertTrue(model.selectedRelatedWindows.isEmpty)
+    XCTAssertTrue(model.selectedDisplayPaths.isEmpty)
+  }
+
+  func testWorkRelativeTimeFormatsBuckets() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    XCTAssertEqual(WorkRelativeTime.string(from: now.addingTimeInterval(10), now: now), "刚刚")
+    XCTAssertEqual(WorkRelativeTime.string(from: now.addingTimeInterval(-30), now: now), "刚刚")
+    XCTAssertEqual(WorkRelativeTime.string(from: now.addingTimeInterval(-300), now: now), "5 分钟前")
+    XCTAssertEqual(WorkRelativeTime.string(from: now.addingTimeInterval(-7200), now: now), "2 小时前")
+    XCTAssertEqual(WorkRelativeTime.string(from: now.addingTimeInterval(-3 * 86400), now: now), "3 天前")
+  }
+
+  func testWorkSourceBadgePaletteCachesNormalizedColors() {
+    let fillLower = WorkSourceBadgePalette.nsFillColor(hex: "#10a37f")
+    let fillNormalized = WorkSourceBadgePalette.nsFillColor(hex: "10A37F")
+    XCTAssertTrue(fillLower === fillNormalized)
+
+    let borderLower = WorkSourceBadgePalette.nsBorderColor(hex: "#10a37f")
+    let borderNormalized = WorkSourceBadgePalette.nsBorderColor(hex: "10A37F")
+    XCTAssertTrue(borderLower === borderNormalized)
+
+    let textLower = WorkSourceBadgePalette.nsTextColor(hex: "#10a37f")
+    let textNormalized = WorkSourceBadgePalette.nsTextColor(hex: "10A37F")
+    XCTAssertTrue(textLower === textNormalized)
+  }
+
+  func testIngestHookEventsPublishesOnceForBatch() {
+    let session = SearchSession()
+    let index = WorkIndex(
+      session: session,
+      defaults: UserDefaults(suiteName: "WorkCenterTests.\(UUID().uuidString)")!,
+      loadSnapshot: { _, _ in WorkSourceSnapshot(items: []) },
+      schedulesPersonalRefresh: false,
+      terminalHintStoreHome: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    )
+    var notifications = 0
+    session.onWorkChanged = { notifications += 1 }
+
+    let now = Date()
+    let events = [
+      WorkHookEvent(
+        version: 1, source: .claudeCode, sessionID: "s1", kind: .running,
+        requestID: nil, reason: nil, workspace: nil, occurredAt: now, terminal: nil),
+      WorkHookEvent(
+        version: 1, source: .claudeCode, sessionID: "s2", kind: .waitingInput,
+        requestID: "req-1", reason: "需要确认", workspace: nil, occurredAt: now, terminal: nil),
+    ]
+    index.ingestHookEvents(events)
+    XCTAssertEqual(notifications, 1)
+    XCTAssertEqual(index.allItems.count, 2)
   }
 }

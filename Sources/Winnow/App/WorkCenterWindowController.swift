@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class WorkCenterWindowController: NSWindowController {
   let model = WorkCenterModel()
+  var onBecomeVisible: (() -> Void)?
 
   init(
     open: @escaping (WorkItem) -> Void,
@@ -28,10 +29,17 @@ final class WorkCenterWindowController: NSWindowController {
     NotificationCenter.default.addObserver(
       self, selector: #selector(recoverWindow),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(handleDeminiaturize),
+      name: NSWindow.didDeminiaturizeNotification, object: window)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
+
+  @objc private func handleDeminiaturize() {
+    onBecomeVisible?()
+  }
 
   @objc private func recoverWindow() {
     guard let window, let main = NSScreen.main else { return }

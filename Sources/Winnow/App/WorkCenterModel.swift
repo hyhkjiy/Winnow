@@ -68,10 +68,19 @@ final class WorkCenterModel: ObservableObject {
   @Published var source: WorkSource? { didSet { filter() } }
   @Published var period = WorkPeriod.all { didSet { filter() } }
   @Published var query = "" { didSet { filter() } }
-  @Published var selection: String?
+  @Published var selection: String? {
+    didSet {
+      if !suppressSelectionSync, oldValue != selection {
+        updateSelectedMetadata()
+      }
+    }
+  }
   @Published private(set) var items: [WorkItem] = []
   @Published private(set) var groupedItems: [WorkCenterListGroup] = []
   @Published private(set) var projectSummaries: [WorkProjectSummary] = []
+  @Published private(set) var activeProjectWindows: [WindowItem] = []
+  @Published private(set) var selectedRelatedWindows: [WindowItem] = []
+  @Published private(set) var selectedDisplayPaths: [String] = []
   @Published private(set) var windows: [WindowItem] = []
   @Published private(set) var coverage = ""
   @Published private(set) var deferred: [WorkPersonalRecord] = []
@@ -83,8 +92,10 @@ final class WorkCenterModel: ObservableObject {
 
   private weak var index: WorkIndex?
   private var projectIndex = WorkProjectResolver.Index(summaries: [], itemProjectIDs: [:])
+  private var attentionSubcounts: [WorkCenterSection: Int] = [:]
   private var snapshot: [WorkItem] = []
   private var suppressFilter = false
+  private var suppressSelectionSync = false
 
   var supportsPersonalActions: Bool { index != nil }
   var selectedDeferred: WorkPersonalRecord? { deferred.first { $0.id == selection } }
@@ -125,12 +136,6 @@ final class WorkCenterModel: ObservableObject {
     return projectSummaries.first { $0.id == id }
   }
 
-  var activeProjectWindows: [WindowItem] {
-    guard let summary = activeProjectSummary else { return [] }
-    return WorkProjectResolver.matchingWindows(
-      for: summary.name, canonicalPath: summary.canonicalPath, in: windows)
-  }
-
   var activeProjectSources: [WorkSource] {
     guard case .project(let id) = destination else { return [] }
     let available = Set(
@@ -140,7 +145,7 @@ final class WorkCenterModel: ObservableObject {
   }
 
   func attentionSubcount(_ filter: WorkCenterSection) -> Int {
-    snapshot.filter { !$0.personalState.defersAction && filter.includes($0) }.count
+    attentionSubcounts[filter] ?? 0
   }
 
   func relatedWindows(for item: WorkItem) -> [WindowItem] {
@@ -187,14 +192,18 @@ final class WorkCenterModel: ObservableObject {
 
   private func perform(_ action: () throws -> Void) {
     guard index != nil else {
-      actionMessage = "个人状态入口尚未连接，请重新打开工作中心。"
+      let msg = "个人状态入口尚未连接，请重新打开工作中心。"
+      if actionMessage != msg { actionMessage = msg }
       return
     }
     do {
       try action()
-      actionMessage = ""
+      if !actionMessage.isEmpty { actionMessage = "" }
       refreshPersonalState()
-    } catch { actionMessage = error.localizedDescription }
+    } catch {
+      let msg = error.localizedDescription
+      if actionMessage != msg { actionMessage = msg }
+    }
   }
 
   private func refreshPersonalState() {
@@ -212,19 +221,32 @@ final class WorkCenterModel: ObservableObject {
   var selected: WorkItem? { items.first { $0.key == selection } }
 
   func replace(_ updated: [WorkItem], warning: String, disabled: [WorkSource]) {
-    snapshot = WorkItem.unique(index?.allItems ?? updated)
+    let nextSnapshot = WorkItem.unique(index?.allItems ?? updated)
     var messages = ["每个会话来源最多 30 条近期记录 · Bosun 仅含关注事项"]
     if !disabled.isEmpty {
       messages.append("已关闭 · " + disabled.map(\.rawValue).joined(separator: "、"))
     }
     if !warning.isEmpty { messages.append(warning) }
-    coverage = messages.joined(separator: "\n")
+    let nextCoverage = messages.joined(separator: "\n")
+    if coverage != nextCoverage { coverage = nextCoverage }
+
+    let snapshotChanged = nextSnapshot != snapshot
+    snapshot = nextSnapshot
+    let needsTimeReevaluation =
+      destination == .snoozed
+      || snapshot.contains(where: { $0.factStatus == .running })
+      || period != .all
+    guard snapshotChanged || needsTimeReevaluation else { return }
+
     rebuildSummaries()
     filter()
   }
 
   func replaceWindows(_ updated: [WindowItem]) {
+    guard windows != updated else { return }
     windows = updated
+    updateActiveProjectWindows()
+    updateSelectedMetadata()
   }
 
   func openDestination(_ target: WorkCenterDestination) {
@@ -254,20 +276,41 @@ final class WorkCenterModel: ObservableObject {
     let now = Date()
     let active = snapshot.filter { !$0.personalState.defersAction }
     projectIndex = WorkProjectResolver.buildIndex(for: snapshot, at: now)
-    projectSummaries = projectIndex.summaries
-    attentionTotalCount = active.filter(\.isActionableAttention).count
-    blockedTotalCount = active.filter {
+    if projectSummaries != projectIndex.summaries {
+      projectSummaries = projectIndex.summaries
+    }
+    let nextAttentionTotal = active.filter(\.isActionableAttention).count
+    if attentionTotalCount != nextAttentionTotal {
+      attentionTotalCount = nextAttentionTotal
+    }
+    let nextBlockedTotal = active.filter {
       $0.factStatus == .waiting || $0.factStatus == .blocked
     }.count
+    if blockedTotalCount != nextBlockedTotal {
+      blockedTotalCount = nextBlockedTotal
+    }
     let running = active.filter { $0.factStatus == .running }
-    runningTotalCount = running.count
-    stalledRunningCount = running.filter { $0.isStalledRunning(at: now) }.count
+    let nextRunningTotal = running.count
+    if runningTotalCount != nextRunningTotal {
+      runningTotalCount = nextRunningTotal
+    }
+    let nextStalledRunning = running.filter { $0.isStalledRunning(at: now) }.count
+    if stalledRunningCount != nextStalledRunning {
+      stalledRunningCount = nextStalledRunning
+    }
+    var subcounts: [WorkCenterSection: Int] = [:]
+    for filter in [WorkCenterSection.attention, .possible, .review, .unread] {
+      subcounts[filter] = active.filter(filter.includes).count
+    }
+    attentionSubcounts = subcounts
+
     if case .project(let id) = destination, !projectSummaries.contains(where: { $0.id == id }) {
       suppressFilter = true
       destination = .needsAttention
       attentionFilter = nil
       suppressFilter = false
     }
+    updateActiveProjectWindows()
   }
 
   private func filter() {
@@ -275,7 +318,7 @@ final class WorkCenterModel: ObservableObject {
     let cutoff = period.cutoff
     let now = Date()
     if destination == .snoozed {
-      deferred = (index?.deferredRequests ?? []).filter { record in
+      let nextDeferred = (index?.deferredRequests ?? []).filter { record in
         let item = item(for: record)
         return (source == nil || source == record.identity.source)
           && (project == nil || project == item?.project)
@@ -286,12 +329,19 @@ final class WorkCenterModel: ObservableObject {
               item?.title ?? "",
             ].contains { $0.localizedCaseInsensitiveContains(term) })
       }
-      items = []
-      groupedItems = []
-      if !deferred.contains(where: { $0.id == selection }) { selection = deferred.first?.id }
+      if deferred != nextDeferred { deferred = nextDeferred }
+      if !items.isEmpty { items = [] }
+      if !groupedItems.isEmpty { groupedItems = [] }
+      updateActiveProjectWindows()
+      suppressSelectionSync = true
+      if !nextDeferred.contains(where: { $0.id == selection }), selection != nextDeferred.first?.id {
+        selection = nextDeferred.first?.id
+      }
+      suppressSelectionSync = false
+      updateSelectedMetadata()
       return
     }
-    deferred = []
+    if !deferred.isEmpty { deferred = [] }
     let filtered = snapshot.filter { item in
       matchesDestination(item) && (project == nil || project == item.project)
         && (source == nil || source == item.source) && item.updated >= cutoff
@@ -310,10 +360,57 @@ final class WorkCenterModel: ObservableObject {
         items.dropFirst(index + 1).first { keys.contains($0.key) }?.key
         ?? items.prefix(index).last { keys.contains($0.key) }?.key
     }
-    items = ordered
-    groupedItems = grouped
+    if items != ordered { items = ordered }
+    if groupedItems != grouped { groupedItems = grouped }
+    updateActiveProjectWindows()
     if next.map(keys.contains) != true { next = ordered.first?.key }
+    suppressSelectionSync = true
     if selection != next { selection = next }
+    suppressSelectionSync = false
+    updateSelectedMetadata()
+  }
+
+  private func updateActiveProjectWindows() {
+    let next: [WindowItem]
+    if let summary = activeProjectSummary {
+      next = WorkProjectResolver.matchingWindows(
+        for: summary.name, canonicalPath: summary.canonicalPath, in: windows)
+    } else {
+      next = []
+    }
+    if activeProjectWindows != next {
+      activeProjectWindows = next
+    }
+  }
+
+  private func updateSelectedMetadata() {
+    guard destination != .snoozed, let item = selected else {
+      if !selectedRelatedWindows.isEmpty { selectedRelatedWindows = [] }
+      if !selectedDisplayPaths.isEmpty { selectedDisplayPaths = [] }
+      return
+    }
+    let nextWindows = relatedWindows(for: item)
+    if selectedRelatedWindows != nextWindows {
+      selectedRelatedWindows = nextWindows
+    }
+    let nextPaths = displayPaths(for: item)
+    if selectedDisplayPaths != nextPaths {
+      selectedDisplayPaths = nextPaths
+    }
+  }
+
+  private func displayPaths(for item: WorkItem) -> [String] {
+    var seen = Set<String>()
+    var result: [String] = []
+    for raw in item.workspaces {
+      let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !clean.isEmpty else { continue }
+      let path = WorkAssociationWorkspace.localURL(clean)?.path ?? clean
+      if seen.insert(path).inserted {
+        result.append(path)
+      }
+    }
+    return result
   }
 
   private func matchesDestination(_ item: WorkItem) -> Bool {
