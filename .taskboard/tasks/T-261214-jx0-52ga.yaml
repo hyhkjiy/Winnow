@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-52ga
-version: 9
+version: 10
 contract_version: 1
-last_transaction_id: winnow-followup-20261218-52ga-ac3
+last_transaction_id: winnow-followup-20261218-52ga-done
 depends_on:
 - T-261214-jx0-p1bd
 title: 用独立工作中心持续浏览、筛选并定位跨项目工作
@@ -17,7 +17,7 @@ description: |-
   - 提供待我处理、可能需回复、待验收、未读结果、运行中、全部会话视图，支持项目、来源和时间组合筛选。提供关注原因、依据、来源、更新时间及可用定位操作。
   - 复用预览的工作索引和导航。执行、阅读、业务状态及推测可并存。来源未知、索引范围有限和暂不可用应可识别。窗口独立维护查询、滚动和选择。
   - 默认只用元数据，正文判断沿用显式授权。稍后处理、新的请求采集方式和精确跳转能力另行交付。设计见 [产品文档](docs/product.md)。
-status: in_review
+status: done
 priority: high
 assignee:
   display_name: james (codex-mcp-client)
@@ -54,6 +54,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-52ga
   merge_commit: 573f59ccd93196003879fd0633b5a9daf0ddcc47
   pushed_commit: 573f59ccd93196003879fd0633b5a9daf0ddcc47
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 0e9f27e7fc9e 追溯
   change_manifest:
     base_commit: 94dc32961f369694672b078c3042498411835def
     head_commit: 053f18b9155aee9999374f7d1c54ff9a99e6c051
@@ -94,4 +97,4 @@ last_actor:
   client_name: antigravity-client
   session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:09:54+08:00
-updated_at: 2026-12-18T17:32:58+08:00
+updated_at: 2026-12-18T17:33:28+08:00

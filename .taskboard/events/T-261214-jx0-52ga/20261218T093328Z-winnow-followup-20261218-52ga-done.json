@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "transaction_id": "winnow-followup-20261218-52ga-done",
+  "task_id": "T-261214-jx0-52ga",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "antigravity-client:sbd0918f24f29f70b8530",
+    "display_name": "james (antigravity-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "antigravity-client",
+    "session_id": "sbd0918f24f29f70b8530"
+  },
+  "occurred_at": "2026-12-18T17:33:28+08:00",
+  "note": "远端交付已核验通过，剩余手工 AC 已按用户 2026-12-18 确认接受并结项。",
+  "before_version": 9,
+  "after_version": 10,
+  "changes": {
+    "status": {
+      "before": "in_review",
+      "after": "done"
+    },
+    "delivery": {
+      "before": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-52ga",
+        "merge_commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+        "pushed_commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+        "change_manifest": {
+          "base_commit": "94dc32961f369694672b078c3042498411835def",
+          "head_commit": "053f18b9155aee9999374f7d1c54ff9a99e6c051",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterModel.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterWindowController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkNavigation.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkCenterTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "053f18b9155aee9999374f7d1c54ff9a99e6c051",
+              "subject": "feat(app): 从搜索和菜单打开独立工作中心并保留浏览状态"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:30:44+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-52ga",
+        "merge_commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+        "pushed_commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+        "verification": {
+          "state": "verified",
+          "detail": "已核实合并与推送提交均可从远端目标分支 main 的 0e9f27e7fc9e 追溯"
+        },
+        "change_manifest": {
+          "base_commit": "94dc32961f369694672b078c3042498411835def",
+          "head_commit": "053f18b9155aee9999374f7d1c54ff9a99e6c051",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterModel.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkCenterWindowController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkIndex.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkNavigation.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Core/Models/WorkItem.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkCenterTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "053f18b9155aee9999374f7d1c54ff9a99e6c051",
+              "subject": "feat(app): 从搜索和菜单打开独立工作中心并保留浏览状态"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:30:44+08:00"
+      }
+    }
+  }
+}
