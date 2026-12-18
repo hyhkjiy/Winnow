@@ -3,12 +3,12 @@
   "device": "046ac1bcad3a67d1852657ec00f531a1",
   "platform": "macos",
   "computer_name": "James的MacBook Pro",
-  "enabled": true,
+  "enabled": false,
   "clients": [
     {
       "client": "Codex",
       "configuration": "已配置",
-      "connected": "2026-12-17T15:36:35.024979+00:00"
+      "connected": "2026-12-18T02:02:59.848216+00:00"
     },
     {
       "client": "Claude Code",
@@ -23,12 +23,12 @@
     {
       "client": "Antigravity",
       "configuration": "已配置",
-      "connected": "2026-12-17T16:37:56.341515+00:00"
+      "connected": "2026-12-18T02:27:59.300850+00:00"
     },
     {
       "client": "OpenCode",
       "configuration": "已配置",
-      "connected": "2026-12-17T16:38:27.656370+00:00"
+      "connected": "2026-12-18T02:28:04.205055+00:00"
     }
   ],
   "task_agents": [],
@@ -40,8 +40,8 @@
       "supports_dispatch": true,
       "controlled_chat": true,
       "version": "0.178.0-alpha.5",
-      "detail": "已检测到本机 Codex 登录凭据",
-      "checked_at": "2026-12-17T16:38:33.289532+00:00"
+      "detail": "已配置 API 凭据",
+      "checked_at": "2026-12-18T02:28:19.932981+00:00"
     },
     {
       "kind": "antigravity",
@@ -51,7 +51,7 @@
       "controlled_chat": true,
       "version": "1.6.0",
       "detail": "Antigravity 尚未登录，请先在终端运行 agy 完成登录",
-      "checked_at": "2026-12-17T16:38:33.289532+00:00"
+      "checked_at": "2026-12-18T02:28:19.932981+00:00"
     },
     {
       "kind": "opencode",
@@ -61,7 +61,7 @@
       "controlled_chat": true,
       "version": "2.5.1",
       "detail": "已检测到本机 OpenCode 登录凭据",
-      "checked_at": "2026-12-17T16:38:33.289532+00:00"
+      "checked_at": "2026-12-18T02:28:19.932981+00:00"
     },
     {
       "kind": "claude",
@@ -71,16 +71,21 @@
       "controlled_chat": true,
       "version": "2.1.331",
       "detail": "Claude Code 登录态检查失败，请先在终端运行 claude auth login",
-      "checked_at": "2026-12-17T16:38:33.289532+00:00"
+      "checked_at": "2026-12-18T02:28:19.932981+00:00"
     }
   ],
   "capabilities": [
     "adb",
     "android_sdk",
+    "cargo",
+    "cua_driver",
     "git",
+    "gui_accessibility",
+    "gui_screen_capture",
     "java",
     "node",
-    "python3"
+    "python3",
+    "rustc"
   ],
   "persona": "适合macOS开发与调试",
   "execution_ceiling": "task_worktree",
@@ -88,8 +93,8 @@
   "active_load": {
     "active_count": 0
   },
-  "last_seen_at": "2026-12-17T16:38:35.557355+00:00",
+  "last_seen_at": "2026-12-18T02:28:19.937062+00:00",
   "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
   "short_code": "jx0",
-  "updated": "2026-12-17T16:38:35.658325+00:00"
+  "updated": "2026-12-18T02:28:20.018631+00:00"
 }
