@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "transaction_id": "winnow-followup-20261218-p1bd-done",
+  "task_id": "T-261214-jx0-p1bd",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "antigravity-client:sbd0918f24f29f70b8530",
+    "display_name": "james (antigravity-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "antigravity-client",
+    "session_id": "sbd0918f24f29f70b8530"
+  },
+  "occurred_at": "2026-12-18T17:32:58+08:00",
+  "note": "远端交付已核验通过，剩余手工 AC 已按用户 2026-12-18 确认接受并结项。",
+  "before_version": 9,
+  "after_version": 10,
+  "changes": {
+    "status": {
+      "before": "in_review",
+      "after": "done"
+    },
+    "delivery": {
+      "before": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-p1bd",
+        "merge_commit": "94dc32961f369694672b078c3042498411835def",
+        "pushed_commit": "94dc32961f369694672b078c3042498411835def",
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "94dc32961f369694672b078c3042498411835def",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/WorkQuery.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BrowserTabSearchTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "94dc32961f369694672b078c3042498411835def",
+              "subject": "feat(search): 恢复最近资源首屏并支持六类搜索范围"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:26:04+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-p1bd",
+        "merge_commit": "94dc32961f369694672b078c3042498411835def",
+        "pushed_commit": "94dc32961f369694672b078c3042498411835def",
+        "verification": {
+          "state": "verified",
+          "detail": "已核实合并与推送提交均可从远端目标分支 main 的 0e9f27e7fc9e 追溯"
+        },
+        "change_manifest": {
+          "base_commit": "fafd48ecbe1ea0d9429dd6f05bd201d6a6dbbf7b",
+          "head_commit": "94dc32961f369694672b078c3042498411835def",
+          "changed_files": [
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Overlay/SearchPanelViewController.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/SearchSession.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Features/Search/WorkQuery.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/BrowserTabSearchTests.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/LauncherScopeTests.swift"
+            },
+            {
+              "status": "M",
+              "path": "Tests/WinnowTests/WorkSearchTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "94dc32961f369694672b078c3042498411835def",
+              "subject": "feat(search): 恢复最近资源首屏并支持六类搜索范围"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:26:04+08:00"
+      }
+    }
+  }
+}
