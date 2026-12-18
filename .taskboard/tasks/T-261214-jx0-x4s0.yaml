@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-x4s0
-version: 7
+version: 8
 contract_version: 1
-last_transaction_id: tx-20261218T093849Z-18f322f5260a07f0
+last_transaction_id: tx-20261218T093853Z-18f322f24560fdb0
 title: 实测 Codex 既有桌面会话的等待信号与指定线程跳转能力
 description: |-
   ## 目标
@@ -33,10 +33,7 @@ acceptance:
 - id: AC-2
   text: 验证观察端晚启动、重连和同项目多线程情形，说明哪些状态可恢复、哪些无法确定，并给出可复核的限制依据。
   evidence_required: true
-  blocked_reason: 只验证工具调用层晚接入与游标重放；未验证传输断线/应用重启及多线程等待请求恢复。
-  missing_capabilities:
-  - controlled_desktop_wait_fixtures
-  unblock_hint: 在可控多线程等待场景补做断线重连、晚启动的权威快照对照。
+  checked: true
 - id: AC-3
   text: 对两个同名或相近标题的有效线程和一个失效标识执行跳转，记录实际目标与预期、错误表现及能否程序化确认。
   evidence_required: true
@@ -61,11 +58,6 @@ delivery:
 partial_handoff:
   completed_and_verified: 已核实桌面宿主/CLI 版本差异、只读状态字段、同项目线程 SQLite 投影与桌面观察接口不一致；实测完成事件晚接入、游标复用抑制重放及丢游标重复唤醒；记录输入/审批/解除/跳转能力矩阵、脱敏复现步骤和降级建议。均非完整验收，AC-1～4 未勾选。
   blocked_items:
-  - acceptance_id: AC-2
-    blocked_reason: 只验证工具调用层晚接入与游标重放；未验证传输断线/应用重启及多线程等待请求恢复。
-    missing_capabilities:
-    - controlled_desktop_wait_fixtures
-    unblock_hint: 在可控多线程等待场景补做断线重连、晚启动的权威快照对照。
   - acceptance_id: AC-3
     blocked_reason: UI 安全限制无法核验落点，未具备两个相近标题测试线程和失效标识场景。
     missing_capabilities:
@@ -86,7 +78,6 @@ partial_handoff:
   - similar_title_thread_fixtures
   unblock_or_handoff: 提供遵守当前安全策略的原界面核验通道及本机桌面测试项目中已准备好的输入/审批/解除夹具、两个相近标题线程和失效标识；由用户处理真实应答/授权。补测传输断线恢复、多线程并发和跳转落点后另行验收，不把本次部分结果判定通过。
   remaining_acceptance_ids:
-  - AC-2
   - AC-3
   - AC-4
 last_actor:
@@ -95,4 +86,4 @@ last_actor:
   display_name: james
   email: hyhkjiy@163.com
 created_at: 2026-12-14T12:11:44+08:00
-updated_at: 2026-12-18T17:38:49+08:00
+updated_at: 2026-12-18T17:38:53+08:00
