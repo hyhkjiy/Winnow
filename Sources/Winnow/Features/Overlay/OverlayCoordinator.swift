@@ -330,6 +330,12 @@ final class OverlayCoordinator {
     panel.onBacktab = { [weak controller] event in
       controller?.handleBacktab(event) ?? false
     }
+    panel.onFlagsChanged = { [weak controller] event in
+      controller?.handleFlagsChanged(event)
+    }
+    panel.onDidResignKey = { [weak controller] in
+      controller?.resetCommandShortcutHints()
+    }
     controller.onRequestPrimary = { [weak self] in
       self?.promotePrimary(displayID: screen.displayID)
     }

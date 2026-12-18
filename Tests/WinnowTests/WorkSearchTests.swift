@@ -18,11 +18,11 @@ final class WorkSearchTests: XCTestCase {
       source: .openCode, id: "beta", project: "beta", title: "Build", status: .running,
       updated: date)
     session.replaceWork([running, waiting, review])
-    XCTAssertEqual(session.contentState, .results)
-    XCTAssertTrue(session.displayVisibleNodes.compactMap(\.work).isEmpty)
-    XCTAssertEqual(session.selectedNode?.kind, .workOverview)
-    XCTAssertEqual(session.selectedNode?.displayTitle, "工作中心 · 2 条动态")
-    XCTAssertNil(CloseCommandTarget(node: try XCTUnwrap(session.selectedNode)))
+    XCTAssertEqual(session.contentState, .idle)
+    XCTAssertTrue(session.displayEntries.isEmpty)
+    XCTAssertNil(session.selectedNode)
+    XCTAssertEqual(session.topLevelWorkCount(), 2)
+    XCTAssertEqual(session.topLevelFacetCounts()[.all], 2)
     for (query, expected) in [
       ("s codex alpha", [waiting]), ("@wait alpha", [waiting]), ("@run", [running]),
       ("t alpha", [review]), ("@review", [review]), ("@error", []), ("w alpha", []),
@@ -129,7 +129,7 @@ final class WorkSearchTests: XCTestCase {
       classify: { _ in throw ReplyClassifier.ClassificationError.localModelMissing })
     index.toggle(nil)
     try await eventually {
-      outline.numberOfRows == 1 && session.workWarning.contains("回复推断")
+      session.topLevelWorkCount() == 1 && session.workWarning.contains("回复推断")
         && session.workWarning.contains("未下载本地模型")
     }
     XCTAssertTrue(session.workAlert.isEmpty)

@@ -38,7 +38,6 @@ final class WindowSearchNode: NSObject {
     case site
     case link
     case work
-    case workOverview
     case section
   }
 
@@ -496,6 +495,13 @@ final class SearchSession: ObservableObject {
     rebuildEntries(preferFirstSelection: true)
   }
 
+  func topLevelWorkCount() -> Int {
+    guard queryScopePrefix == nil else { return 0 }
+    return WorkQuery(searchTerm).matchingItems(
+      in: combinedWorkItems(), scope: .all, filter: .all, showsAllWhenEmpty: false
+    ).count
+  }
+
   func topLevelFacetCounts() -> [SearchScope: Int] {
     let term = searchTerm
     let lower = term.lowercased()
@@ -524,12 +530,7 @@ final class SearchSession: ObservableObject {
       : SiteSearchIndex.ranked(
         siteList, query: term, usage: siteUsage, transliterationCache: transliterationCache
       ).count
-    let workCount =
-      queryScopePrefix == nil
-      ? WorkQuery(term).matchingItems(
-        in: combinedWorkItems(), scope: .all, filter: .all, showsAllWhenEmpty: false
-      ).count
-      : 0
+    let workCount = topLevelWorkCount()
     return [
       .all: windowCount + tabCount + siteCount + workCount,
       .windows: windowCount,
@@ -707,16 +708,13 @@ final class SearchSession: ObservableObject {
 
     let selectableNodes = displayVisibleNodes.filter(\.isSelectable)
     let visibleIdentifiers = Set(selectableNodes.map(\.id))
-    // An automatically selected work entry must yield to arriving recent resources.
-    // Once the user selects it, refreshes preserve that target like every other result.
-    let prefersRecentResource = selectedNodeID == .section("work-overview") && !hasExplicitSelection
-    if !preferFirstSelection, !prefersRecentResource, let selectedNodeID,
+    if !preferFirstSelection, let selectedNodeID,
       visibleIdentifiers.contains(selectedNodeID)
     {
       return
     }
     let previousNodes = previousDisplayNodes ?? displayVisibleNodes
-    if !preferFirstSelection, !prefersRecentResource, let previousSelection,
+    if !preferFirstSelection, let previousSelection,
       let selectedIndex = previousNodes.firstIndex(where: { $0.id == previousSelection.id })
     {
       let candidates =
@@ -816,13 +814,7 @@ final class SearchSession: ObservableObject {
     let base = standardEntries(from: logicalEntries)
     guard effectiveScope == .all, queryScopePrefix == nil else { return base }
     if searchTerm.isEmpty {
-      let count = workItems.filter { $0.status.needsAttention || $0.status == .unread }.count
-      guard count > 0 || showWorkCenter != nil else { return base }
-      return base + [
-        WindowSearchNode(
-          id: .section("work-overview"), kind: .workOverview,
-          displayTitle: count == 0 ? "工作中心" : "工作中心 · \(count) 条动态")
-      ]
+      return base
     }
     return base + work
   }

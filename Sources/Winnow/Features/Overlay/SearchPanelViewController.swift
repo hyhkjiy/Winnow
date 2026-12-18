@@ -497,7 +497,15 @@ private final class ScopePillButton: NSButton {
     }
   }
 
-  func configure(title: String, count: Int?, selected: Bool, dimmed: Bool) {
+  func configure(
+    title: String,
+    count: Int?,
+    trailingSymbol: String? = nil,
+    shortcutHint: String? = nil,
+    selected: Bool,
+    dimmed: Bool,
+    role: NSAccessibility.Role = .radioButton
+  ) {
     isSelectedPill = selected
     isDimmedEmpty = dimmed
     let result = NSMutableAttributedString(
@@ -506,7 +514,15 @@ private final class ScopePillButton: NSButton {
         .font: NSFont.systemFont(ofSize: 12, weight: selected ? .semibold : .medium),
         .foregroundColor: selected ? NSColor.labelColor : NSColor.secondaryLabelColor,
       ])
-    if let count {
+    if let shortcutHint {
+      result.append(
+        NSAttributedString(
+          string: " \(shortcutHint)",
+          attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: selected ? NSColor.labelColor : NSColor.secondaryLabelColor,
+          ]))
+    } else if let count {
       result.append(
         NSAttributedString(
           string: " \(count)",
@@ -515,11 +531,20 @@ private final class ScopePillButton: NSButton {
             .foregroundColor: selected ? NSColor.secondaryLabelColor : NSColor.tertiaryLabelColor,
           ]))
     }
+    if let trailingSymbol {
+      result.append(
+        NSAttributedString(
+          string: " \(trailingSymbol)",
+          attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: NSColor.tertiaryLabelColor,
+          ]))
+    }
     attributedTitle = result
-    alphaValue = (dimmed && !selected) ? 0.45 : 1
-    setAccessibilityRole(.radioButton)
+    alphaValue = (dimmed && !selected) ? (shortcutHint == nil ? 0.45 : 0.75) : 1
+    setAccessibilityRole(role)
     setAccessibilityLabel(count.map { "\(title)，\($0) 项" } ?? title)
-    setAccessibilityValue(selected ? 1 : 0)
+    setAccessibilityValue(role == .radioButton ? (selected ? 1 : 0) : nil)
     invalidateIntrinsicContentSize()
     needsDisplay = true
   }
@@ -610,7 +635,10 @@ final class SearchPanelViewController: NSViewController,
   private let workBackButton = WorkBackButton()
   private let scopeBar = NSStackView()
   private var topLevelScopeButtons: [SearchScope: ScopePillButton] = [:]
+  private let scopeWorkSeparator = NSBox()
+  private let workCenterButton = ScopePillButton()
   private var workFilterButtons: [WorkScopeFilter: ScopePillButton] = [:]
+  private var showsCommandShortcuts = false
   private let permissionButton = NSButton(title: "授予窗口权限", target: nil, action: nil)
   private let outlineView = WindowResultsOutlineView()
   private let scrollView = WindowResultsScrollView()
@@ -811,9 +839,22 @@ final class SearchPanelViewController: NSViewController,
     render()
   }
 
+  override func viewWillDisappear() {
+    super.viewWillDisappear()
+    resetCommandShortcutHints()
+  }
+
+  override func flagsChanged(with event: NSEvent) {
+    handleFlagsChanged(event)
+    super.flagsChanged(with: event)
+  }
+
   func setPrimary(_ isPrimary: Bool) {
     if isPrimary, !self.isPrimary {
       showsFirstUseHint = recordSearchHint()
+    }
+    if !isPrimary {
+      showsCommandShortcuts = false
     }
     self.isPrimary = isPrimary
     searchField.isEnabled = isPrimary
@@ -992,7 +1033,6 @@ final class SearchPanelViewController: NSViewController,
     case .site where node.site?.source == .user: cell.setBadge("网站", color: .systemPurple)
     case .site: cell.setBadge("书签", color: .systemOrange)
     case .link: cell.setBadge("链接", color: .systemGreen)
-    case .workOverview: cell.setBadge("工作", color: .systemIndigo)
     case .work:
       if let work = node.work {
         let color: NSColor =
@@ -1027,7 +1067,6 @@ final class SearchPanelViewController: NSViewController,
     } else {
       cell.setSourceBadge(nil, hex: nil)
     }
-    if node.kind == .workOverview { details = ["查看需要关注的会话与任务"] }
     if let tab = node.tab {
       if let breadcrumb = node.breadcrumb { details.append(breadcrumb) }
       details.append(tab.url)
@@ -1054,11 +1093,9 @@ final class SearchPanelViewController: NSViewController,
     }
     cell.setDetailText(details.joined(separator: " · "))
     cell.countLabel.stringValue =
-      node.kind == .workOverview
-      ? "⌘5 / ↵ 进入 ›"
-      : (node.isApplication
-        ? "\(node.children.count) windows"
-        : (node.isExpandable ? "\(node.children.count) tabs" : ""))
+      node.isApplication
+      ? "\(node.children.count) windows"
+      : (node.isExpandable ? "\(node.children.count) tabs" : "")
     cell.icon.image =
       window.flatMap { applicationIcon(for: $0) }
       ?? (node.tab ?? node.descendants.compactMap(\.tab).first).flatMap { tab in
@@ -1083,7 +1120,6 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func iconName(for node: WindowSearchNode) -> String {
-    if node.kind == .workOverview { return "tray" }
     if let item = node.work {
       return item.source == .bosun ? "checklist" : "bubble.left.and.text.bubble.right"
     }
@@ -1166,6 +1202,24 @@ final class SearchPanelViewController: NSViewController,
       scopeBar.addArrangedSubview(button)
     }
 
+    scopeWorkSeparator.boxType = .separator
+    scopeWorkSeparator.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      scopeWorkSeparator.widthAnchor.constraint(equalToConstant: 1),
+      scopeWorkSeparator.heightAnchor.constraint(equalToConstant: 12),
+    ])
+    scopeBar.addArrangedSubview(scopeWorkSeparator)
+    if let lastTop = topLevelScopeButtons[.sites] {
+      scopeBar.setCustomSpacing(8, after: lastTop)
+    }
+    scopeBar.setCustomSpacing(8, after: scopeWorkSeparator)
+
+    workCenterButton.identifier = NSUserInterfaceItemIdentifier("work-center.entry")
+    workCenterButton.target = self
+    workCenterButton.action = #selector(enterWorkCenterAction)
+    workCenterButton.toolTip = "进入工作中心（⌘5）"
+    scopeBar.addArrangedSubview(workCenterButton)
+
     for filter in WorkScopeFilter.allCases {
       let button = ScopePillButton()
       button.identifier = NSUserInterfaceItemIdentifier("work.\(filter.rawValue)")
@@ -1196,6 +1250,8 @@ final class SearchPanelViewController: NSViewController,
       for scope in SearchScope.topLevelScopes {
         topLevelScopeButtons[scope]?.isHidden = true
       }
+      scopeWorkSeparator.isHidden = true
+      workCenterButton.isHidden = true
       for filter in WorkScopeFilter.allCases {
         guard let button = workFilterButtons[filter] else { continue }
         button.isHidden = false
@@ -1205,16 +1261,33 @@ final class SearchPanelViewController: NSViewController,
       }
     } else {
       let counts = session.topLevelFacetCounts()
+      let workCount = session.topLevelWorkCount()
       let activeScope = session.effectiveScope
+      let showShortcuts = showsCommandShortcuts && isPrimary
       for filter in WorkScopeFilter.allCases {
         workFilterButtons[filter]?.isHidden = true
       }
-      for scope in SearchScope.topLevelScopes {
+      for (index, scope) in SearchScope.topLevelScopes.enumerated() {
         guard let button = topLevelScopeButtons[scope] else { continue }
         button.isHidden = false
         let count = counts[scope] ?? 0
         button.configure(
-          title: scope.label, count: count, selected: scope == activeScope, dimmed: count == 0)
+          title: scope.label, count: count,
+          shortcutHint: showShortcuts ? "⌘\(index + 1)" : nil,
+          selected: scope == activeScope, dimmed: count == 0)
+      }
+      let showsWorkCenter = workCount > 0 || session.showWorkCenter != nil
+      scopeWorkSeparator.isHidden = !showsWorkCenter
+      workCenterButton.isHidden = !showsWorkCenter
+      if showsWorkCenter {
+        workCenterButton.configure(
+          title: "工作中心",
+          count: workCount,
+          trailingSymbol: "›",
+          shortcutHint: showShortcuts ? "⌘5" : nil,
+          selected: false,
+          dimmed: workCount == 0,
+          role: .button)
       }
     }
   }
@@ -1316,6 +1389,11 @@ final class SearchPanelViewController: NSViewController,
   private func exitWorkCenterAction() {
     if !isPrimary { onRequestPrimary?() }
     exitWorkCenter()
+  }
+
+  @objc
+  private func enterWorkCenterAction() {
+    enterWorkCenter()
   }
 
   @objc
@@ -1672,10 +1750,6 @@ final class SearchPanelViewController: NSViewController,
 
   private func updateShortcutHint() {
     shortcutLabel.isHidden = session.contentState != .results
-    if session.selectedNode?.kind == .workOverview {
-      shortcutLabel.stringValue = "↵ 进入工作中心    ⇧↵ 打开独立窗口    ⌘5 直达    esc 关闭"
-      return
-    }
     if let work = session.selectedNode?.work {
       let action =
         work.url != nil
@@ -1739,10 +1813,6 @@ final class SearchPanelViewController: NSViewController,
 
   private func activateSelectedWindow() {
     guard isPrimary else { return }
-    if session.selectedNode?.kind == .workOverview {
-      enterWorkCenter()
-      return
-    }
     if let work = session.selectedNode?.work {
       onOpenWork?(work)
       return
@@ -1856,10 +1926,31 @@ final class SearchPanelViewController: NSViewController,
     return false
   }
 
+  func handleFlagsChanged(_ event: NSEvent) {
+    guard isPrimary else {
+      resetCommandShortcutHints()
+      return
+    }
+    if let editor = view.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
+      resetCommandShortcutHints()
+      return
+    }
+    let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+    setShowsCommandShortcuts(modifiers == .command)
+  }
+
+  func resetCommandShortcutHints() {
+    setShowsCommandShortcuts(false)
+  }
+
+  private func setShowsCommandShortcuts(_ shouldShow: Bool) {
+    guard showsCommandShortcuts != shouldShow else { return }
+    showsCommandShortcuts = shouldShow
+    updateScopeBar()
+  }
+
   private var canOpenStandaloneWorkCenter: Bool {
-    session.selectedNode?.kind == .workOverview
-      || session.selectedNode?.work != nil
-      || session.isInWorkCenterView
+    session.selectedNode?.work != nil || session.isInWorkCenterView
   }
 
   private func cycleCurrentScopeLayer(by delta: Int) {

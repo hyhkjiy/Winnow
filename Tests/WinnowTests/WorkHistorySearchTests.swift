@@ -54,7 +54,8 @@ final class WorkHistorySearchTests: XCTestCase {
     XCTAssertTrue(session.historicalWorkItems.isEmpty)
     XCTAssertTrue(session.historyWarning.isEmpty)
     XCTAssertEqual(session.workItems, [current])
-    XCTAssertEqual(session.displayEntries.last?.displayTitle, "工作中心 · 1 条动态")
+    XCTAssertTrue(session.displayEntries.isEmpty)
+    XCTAssertEqual(session.topLevelWorkCount(), 1)
     XCTAssertEqual(queueChanges, 0)
   }
 
