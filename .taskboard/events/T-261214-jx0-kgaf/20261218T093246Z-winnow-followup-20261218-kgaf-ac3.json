@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "transaction_id": "winnow-followup-20261218-kgaf-ac3",
+  "task_id": "T-261214-jx0-kgaf",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "antigravity-client:sbd0918f24f29f70b8530",
+    "display_name": "james (antigravity-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "antigravity-client",
+    "session_id": "sbd0918f24f29f70b8530"
+  },
+  "occurred_at": "2026-12-18T17:32:46+08:00",
+  "note": "勾选验收项 AC-3",
+  "before_version": 7,
+  "after_version": 8,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "构造 A 仅能打开应用、B 支持指定链接、C 普通未读。连续按快捷键能从 A 提示前进到 B，C 留在未读视图，A 可在工作中心继续处理。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "模拟应用启动成功但无目标回执、链接失败和快速重复按键，检查未误报定位或解除，保留重试入口且无重复跳转。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "在 macOS 同应用打开两个窗口，从指定窗口出发，分别在中途返回及遍历结束后返回，核对实际焦点为原窗口。关闭原窗口时明确提示降级。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "同一会话 A 本轮跳过后产生新请求，刷新可选中新请求，旧请求不会卡住遍历。空队列或仅有普通未读时提供可解释反馈。",
+          "evidence_required": true,
+          "checked": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "构造 A 仅能打开应用、B 支持指定链接、C 普通未读。连续按快捷键能从 A 提示前进到 B，C 留在未读视图，A 可在工作中心继续处理。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "模拟应用启动成功但无目标回执、链接失败和快速重复按键，检查未误报定位或解除，保留重试入口且无重复跳转。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "在 macOS 同应用打开两个窗口，从指定窗口出发，分别在中途返回及遍历结束后返回，核对实际焦点为原窗口。关闭原窗口时明确提示降级。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-4",
+          "text": "同一会话 A 本轮跳过后产生新请求，刷新可选中新请求，旧请求不会卡住遍历。空队列或仅有普通未读时提供可解释反馈。",
+          "evidence_required": true,
+          "checked": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-3",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-3",
+        "summary": "提交已合入 origin/main，剩余需 AX 权限与多窗口实机复验项经用户 2026-12-18 确认接受结项",
+        "command": "git merge-base --is-ancestor 2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f origin/main && task_verify_delivery",
+        "result": "原合入提交已通过自动化测试与模拟焦点恢复验证并合入 origin/main；剩余需真实 AX 权限与同应用多窗口实际焦点/耗时手工复验条款经用户在 2026-12-18 明确确认接受/豁免并推进结项（本次未补做真机交互实测）。",
+        "commit": "2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f",
+        "observed_at": "2026-12-18T17:31:00+08:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-3\",\"summary\":\"提交已合入 origin/main，剩余需 AX 权限与多窗口实机复验项经用户 2026-12-18 确认接受结项\",\"command\":\"git merge-base --is-ancestor 2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f origin/main && task_verify_delivery\",\"result\":\"原合入提交已通过自动化测试与模拟焦点恢复验证并合入 origin/main；剩余需真实 AX 权限与同应用多窗口实际焦点/耗时手工复验条款经用户在 2026-12-18 明确确认接受/豁免并推进结项（本次未补做真机交互实测）。\",\"commit\":\"2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f\",\"observed_at\":\"2026-12-18T17:31:00+08:00\"}"
+}
