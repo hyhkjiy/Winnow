@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "transaction_id": "winnow-followup-20261218-52ga-ac1",
+  "task_id": "T-261214-jx0-52ga",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "antigravity-client:sbd0918f24f29f70b8530",
+    "display_name": "james (antigravity-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "antigravity-client",
+    "session_id": "sbd0918f24f29f70b8530"
+  },
+  "occurred_at": "2026-12-18T17:32:46+08:00",
+  "note": "勾选验收项 AC-1",
+  "before_version": 7,
+  "after_version": 8,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "实机从两个入口反复打开只出现一个工作中心。放到副屏后唤起和关闭搜索，工作中心筛选、选择和滚动位置保留。断开副屏后可在可用屏幕继续操作。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-2",
+          "text": "在两个项目、两个来源、不同更新时间的样本中组合筛选，通过预期 ID 集合核对每个视图。已结束且未读的结果得到 Jev 推测后仍可从未读视图找到，详情区分别展示事实和推测。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "列表选中只更新详情，显式进入才导航。仅可启动应用的目标预先标明限制，窄窗口从详情返回可见原行。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "模拟后台新增、重排、删除选中项，核对选择与详情身份一致。原项尚在时保持焦点，消失时选相邻项或清空详情。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-5",
+          "text": "关闭一个来源、模拟另一个来源读取失败或结果受限，其余内容可用，详情和空视图明确标出覆盖范围。",
+          "evidence_required": true,
+          "checked": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "实机从两个入口反复打开只出现一个工作中心。放到副屏后唤起和关闭搜索，工作中心筛选、选择和滚动位置保留。断开副屏后可在可用屏幕继续操作。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "在两个项目、两个来源、不同更新时间的样本中组合筛选，通过预期 ID 集合核对每个视图。已结束且未读的结果得到 Jev 推测后仍可从未读视图找到，详情区分别展示事实和推测。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "列表选中只更新详情，显式进入才导航。仅可启动应用的目标预先标明限制，窄窗口从详情返回可见原行。",
+          "evidence_required": true
+        },
+        {
+          "id": "AC-4",
+          "text": "模拟后台新增、重排、删除选中项，核对选择与详情身份一致。原项尚在时保持焦点，消失时选相邻项或清空详情。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-5",
+          "text": "关闭一个来源、模拟另一个来源读取失败或结果受限，其余内容可用，详情和空视图明确标出覆盖范围。",
+          "evidence_required": true,
+          "checked": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-1",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-1",
+        "summary": "提交已合入 origin/main 并持续迭代，剩余物理副屏手工复验项经用户 2026-12-18 确认接受结项",
+        "command": "git merge-base --is-ancestor 573f59ccd93196003879fd0633b5a9daf0ddcc47 origin/main && task_verify_delivery",
+        "result": "原合入提交已通过自动化及隔离探针验证并合入 origin/main（后续 9057d99、1b88a60 已在其上继续迭代工作中心）；剩余需物理拔屏与连续副屏滚动等真机手工复验条款经用户在 2026-12-18 明确确认接受/豁免并推进结项（本次未补做真机交互实测）。",
+        "commit": "573f59ccd93196003879fd0633b5a9daf0ddcc47",
+        "observed_at": "2026-12-18T17:31:00+08:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-1\",\"summary\":\"提交已合入 origin/main 并持续迭代，剩余物理副屏手工复验项经用户 2026-12-18 确认接受结项\",\"command\":\"git merge-base --is-ancestor 573f59ccd93196003879fd0633b5a9daf0ddcc47 origin/main && task_verify_delivery\",\"result\":\"原合入提交已通过自动化及隔离探针验证并合入 origin/main（后续 9057d99、1b88a60 已在其上继续迭代工作中心）；剩余需物理拔屏与连续副屏滚动等真机手工复验条款经用户在 2026-12-18 明确确认接受/豁免并推进结项（本次未补做真机交互实测）。\",\"commit\":\"573f59ccd93196003879fd0633b5a9daf0ddcc47\",\"observed_at\":\"2026-12-18T17:31:00+08:00\"}"
+}
