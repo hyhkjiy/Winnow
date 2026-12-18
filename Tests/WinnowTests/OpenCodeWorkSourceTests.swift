@@ -228,7 +228,7 @@ final class OpenCodeWorkSourceTests: XCTestCase {
       try OpenCodeWorkSource.load(home: home, includeReplies: true).first?.status, .unknown)
   }
 
-  func testSessionURLAndProjectWorktreeAndSuspendedState() throws {
+  func testSessionURLAndProjectWorktreeAndClaimedRunningState() throws {
     XCTAssertEqual(
       OpenCodeWorkSource.sessionURL(for: "ses_d9c1ac144")?.absoluteString,
       "opencode://session/ses_d9c1ac144")
@@ -249,8 +249,8 @@ final class OpenCodeWorkSourceTests: XCTestCase {
       INSERT INTO session_v2 (id, project_id, directory, title, time_updated, time_busy, time_idle, time_suspended)
       VALUES
         ('ses_active123', 'p1', '/Users/test/.local/share/opencode/worktree/abc/tidy-lagoon', 'Worktree Run', \(nowMs), \(nowMs - 5000), \(nowMs - 20000), NULL),
-        ('ses_suspended1', 'p1', '/repo/bahoudu', 'Suspended', \(nowMs - 1000), \(nowMs - 5000), NULL, \(nowMs - 4000)),
-        ('ses_stale12345', 'p1', '/repo/bahoudu', 'Stale Busy', \(nowMs - 4_000_000), \(nowMs - 4_000_000), NULL, NULL);
+        ('ses_claimed1', 'p1', '/repo/bahoudu', 'Claimed Lease', \(nowMs - 1000), \(nowMs - 5000), \(nowMs - 20000), \(nowMs - 5000)),
+        ('ses_stale12345', 'p1', '/repo/bahoudu', 'Stale Busy', \(nowMs - 4_000_000), \(nowMs - 4_000_000), NULL, \(nowMs - 4_000_000));
       """)
     let items = try OpenCodeWorkSource.load(home: home, includeReplies: false)
     let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
@@ -261,7 +261,7 @@ final class OpenCodeWorkSourceTests: XCTestCase {
     XCTAssertEqual(
       byID["ses_active123"]?.workspaces,
       ["/Users/test/.local/share/opencode/worktree/abc/tidy-lagoon", "/repo/bahoudu"])
-    XCTAssertEqual(byID["ses_suspended1"]?.status, .unknown)
+    XCTAssertEqual(byID["ses_claimed1"]?.status, .running)
     XCTAssertEqual(byID["ses_stale12345"]?.status, .unknown)
   }
 

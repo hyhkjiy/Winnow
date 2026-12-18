@@ -21,22 +21,18 @@ enum OpenCodeWorkSource {
     let sessionColumns = Set(
       try database.rows("PRAGMA table_info(session_v2)").compactMap { $0["name"] })
     let joinProject = tables.contains("project") && sessionColumns.contains("project_id")
-    let suspendedColumn =
-      sessionColumns.contains("time_suspended")
-      ? (joinProject ? "s.time_suspended" : "time_suspended")
-      : "NULL AS time_suspended"
     let select =
       joinProject
       ? """
       SELECT s.id, s.directory, s.title, s.time_updated, s.idle_outcome,
-        s.time_idle, s.time_busy, s.time_viewed, \(suspendedColumn),
+        s.time_idle, s.time_busy, s.time_viewed,
         p.worktree AS project_worktree, p.name AS project_name
       FROM session_v2 s LEFT JOIN project p ON s.project_id = p.id
       WHERE s.parent_id IS NULL AND s.time_archived IS NULL
       """
       : """
       SELECT id, directory, title, time_updated, idle_outcome,
-        time_idle, time_busy, time_viewed, \(suspendedColumn),
+        time_idle, time_busy, time_viewed,
         NULL AS project_worktree, NULL AS project_name
       FROM session_v2
       WHERE parent_id IS NULL AND time_archived IS NULL
@@ -68,7 +64,6 @@ enum OpenCodeWorkSource {
       let idle = timestamp(session["time_idle"])
       let busy = timestamp(session["time_busy"]) ?? 0
       let viewed = timestamp(session["time_viewed"])
-      let suspended = timestamp(session["time_suspended"])
       let outcome = session["idle_outcome"]
       let (project, workspaces) = resolveProject(
         directory: directory, worktree: session["project_worktree"],
@@ -76,7 +71,7 @@ enum OpenCodeWorkSource {
       let url = sessionURL(for: id)
       if query != nil {
         let status = idleStatus(
-          outcome: outcome, idle: idle, busy: busy, viewed: viewed, suspended: suspended,
+          outcome: outcome, idle: idle, busy: busy, viewed: viewed,
           updated: milliseconds, now: now, matchesMessage: true)
         var item = WorkItem(
           source: .openCode, id: id,
@@ -107,7 +102,7 @@ enum OpenCodeWorkSource {
           && message?["outcome"] == outcome)
       let currentIdle = idle.map { $0 >= busy && idleMatchesMessage } ?? false
       var status = idleStatus(
-        outcome: outcome, idle: idle, busy: busy, viewed: viewed, suspended: suspended,
+        outcome: outcome, idle: idle, busy: busy, viewed: viewed,
         updated: milliseconds, now: now, matchesMessage: idleMatchesMessage)
       if status == .unknown, !currentIdle, isCompletedAssistant(message),
         let completed = timestamp(message?["completed"]), completed >= busy
@@ -209,7 +204,7 @@ enum OpenCodeWorkSource {
   }
 
   private static func idleStatus(
-    outcome: String?, idle: Double?, busy: Double, viewed: Double?, suspended: Double?,
+    outcome: String?, idle: Double?, busy: Double, viewed: Double?,
     updated: Double, now: Double, matchesMessage: Bool
   ) -> WorkStatus {
     if let idle, idle >= busy, matchesMessage {
@@ -225,9 +220,8 @@ enum OpenCodeWorkSource {
         return .unknown
       }
     }
-    let notSuspended = suspended.map { $0 < busy } ?? true
     let activeRecent = now >= busy && (now - max(busy, updated)) < 3_600_000
-    if busy > 0, idle.map({ busy > $0 }) ?? true, notSuspended, activeRecent {
+    if busy > 0, idle.map({ busy > $0 }) ?? true, activeRecent {
       return .running
     }
     return .unknown
