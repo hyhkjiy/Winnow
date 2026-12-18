@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-x4s0
-version: 5
+version: 6
 contract_version: 1
-last_transaction_id: tx-20261214T042020Z-18f05afdcf9c3c30
+last_transaction_id: winnow-followup-20261218-x4s0-comment
 title: 实测 Codex 既有桌面会话的等待信号与指定线程跳转能力
 description: |-
   ## 目标
@@ -102,15 +102,10 @@ partial_handoff:
   - AC-4
 last_actor:
   type: agent
-  id: codex-mcp-client:s1591a18f103c07f715ed8
-  display_name: james (codex-mcp-client)
+  id: antigravity-client:sbd0918f24f29f70b8530
+  display_name: james (antigravity-client)
   email: hyhkjiy@163.com
-  client_name: codex-mcp-client
-  session_id: s1591a18f103c07f715ed8
-  client_session:
-    provider: codex
-    id: 01a272c5-2182-7051-91b7-95586834a3f6
-    host_session_id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: mcp_meta
+  client_name: antigravity-client
+  session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:11:44+08:00
-updated_at: 2026-12-14T12:20:20+08:00
+updated_at: 2026-12-18T17:33:34+08:00
