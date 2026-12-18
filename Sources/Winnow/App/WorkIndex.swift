@@ -49,7 +49,8 @@ final class WorkIndex {
   private let terminalHintStoreHome: URL?
   private var pendingRefreshes: [WorkSource: DispatchWorkItem] = [:]
   private let hookProgressGrace: TimeInterval = 2.0
-  private var jevOffline = false
+  private var classifierOffline = false
+  private var classifierUnavailableReason: String?
   private var retryAfter = Date.distantPast
   private let classify: (String) async throws -> Bool
   private let load: @Sendable (WorkSource, Bool) throws -> WorkSourceSnapshot
@@ -59,7 +60,7 @@ final class WorkIndex {
     load: (@Sendable (WorkSource, Bool) throws -> [WorkItem])? = nil,
     loadSnapshot: (@Sendable (WorkSource, Bool) throws -> WorkSourceSnapshot)? = nil,
     classify: @escaping (String) async throws -> Bool = {
-      try await JevClassifier().needsReply($0)
+      try await ReplyClassifier().needsReply($0)
     },
     personalStore: WorkPersonalStore? = nil, now: @escaping () -> Date = Date.init,
     schedulesPersonalRefresh: Bool = true,
@@ -180,23 +181,38 @@ final class WorkIndex {
     refresh()
   }
 
-  var usesJev: Bool { defaults.bool(forKey: "work.useJev") }
+  var usesReplyClassification: Bool {
+    defaults.bool(forKey: SettingsStore.useReplyClassificationKey)
+  }
 
   func enabled(_ source: WorkSource) -> Bool {
     !defaults.bool(forKey: "work.disabled.\(source.rawValue)")
   }
 
-  func toggle(_ source: WorkSource?) {
-    if let source {
-      defaults.set(enabled(source), forKey: "work.disabled.\(source.rawValue)")
-      pendingRefreshes[source]?.cancel()
-      pendingRefreshes.removeValue(forKey: source)
-      let prefix = source.rawValue + "/"
-      hookOverlays = hookOverlays.filter { !$0.key.hasPrefix(prefix) }
-      syntheticItems = syntheticItems.filter { !$0.key.hasPrefix(prefix) }
-    } else {
-      defaults.set(!usesJev, forKey: "work.useJev")
+  func setReplyClassificationEnabled(_ enabled: Bool) {
+    defaults.set(enabled, forKey: SettingsStore.useReplyClassificationKey)
+    let rawBackend = defaults.string(forKey: SettingsStore.replyClassifierBackendKey) ?? ""
+    if !enabled || rawBackend != ReplyClassifierBackend.localGGUF.rawValue {
+      Task { await LocalGGUFClassifier.shared.unload() }
     }
+    resetAndRefresh()
+  }
+
+  func toggle(_ source: WorkSource?) {
+    guard let source else {
+      setReplyClassificationEnabled(!usesReplyClassification)
+      return
+    }
+    defaults.set(enabled(source), forKey: "work.disabled.\(source.rawValue)")
+    pendingRefreshes[source]?.cancel()
+    pendingRefreshes.removeValue(forKey: source)
+    let prefix = source.rawValue + "/"
+    hookOverlays = hookOverlays.filter { !$0.key.hasPrefix(prefix) }
+    syntheticItems = syntheticItems.filter { !$0.key.hasPrefix(prefix) }
+    resetAndRefresh()
+  }
+
+  private func resetAndRefresh() {
     scans.values.forEach { $0.cancel() }
     scans.removeAll()
     scoring?.cancel()
@@ -207,7 +223,8 @@ final class WorkIndex {
     sourceWarnings.removeAll()
     entries.removeAll()
     retryAfter = .distantPast
-    jevOffline = false
+    classifierOffline = false
+    classifierUnavailableReason = nil
     publish()
     refresh()
   }
@@ -346,7 +363,7 @@ final class WorkIndex {
   }
 
   func refresh(sources: Set<WorkSource>? = nil) {
-    let replies = usesJev && retryAfter <= Date()
+    let replies = usesReplyClassification && retryAfter <= Date()
     for source in WorkSource.allCases
     where enabled(source) && scans[source] == nil && (sources == nil || sources!.contains(source)) {
       scans[source] = Task { [weak self, load] in
@@ -373,7 +390,7 @@ final class WorkIndex {
                   && self.eligible($0)
               }
           }
-          if replies && self.usesJev {
+          if replies && self.usesReplyClassification {
             self.pending += items.filter {
               self.eligible($0) && $0.reply != nil && self.classifications[$0.key] == nil
             }
@@ -425,12 +442,19 @@ final class WorkIndex {
               source: item.source,
               items: self.entries[item.source, default: []].map(self.assessed), at: self.now())
           }
-          self.jevOffline = false
+          self.classifierOffline = false
+          self.classifierUnavailableReason = nil
         } catch {
           guard !Task.isCancelled else { return }
-          self.jevOffline = true
+          self.classifierOffline = true
           self.pending.removeAll()
-          self.retryAfter = Date().addingTimeInterval(60)
+          if let classificationError = error as? ReplyClassifier.ClassificationError {
+            self.classifierUnavailableReason = classificationError.shortReason
+            self.retryAfter = Date().addingTimeInterval(classificationError.isPermanent ? 300 : 60)
+          } else {
+            self.classifierUnavailableReason = nil
+            self.retryAfter = Date().addingTimeInterval(60)
+          }
           self.publish()
           return
         }
@@ -554,16 +578,26 @@ final class WorkIndex {
     }
     allItems = WorkItem.unique(items)
     availableItems = allItems.filter { !$0.personalState.defersAction }
-    var warnings = failures.map { "\($0.key.rawValue)（\($0.value)）" }.sorted()
-    if jevOffline { warnings.append("jev") }
+    let warnings = failures.map { "\($0.key.rawValue)（\($0.value)）" }.sorted()
     var messages = warnings.isEmpty ? [] : ["暂不可用 · " + warnings.joined(separator: "、")]
     for source in WorkSource.allCases {
       let notes = sourceWarnings[source] ?? []
       if !notes.isEmpty { messages.append(source.rawValue + " · " + notes.joined(separator: "；")) }
     }
     if !personalStateWarning.isEmpty { messages.append(personalStateWarning) }
+    var infos: [String] = []
+    if classifierOffline {
+      if let reason = classifierUnavailableReason {
+        infos.append("回复推断暂不可用（\(reason)）")
+      } else {
+        infos.append("回复推断暂不可用")
+      }
+    }
     let legacyCount = allItems.filter(\.assigneeLegacyFallback).count
-    let information = legacyCount == 0 ? "" : "Bosun · \(legacyCount) 项按旧任务规则兼容归属"
+    if legacyCount > 0 {
+      infos.append("Bosun · \(legacyCount) 项按旧任务规则兼容归属")
+    }
+    let information = infos.joined(separator: "；")
     let centerChanged =
       allItems.filter { $0.personalState.defersAction } != previousDeferredItems
       || publishedPersonalRecords != personalStore.records

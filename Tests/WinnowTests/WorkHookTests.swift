@@ -259,7 +259,7 @@ final class WorkHookTests: XCTestCase {
 
     let defaultsName = "winnow.hook.test.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: defaultsName)!
-    defaults.set(true, forKey: "work.useJev")
+    defaults.set(true, forKey: SettingsStore.useReplyClassificationKey)
     defer { defaults.removePersistentDomain(forName: defaultsName) }
 
     let baseItem = WorkItem(
@@ -295,7 +295,7 @@ final class WorkHookTests: XCTestCase {
     try index.snooze(initialItem, until: clock.date.addingTimeInterval(3600))
     XCTAssertTrue(index.availableItems.isEmpty)
 
-    // 2. permission.asked overrides to waiting, skips Jev, sets statusReason & hook requestID, supersedes old snooze
+    // 2. permission.asked overrides to waiting, skips reply classification, sets statusReason & hook requestID, supersedes old snooze
     let jevBeforeHook = jevCalls
     index.ingestHookEvent(
       WorkHookEvent(

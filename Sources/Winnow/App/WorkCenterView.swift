@@ -638,7 +638,7 @@ struct WorkCenterView: View {
             .foregroundStyle(.orange)
         }
         if item.status == .possible {
-          Text("Jev 推断")
+          Text("模型推断")
             .font(.caption2)
             .foregroundStyle(.orange)
         }
@@ -717,7 +717,7 @@ struct WorkCenterView: View {
                     .foregroundStyle(.orange)
                 }
                 if item.status == .possible {
-                  Label("Jev · 可能需回复", systemImage: "sparkles")
+                  Label("模型 · 可能需回复", systemImage: "sparkles")
                     .font(.caption)
                     .foregroundStyle(.orange)
                 }

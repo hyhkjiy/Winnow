@@ -92,8 +92,8 @@ Winnow reads local snapshots on launch, on opening search and about every
 Desktop, OpenCode Desktop and Antigravity Desktop. Antigravity reads local
 session metadata, run status and view timestamps, and copies the session title
 when activating the app because Antigravity Desktop does not expose a
-conversation deep link. No source currently reports an explicit request for
-input to Winnow, so `@wait` can only show predictions from the optional jev
+conversation deep link. Explicit permission and input requests come from installed
+hooks, while `@wait` also includes predictions from the optional on-device reply
 classifier. An empty queue does not establish that nobody needs a reply.
 
 Winnow reads your reviews and blocked tasks from the local Bosun ledger.
@@ -114,16 +114,21 @@ item. Sending a link leaves the actual destination unconfirmed. Use **返回原�
 midway or advance past the last item to attempt to return to your starting
 window. Answer and approve requests in the source application.
 
-Local jev classification is off by default. When enabled, Winnow sends up to
-the last 1,500 characters of the latest eligible Codex or OpenCode assistant
-reply from the past day to `http://127.0.0.1:8000/score`. Enable this only
-with a trusted local scorer. The overlay labels predictions as possible
-replies. Service failures leave the original status intact. Winnow does not
-save replies or use a remote fallback.
+Optional reply classification is off by default and can be toggled in
+**Settings → 工作动态** or the **工作动态** menu. When enabled, Winnow passes
+up to the last 1,500 characters of the latest eligible Codex or OpenCode
+assistant reply from the past day to the configured backend: Apple
+`FoundationModels` (macOS 26+ on eligible devices), a user-configured
+OpenAI-compatible `/chat/completions` endpoint (with optional API key stored in
+the macOS Keychain), or the built-in `llama.cpp` GGUF runner (downloading
+`Qwen2.5-0.5B-Instruct` via ModelScope, HF-Mirror, or HuggingFace, or loading a
+local `.gguf` file, with automatic idle unload). The overlay labels predictions
+as possible replies. Classifier unavailability leaves the original status intact
+and does not raise a menu bar warning badge. Winnow does not save reply text.
 
 Run `.build/app/Winnow.app/Contents/MacOS/Winnow --diagnose-work` to check
 all four sources independently of menu settings. This prints counts and diagnostic categories,
-without requesting reply text, calling jev or launching another application.
+without requesting reply text, running reply classification or launching another application.
 
 ## Browser tabs
 

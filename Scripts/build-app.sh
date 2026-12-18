@@ -57,10 +57,31 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-mkdir -p "$staged_app/Contents/MacOS" "$staged_app/Contents/Resources"
+mkdir -p "$staged_app/Contents/MacOS" "$staged_app/Contents/Resources" "$staged_app/Contents/Frameworks"
 cp "$binary_directory/Winnow" "$staged_app/Contents/MacOS/Winnow"
 cp "$project_root/Resources/Info.plist" "$staged_app/Contents/Info.plist"
 cp "$project_root/Resources/Winnow.icns" "$staged_app/Contents/Resources/Winnow.icns"
+
+llama_framework="$binary_directory/llama.framework"
+if [ ! -d "$llama_framework" ]; then
+    llama_framework=$(find "$project_root/.build/artifacts" -path "*/macos-*/llama.framework" -type d 2>/dev/null | head -n 1 || true)
+fi
+if [ -z "$llama_framework" ] || [ ! -d "$llama_framework" ]; then
+    echo "error: llama.framework not found in '$binary_directory' or '.build/artifacts'" >&2
+    exit 1
+fi
+ditto "$llama_framework" "$staged_app/Contents/Frameworks/llama.framework"
+
+if ! otool -l "$staged_app/Contents/MacOS/Winnow" | grep -F "@executable_path/../Frameworks" >/dev/null; then
+    install_name_tool -add_rpath "@executable_path/../Frameworks" "$staged_app/Contents/MacOS/Winnow"
+fi
+
+if [ -d "$staged_app/Contents/Frameworks/llama.framework/Versions/Current" ]; then
+    codesign --force --sign "$signing_identity" \
+        "$staged_app/Contents/Frameworks/llama.framework/Versions/Current"
+fi
+codesign --force --sign "$signing_identity" \
+    "$staged_app/Contents/Frameworks/llama.framework"
 
 codesign \
     --force \

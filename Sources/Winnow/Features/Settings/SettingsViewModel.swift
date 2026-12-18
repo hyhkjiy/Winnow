@@ -23,9 +23,18 @@ final class SettingsViewModel {
   private let importCoordinator: ChromeBookmarkImportCoordinator
   private let hookHome: URL
   private let hookExecutableURL: URL
+  private let replyClassifierAvailabilityProvider: () -> ReplyClassifierAvailability
+  private let apiKeyStore: any ReplyClassifierAPIKeyStoring
+  private let localModelManager: LocalModelManager
   private(set) var isImporting = false
   private(set) var hookStatuses: [HookIntegration: HookIntegrationStatus] = [:]
   private(set) var antigravityDetected = false
+  private(set) var replyClassifierAvailability: ReplyClassifierAvailability = .unavailable
+  var openAIAPIKeyInput = ""
+  private(set) var hasStoredOpenAIAPIKey = false
+  private(set) var isTestingOpenAI = false
+  private(set) var openAITestFeedback: (message: String, isError: Bool)?
+  private(set) var localModelState: LocalModelState = .notDownloaded
 
   var hookLinkPath: String {
     WorkHookInstaller.hookLinkURL(home: hookHome).path
@@ -45,13 +54,21 @@ final class SettingsViewModel {
     permissions: PermissionStatusMonitor,
     hookHome: URL = FileManager.default.homeDirectoryForCurrentUser,
     hookExecutableURL: URL = Bundle.main.executableURL
-      ?? URL(fileURLWithPath: "/Applications/Winnow.app/Contents/MacOS/Winnow")
+      ?? URL(fileURLWithPath: "/Applications/Winnow.app/Contents/MacOS/Winnow"),
+    replyClassifierAvailabilityProvider: @escaping () -> ReplyClassifierAvailability = {
+      ReplyClassifier.currentAvailability()
+    },
+    apiKeyStore: any ReplyClassifierAPIKeyStoring = KeychainReplyClassifierAPIKeyStore.shared,
+    localModelManager: LocalModelManager = LocalModelManager()
   ) {
     self.settings = settings
     self.siteLibrary = siteLibrary
     self.permissions = permissions
     self.hookHome = hookHome
     self.hookExecutableURL = hookExecutableURL
+    self.replyClassifierAvailabilityProvider = replyClassifierAvailabilityProvider
+    self.apiKeyStore = apiKeyStore
+    self.localModelManager = localModelManager
     launchAtLogin = LaunchAtLoginService()
     importCoordinator = ChromeBookmarkImportCoordinator(siteLibrary: siteLibrary)
   }
@@ -60,6 +77,9 @@ final class SettingsViewModel {
     permissions.refresh()
     permissions.refreshBrowserAutomation()
     launchAtLogin.refresh()
+    replyClassifierAvailability = replyClassifierAvailabilityProvider()
+    refreshOpenAIKeyState()
+    refreshLocalModelState()
     refreshHookStatus()
   }
 
@@ -271,6 +291,157 @@ final class SettingsViewModel {
 
   func openBrowserAutomationSettings() {
     permissions.openBrowserAutomationSettings()
+  }
+
+  func openAppleIntelligenceSettings() {
+    if let url = URL(
+      string: "x-apple.systempreferences:com.apple.Siri-Settings.extension"),
+      NSWorkspace.shared.open(url)
+    {
+      return
+    }
+    if let fallback = URL(string: "x-apple.systempreferences:") {
+      NSWorkspace.shared.open(fallback)
+    }
+  }
+
+  func saveOpenAIAPIKey() {
+    do {
+      try apiKeyStore.saveAPIKey(openAIAPIKeyInput)
+      let trimmed = openAIAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+      openAIAPIKeyInput = trimmed
+      hasStoredOpenAIAPIKey = !trimmed.isEmpty
+      openAITestFeedback = nil
+      settings.notifyReplyClassificationChanged()
+    } catch {
+      presentError(title: "无法保存 API Key", error: error)
+    }
+  }
+
+  func clearOpenAIAPIKey() {
+    do {
+      try apiKeyStore.deleteAPIKey()
+      openAIAPIKeyInput = ""
+      hasStoredOpenAIAPIKey = false
+      openAITestFeedback = nil
+      settings.notifyReplyClassificationChanged()
+    } catch {
+      presentError(title: "无法清除 API Key", error: error)
+    }
+  }
+
+  func testOpenAIConnection() {
+    guard !isTestingOpenAI else { return }
+    let trimmedKey = openAIAPIKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmedKey != apiKeyStore.loadAPIKey() {
+      do {
+        try apiKeyStore.saveAPIKey(trimmedKey)
+        openAIAPIKeyInput = trimmedKey
+        hasStoredOpenAIAPIKey = !trimmedKey.isEmpty
+        settings.notifyReplyClassificationChanged()
+      } catch {
+        openAITestFeedback = ("保存 API Key 失败：\(error.localizedDescription)", true)
+        return
+      }
+    }
+
+    isTestingOpenAI = true
+    openAITestFeedback = nil
+    let config = OpenAIReplyClassifier.Configuration(
+      baseURL: settings.replyClassifierOpenAIBaseURL,
+      model: settings.replyClassifierOpenAIModel,
+      apiKey: trimmedKey)
+
+    Task { [weak self] in
+      guard let self else { return }
+      do {
+        let ok = try await OpenAIReplyClassifier(configuration: config).testConnection()
+        self.isTestingOpenAI = false
+        self.openAITestFeedback = ok ? ("连接成功，接口响应正常。", false) : ("接口未返回有效内容。", true)
+      } catch let error as ReplyClassifier.ClassificationError {
+        self.isTestingOpenAI = false
+        self.openAITestFeedback = (error.shortReason, true)
+      } catch {
+        self.isTestingOpenAI = false
+        self.openAITestFeedback = ("连接失败：\(error.localizedDescription)", true)
+      }
+    }
+  }
+
+  func refreshLocalModelState() {
+    localModelState = localModelManager.state(for: settings.replyClassifierLocalModelPath)
+  }
+
+  func downloadLocalModel() {
+    localModelManager.startDownload(from: settings.replyClassifierDownloadSource) {
+      [weak self] state in
+      guard let self else { return }
+      self.localModelState = state
+      if case .ready = state {
+        if !self.settings.replyClassifierLocalModelPath.isEmpty {
+          self.settings.replyClassifierLocalModelPath = ""
+        } else {
+          self.settings.notifyReplyClassificationChanged()
+        }
+      }
+    }
+  }
+
+  func cancelLocalModelDownload() {
+    localModelManager.cancelDownload()
+    refreshLocalModelState()
+  }
+
+  func deleteLocalModel() {
+    Task { await LocalGGUFClassifier.shared.unload() }
+    do {
+      try localModelManager.deleteManagedModel()
+      refreshLocalModelState()
+      settings.notifyReplyClassificationChanged()
+    } catch {
+      presentError(title: "无法删除本地模型", error: error)
+    }
+  }
+
+  func chooseLocalModelFile() {
+    let panel = NSOpenPanel()
+    panel.title = "选择本地 GGUF 模型文件"
+    panel.message = "选择一个适用于文本对话的 .gguf 量化模型文件。"
+    panel.prompt = "选择"
+    panel.canChooseFiles = true
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = false
+    if let ggufType = UTType(filenameExtension: "gguf") {
+      panel.allowedContentTypes = [ggufType]
+    }
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    settings.replyClassifierLocalModelPath = url.path
+    refreshLocalModelState()
+  }
+
+  func resetLocalModelToDefault() {
+    settings.replyClassifierLocalModelPath = ""
+    refreshLocalModelState()
+  }
+
+  func formatByteProgress(received: Int64, total: Int64?) -> String {
+    let formatter = ByteCountFormatter()
+    formatter.allowedUnits = [.useMB, .useGB]
+    formatter.countStyle = .file
+    let receivedText = formatter.string(fromByteCount: received)
+    if let total, total > 0 {
+      let totalText = formatter.string(fromByteCount: total)
+      return "\(receivedText) / \(totalText)"
+    }
+    return receivedText
+  }
+
+  private func refreshOpenAIKeyState() {
+    let stored = apiKeyStore.loadAPIKey()
+    hasStoredOpenAIAPIKey = !stored.isEmpty
+    if openAIAPIKeyInput.isEmpty && !stored.isEmpty {
+      openAIAPIKeyInput = stored
+    }
   }
 
   private func pickChromeDirectory() -> URL? {

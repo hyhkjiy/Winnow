@@ -126,13 +126,15 @@ final class WorkSearchTests: XCTestCase {
             status: .unread, updated: Date(), reply: "请确认")
         ]
       },
-      classify: { _ in throw URLError(.cannotConnectToHost) })
+      classify: { _ in throw ReplyClassifier.ClassificationError.localModelMissing })
     index.toggle(nil)
     try await eventually {
-      outline.numberOfRows == 1
-        && controller.view.subviews.compactMap { $0 as? NSTextField }
-          .contains { !$0.isHidden && $0.stringValue.contains("jev") }
+      outline.numberOfRows == 1 && session.workWarning.contains("回复推断")
+        && session.workWarning.contains("未下载本地模型")
     }
+    XCTAssertTrue(session.workAlert.isEmpty)
+    XCTAssertFalse(
+      WorkMenuSummary(items: session.workItems, warning: session.workAlert).badge.contains("⚠"))
     session.updateQuery("@next")
     try await eventually { outline.numberOfRows == 2 }
     let node = try XCTUnwrap(session.selectedNode)

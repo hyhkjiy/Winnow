@@ -129,6 +129,71 @@ final class SettingsStoreTests: XCTestCase {
     XCTAssertNotNil(text.usingColorSpace(.sRGB))
   }
 
+  func testReplyClassificationPersistsAndNotifiesOnlyOnChange() throws {
+    try withDefaults { defaults in
+      let settings = SettingsStore(defaults: defaults)
+      XCTAssertFalse(settings.isReplyClassificationEnabled)
+
+      var notificationCount = 0
+      let token = NotificationCenter.default.addObserver(
+        forName: SettingsStore.replyClassificationDidChangeNotification,
+        object: settings,
+        queue: nil
+      ) { _ in
+        notificationCount += 1
+      }
+      defer { NotificationCenter.default.removeObserver(token) }
+
+      settings.isReplyClassificationEnabled = false
+      XCTAssertEqual(notificationCount, 0)
+
+      settings.isReplyClassificationEnabled = true
+      XCTAssertTrue(defaults.bool(forKey: SettingsStore.useReplyClassificationKey))
+      XCTAssertEqual(notificationCount, 1)
+
+      settings.isReplyClassificationEnabled = true
+      XCTAssertEqual(notificationCount, 1)
+
+      let restored = SettingsStore(defaults: defaults)
+      XCTAssertTrue(restored.isReplyClassificationEnabled)
+    }
+  }
+
+  func testReplyClassifierBackendOptionsPersistAndNotify() throws {
+    try withDefaults { defaults in
+      let settings = SettingsStore(defaults: defaults)
+      XCTAssertEqual(settings.replyClassifierBackend, .foundationModels)
+      XCTAssertEqual(settings.replyClassifierOpenAIBaseURL, SettingsStore.defaultOpenAIBaseURL)
+      XCTAssertEqual(settings.replyClassifierOpenAIModel, "")
+      XCTAssertEqual(settings.replyClassifierDownloadSource, .modelScope)
+      XCTAssertEqual(settings.replyClassifierLocalModelPath, "")
+
+      var notificationCount = 0
+      let token = NotificationCenter.default.addObserver(
+        forName: SettingsStore.replyClassificationDidChangeNotification,
+        object: settings,
+        queue: nil
+      ) { _ in
+        notificationCount += 1
+      }
+      defer { NotificationCenter.default.removeObserver(token) }
+
+      settings.replyClassifierBackend = .openAICompatible
+      settings.replyClassifierOpenAIBaseURL = "https://api.example.com/v1"
+      settings.replyClassifierOpenAIModel = "qwen2.5:0.5b"
+      settings.replyClassifierDownloadSource = .hfMirror
+      settings.replyClassifierLocalModelPath = "/tmp/model.gguf"
+      XCTAssertEqual(notificationCount, 5)
+
+      let restored = SettingsStore(defaults: defaults)
+      XCTAssertEqual(restored.replyClassifierBackend, .openAICompatible)
+      XCTAssertEqual(restored.replyClassifierOpenAIBaseURL, "https://api.example.com/v1")
+      XCTAssertEqual(restored.replyClassifierOpenAIModel, "qwen2.5:0.5b")
+      XCTAssertEqual(restored.replyClassifierDownloadSource, .hfMirror)
+      XCTAssertEqual(restored.replyClassifierLocalModelPath, "/tmp/model.gguf")
+    }
+  }
+
   private func withDefaults(_ body: (UserDefaults) -> Void) throws {
     let suiteName = "WinnowTests.SettingsStore.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

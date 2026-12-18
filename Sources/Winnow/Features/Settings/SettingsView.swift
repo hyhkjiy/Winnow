@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
   @Bindable var settings: SettingsStore
-  var model: SettingsViewModel
+  @Bindable var model: SettingsViewModel
 
   var body: some View {
     TabView {
@@ -179,6 +179,148 @@ struct SettingsView: View {
   private var integrationsTab: some View {
     Form {
       Section {
+        Toggle(
+          "用模型推断是否需要回复",
+          isOn: $settings.isReplyClassificationEnabled
+        )
+        Picker("推断方式", selection: $settings.replyClassifierBackend) {
+          ForEach(ReplyClassifierBackend.allCases) { backend in
+            Text(backend.displayName).tag(backend)
+          }
+        }
+        switch settings.replyClassifierBackend {
+        case .foundationModels:
+          HookStatusRow(
+            title: "Apple FoundationModels",
+            detail: model.replyClassifierAvailability.detail,
+            symbol: replyClassifierSymbol,
+            symbolColor: replyClassifierColor,
+            badge: model.replyClassifierAvailability.badge,
+            badgeColor: replyClassifierColor
+          )
+          if model.replyClassifierAvailability == .appleIntelligenceNotEnabled {
+            Button("打开系统设置…") {
+              model.openAppleIntelligenceSettings()
+            }
+          }
+
+        case .openAICompatible:
+          TextField(
+            "Base URL",
+            text: $settings.replyClassifierOpenAIBaseURL,
+            prompt: Text("http://127.0.0.1:11434/v1")
+          )
+          TextField(
+            "模型名称",
+            text: $settings.replyClassifierOpenAIModel,
+            prompt: Text("例如 qwen2.5:0.5b 或 gpt-4o-mini")
+          )
+          HStack(spacing: 8) {
+            SecureField(
+              "API Key（可选）",
+              text: $model.openAIAPIKeyInput,
+              prompt: Text(model.hasStoredOpenAIAPIKey ? "已保存在钥匙串" : "本地服务通常可留空")
+            )
+            Button("保存") {
+              model.saveOpenAIAPIKey()
+            }
+            if model.hasStoredOpenAIAPIKey {
+              Button("清除") {
+                model.clearOpenAIAPIKey()
+              }
+            }
+          }
+          HStack(spacing: 10) {
+            Button("测试连接") {
+              model.testOpenAIConnection()
+            }
+            .disabled(model.isTestingOpenAI)
+            if model.isTestingOpenAI {
+              ProgressView()
+                .controlSize(.small)
+            }
+            if let feedback = model.openAITestFeedback {
+              Text(feedback.message)
+                .font(.callout)
+                .foregroundStyle(feedback.isError ? .red : .green)
+                .lineLimit(2)
+            }
+          }
+
+        case .localGGUF:
+          HookStatusRow(
+            title: localModelTitle,
+            detail: localModelDetail,
+            symbol: localModelSymbol,
+            symbolColor: localModelColor,
+            badge: localModelBadge,
+            badgeColor: localModelColor
+          )
+          Picker("下载源", selection: $settings.replyClassifierDownloadSource) {
+            ForEach(LocalModelDownloadSource.allCases) { source in
+              Text(source.displayName).tag(source)
+            }
+          }
+          switch model.localModelState {
+          case .downloading(let progress, let received, let total):
+            VStack(alignment: .leading, spacing: 6) {
+              ProgressView(value: progress)
+              HStack {
+                Text(model.formatByteProgress(received: received, total: total))
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                Spacer()
+                Button("取消") {
+                  model.cancelLocalModelDownload()
+                }
+              }
+            }
+          case .verifying:
+            HStack(spacing: 8) {
+              ProgressView()
+                .controlSize(.small)
+              Text("正在校验 SHA-256…")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
+          case .notDownloaded, .failed:
+            HStack(spacing: 8) {
+              Button("下载模型（约 469 MB）") {
+                model.downloadLocalModel()
+              }
+              Button("选择本地 .gguf…") {
+                model.chooseLocalModelFile()
+              }
+              if !settings.replyClassifierLocalModelPath.isEmpty {
+                Button("恢复默认模型") {
+                  model.resetLocalModelToDefault()
+                }
+              }
+            }
+          case .ready(_, _, let isCustom):
+            HStack(spacing: 8) {
+              Button("选择本地 .gguf…") {
+                model.chooseLocalModelFile()
+              }
+              if isCustom {
+                Button("恢复默认模型") {
+                  model.resetLocalModelToDefault()
+                }
+              } else {
+                Button("删除已下载模型", role: .destructive) {
+                  model.deleteLocalModel()
+                }
+              }
+            }
+          }
+        }
+      } header: {
+        Text("回复推断")
+      } footer: {
+        Text(replyClassifierFooter)
+      }
+
+      Section {
         ForEach(WorkSource.allCases, id: \.self) { source in
           HStack(spacing: 12) {
             WorkSourceBadge(
@@ -257,6 +399,84 @@ struct SettingsView: View {
     .formStyle(.grouped)
     .onAppear {
       model.refresh()
+    }
+  }
+
+  private var replyClassifierSymbol: String {
+    switch model.replyClassifierAvailability {
+    case .available: "checkmark.circle.fill"
+    case .unsupportedOS, .deviceNotEligible: "minus.circle.fill"
+    case .modelNotReady: "arrow.down.circle.fill"
+    case .appleIntelligenceNotEnabled, .unavailable: "exclamationmark.triangle.fill"
+    }
+  }
+
+  private var replyClassifierColor: Color {
+    switch model.replyClassifierAvailability {
+    case .available: .green
+    case .unsupportedOS, .deviceNotEligible: .secondary
+    case .modelNotReady, .appleIntelligenceNotEnabled, .unavailable: .orange
+    }
+  }
+
+  private var replyClassifierFooter: String {
+    switch settings.replyClassifierBackend {
+    case .foundationModels:
+      "默认关闭。开启后，仅对最近一天内已结束或未读的 Codex、OpenCode 助手末条回复（末尾最多 1500 字符）使用 macOS 内置 Apple FoundationModels 在本机推断，不联网、不保存回复正文。"
+    case .openAICompatible:
+      "默认关闭。开启后，仅将最近一天内已结束或未读的 Codex、OpenCode 助手末条回复（末尾最多 1500 字符）发送至你配置的 OpenAI 兼容 /chat/completions 接口；API Key 保存在 macOS 钥匙串中，不保存回复正文。"
+    case .localGGUF:
+      "默认关闭。开启后，使用本机内置 llama.cpp 推理引擎（空闲 3 分钟自动释放内存）离线推断最近一天内 Codex、OpenCode 助手末条回复（末尾最多 1500 字符），不联网、不保存回复正文。"
+    }
+  }
+
+  private var localModelTitle: String {
+    if case .ready(let url, _, true) = model.localModelState {
+      return url.lastPathComponent
+    }
+    return LocalModelSpec.default.name
+  }
+
+  private var localModelDetail: String {
+    switch model.localModelState {
+    case .notDownloaded:
+      "尚未下载。点击下方按钮将从所选镜像下载约 469 MB 的 GGUF 模型并校验 SHA-256。"
+    case .downloading:
+      "正在从 \(settings.replyClassifierDownloadSource.displayName) 下载模型文件…"
+    case .verifying:
+      "下载完成，正在验证 SHA-256 完整性…"
+    case .ready(let url, let fileSize, let isCustom):
+      "\(isCustom ? "自定义文件" : "已就绪")（\(ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file))）：\(url.path)"
+    case .failed(let message):
+      message
+    }
+  }
+
+  private var localModelSymbol: String {
+    switch model.localModelState {
+    case .notDownloaded: "arrow.down.circle"
+    case .downloading, .verifying: "arrow.down.circle.fill"
+    case .ready: "checkmark.circle.fill"
+    case .failed: "exclamationmark.triangle.fill"
+    }
+  }
+
+  private var localModelColor: Color {
+    switch model.localModelState {
+    case .notDownloaded: .secondary
+    case .downloading, .verifying: .accentColor
+    case .ready: .green
+    case .failed: .orange
+    }
+  }
+
+  private var localModelBadge: String {
+    switch model.localModelState {
+    case .notDownloaded: "未下载"
+    case .downloading: "下载中"
+    case .verifying: "校验中"
+    case .ready(_, _, let isCustom): isCustom ? "自定义" : "已就绪"
+    case .failed: "失败"
     }
   }
 

@@ -7,6 +7,8 @@ final class WorkNavigation: NSObject {
   var onSummary: ((WorkMenuSummary) -> Void)?
   private var sectionItems: [WorkCenterSection: NSMenuItem] = [:]
   private let coverageItem = NSMenuItem()
+  private var replyClassificationItem: NSMenuItem?
+  private var replyClassificationObserver: NSObjectProtocol?
   private let environment: AppEnvironment
   private let index: WorkIndex
   private let nextKey = GlobalHotKeyManager(identifier: 2)
@@ -50,6 +52,20 @@ final class WorkNavigation: NSObject {
     overlay.onShowWork = { [weak self] in self?.index.refresh() }
     overlay.onOpenWork = { [weak self] work in self?.open(work) }
     nextKey.onPressed = { [weak self] in self?.next() }
+    replyClassificationObserver = NotificationCenter.default.addObserver(
+      forName: SettingsStore.replyClassificationDidChangeNotification,
+      object: environment.settingsStore,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self else { return }
+        let enabled = self.environment.settingsStore.isReplyClassificationEnabled
+        self.replyClassificationItem?.state = enabled ? .on : .off
+        self.index.setReplyClassificationEnabled(enabled)
+        self.updateCenter()
+        self.flow.resetSkipped()
+      }
+    }
     configureMenu()
     let home = FileManager.default.homeDirectoryForCurrentUser
     let hookWatcher = WorkHookWatcher(
@@ -116,6 +132,10 @@ final class WorkNavigation: NSObject {
     fileWatcher = nil
     windowsObserver?.cancel()
     windowsObserver = nil
+    if let replyClassificationObserver {
+      NotificationCenter.default.removeObserver(replyClassificationObserver)
+      self.replyClassificationObserver = nil
+    }
     nextKey.unregister()
     notice.close()
   }
@@ -149,10 +169,13 @@ final class WorkNavigation: NSObject {
       item.state = index.enabled(source) ? .on : .off
     }
     menu.addItem(.separator())
-    let jev = menu.addItem(
-      withTitle: "用本机 jev 判断是否需要回复", action: #selector(toggleSource(_:)), keyEquivalent: "")
-    jev.toolTip = "最近一天的 Codex、OpenCode 助手末条回复末尾最多 1500 字符，仅发送至 127.0.0.1:8000。"
-    jev.state = index.usesJev ? .on : .off
+    let replyItem = menu.addItem(
+      withTitle: "用模型推断是否需要回复", action: #selector(toggleReplyClassification),
+      keyEquivalent: "")
+    replyItem.toolTip =
+      "最近一天的 Codex、OpenCode 助手末条回复末尾最多 1500 字符；可在“设置 → 工作动态”中切换推断方式。"
+    replyItem.state = environment.settingsStore.isReplyClassificationEnabled ? .on : .off
+    replyClassificationItem = replyItem
     for item in menu.items { item.target = self }
     updateSummary()
   }
@@ -198,10 +221,16 @@ final class WorkNavigation: NSObject {
     configureMenu()
   }
 
+  @objc private func toggleReplyClassification() {
+    environment.settingsStore.isReplyClassificationEnabled.toggle()
+  }
+
   @objc private func toggleSource(_ sender: NSMenuItem) {
-    let source = (sender.representedObject as? String).flatMap(WorkSource.init(rawValue:))
+    guard let raw = sender.representedObject as? String,
+      let source = WorkSource(rawValue: raw)
+    else { return }
     index.toggle(source)
-    sender.state = (source.map(index.enabled) ?? index.usesJev) ? .on : .off
+    sender.state = index.enabled(source) ? .on : .off
     updateCenter()
     flow.resetSkipped()
   }

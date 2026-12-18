@@ -1017,7 +1017,7 @@ final class SearchPanelViewController: NSViewController,
       if work.source == .bosun, let taskID = work.id.split(separator: ":").last {
         details.append(String(taskID))
       }
-      if work.status == .possible { details.append("jev 推测") }
+      if work.status == .possible { details.append("模型推测") }
       details += work.workspaces
       details.append(work.updated.formatted(.relative(presentation: .named)))
       details.append(
