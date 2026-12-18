@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-zpck
-version: 10
+version: 11
 contract_version: 1
-last_transaction_id: winnow-followup-20261218-zpck-ac4
+last_transaction_id: winnow-followup-20261218-zpck-done
 depends_on:
 - T-261214-jx0-52ga
 title: 在菜单栏安静提示明确待处理数量与来源异常
@@ -16,7 +16,7 @@ description: |-
   - 由工作中心与菜单栏共享当前待处理集合和资源身份。主计数只纳入明确需要本人答复、授权或干预的事项，每项计一次。待验收、可能需回复、未读和运行中在菜单分别汇总。
   - 复用后台刷新，展示启用来源异常和覆盖受限，提供查看对应视图、处理下一个、返回原窗口入口。保留原菜单操作。
   - 默认安静更新，避免抢焦点、弹系统通知或额外采集会话正文。
-status: in_review
+status: done
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -49,6 +49,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-zpck
   merge_commit: 78e6e226bcb708875b5bf974743881bd7d78da89
   pushed_commit: 78e6e226bcb708875b5bf974743881bd7d78da89
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 0e9f27e7fc9e 追溯
   change_manifest:
     base_commit: 573f59ccd93196003879fd0633b5a9daf0ddcc47
     head_commit: 78e6e226bcb708875b5bf974743881bd7d78da89
@@ -149,4 +152,4 @@ last_actor:
   client_name: antigravity-client
   session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:10:47+08:00
-updated_at: 2026-12-18T17:32:57+08:00
+updated_at: 2026-12-18T17:33:23+08:00
