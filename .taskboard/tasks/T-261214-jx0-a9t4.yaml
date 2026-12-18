@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-a9t4
-version: 4
+version: 5
 contract_version: 1
-last_transaction_id: 78d82bf70e4a42a4bad4ae82150f096f
+last_transaction_id: winnow-followup-20261218-a9t4-comment
 depends_on:
 - T-261214-jx0-zpck
 - T-261214-jx0-h6q6
@@ -100,14 +100,10 @@ partial_handoff:
   - AC-4
 last_actor:
   type: agent
-  id: codex:se44618f105b19bc58d00
-  display_name: james (codex)
+  id: antigravity-client:sbd0918f24f29f70b8530
+  display_name: james (antigravity-client)
   email: hyhkjiy@163.com
-  client_name: codex
-  session_id: se44618f105b19bc58d00
-  client_session:
-    provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: client_env
+  client_name: antigravity-client
+  session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:14:29+08:00
-updated_at: 2026-12-14T12:53:15+08:00
+updated_at: 2026-12-18T17:33:34+08:00
