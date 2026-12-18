@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-52ga
-version: 8
+version: 9
 contract_version: 1
-last_transaction_id: winnow-followup-20261218-52ga-ac1
+last_transaction_id: winnow-followup-20261218-52ga-ac3
 depends_on:
 - T-261214-jx0-p1bd
 title: 用独立工作中心持续浏览、筛选并定位跨项目工作
@@ -40,6 +40,7 @@ acceptance:
 - id: AC-3
   text: 列表选中只更新详情，显式进入才导航。仅可启动应用的目标预先标明限制，窄窗口从详情返回可见原行。
   evidence_required: true
+  checked: true
 - id: AC-4
   text: 模拟后台新增、重排、删除选中项，核对选择与详情身份一致。原项尚在时保持焦点，消失时选相邻项或清空详情。
   evidence_required: true
@@ -93,4 +94,4 @@ last_actor:
   client_name: antigravity-client
   session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:09:54+08:00
-updated_at: 2026-12-18T17:32:46+08:00
+updated_at: 2026-12-18T17:32:58+08:00
