@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "transaction_id": "winnow-followup-20261218-zpck-ac4",
+  "task_id": "T-261214-jx0-zpck",
+  "operation": "task_check_done",
+  "actor": {
+    "type": "agent",
+    "id": "antigravity-client:sbd0918f24f29f70b8530",
+    "display_name": "james (antigravity-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "antigravity-client",
+    "session_id": "sbd0918f24f29f70b8530"
+  },
+  "occurred_at": "2026-12-18T17:32:57+08:00",
+  "note": "勾选验收项 AC-4",
+  "before_version": 9,
+  "after_version": 10,
+  "changes": {
+    "acceptance": {
+      "before": [
+        {
+          "id": "AC-1",
+          "text": "注入两条明确请求、一条同时未读且需干预的事项和各类普通动态，菜单栏主计数为 3。点击各类汇总，逐项核对工作中心匹配的 ID 集合。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "连续刷新、重复事件、请求解除及可处理集合移除一项时，主计数跟随去重结果，清空后恢复常态。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "模拟零条结果且单源读取失败，菜单可见故障来源和范围；恢复后警示消失，主动关闭来源不报故障。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-4",
+          "text": "在另一应用输入中文时触发状态更新，焦点和组词保持。实测原搜索入口、处理下一项和返回操作仍可用。",
+          "evidence_required": true
+        }
+      ],
+      "after": [
+        {
+          "id": "AC-1",
+          "text": "注入两条明确请求、一条同时未读且需干预的事项和各类普通动态，菜单栏主计数为 3。点击各类汇总，逐项核对工作中心匹配的 ID 集合。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-2",
+          "text": "连续刷新、重复事件、请求解除及可处理集合移除一项时，主计数跟随去重结果，清空后恢复常态。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-3",
+          "text": "模拟零条结果且单源读取失败，菜单可见故障来源和范围；恢复后警示消失，主动关闭来源不报故障。",
+          "evidence_required": true,
+          "checked": true
+        },
+        {
+          "id": "AC-4",
+          "text": "在另一应用输入中文时触发状态更新，焦点和组词保持。实测原搜索入口、处理下一项和返回操作仍可用。",
+          "evidence_required": true,
+          "checked": true
+        }
+      ]
+    },
+    "review": {
+      "acceptance_id": "AC-4",
+      "result": "passed",
+      "review_version": 4,
+      "evidence": {
+        "acceptance_id": "AC-4",
+        "summary": "含追加修正 78e6e22 已合入 origin/main，剩余外部应用输入法手工复验项经用户 2026-12-18 确认接受结项",
+        "command": "git merge-base --is-ancestor 78e6e226bcb708875b5bf974743881bd7d78da89 origin/main && task_verify_delivery",
+        "result": "原合入提交 8a73e14 及追加修正提交 78e6e22 已通过自动化测试与签名并合入 origin/main；剩余需外部应用中文输入法组词时焦点保持及原入口手工复验条款经用户在 2026-12-18 明确确认接受/豁免并推进结项（本次未补做真机交互实测）。",
+        "commit": "78e6e226bcb708875b5bf974743881bd7d78da89",
+        "observed_at": "2026-12-18T17:31:00+08:00"
+      }
+    }
+  },
+  "body": "{\"acceptance_id\":\"AC-4\",\"summary\":\"含追加修正 78e6e22 已合入 origin/main，剩余外部应用输入法手工复验项经用户 2026-12-18 确认接受结项\",\"command\":\"git merge-base --is-ancestor 78e6e226bcb708875b5bf974743881bd7d78da89 origin/main && task_verify_delivery\",\"result\":\"原合入提交 8a73e14 及追加修正提交 78e6e22 已通过自动化测试与签名并合入 origin/main；剩余需外部应用中文输入法组词时焦点保持及原入口手工复验条款经用户在 2026-12-18 明确确认接受/豁免并推进结项（本次未补做真机交互实测）。\",\"commit\":\"78e6e226bcb708875b5bf974743881bd7d78da89\",\"observed_at\":\"2026-12-18T17:31:00+08:00\"}"
+}
