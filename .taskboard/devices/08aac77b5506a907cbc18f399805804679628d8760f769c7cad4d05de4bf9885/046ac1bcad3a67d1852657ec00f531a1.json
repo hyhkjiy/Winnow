@@ -23,12 +23,12 @@
     {
       "client": "Antigravity",
       "configuration": "已配置",
-      "connected": "2026-12-18T07:48:09.573876+00:00"
+      "connected": "2026-12-18T08:09:45.617791+00:00"
     },
     {
       "client": "OpenCode",
       "configuration": "已配置",
-      "connected": "2026-12-18T07:48:02.612973+00:00"
+      "connected": "2026-12-18T08:09:45.349239+00:00"
     }
   ],
   "task_agents": [],
@@ -79,6 +79,7 @@
     "android_sdk",
     "git",
     "java",
+    "node",
     "python3"
   ],
   "persona": "适合macOS开发与调试",
@@ -87,8 +88,8 @@
   "active_load": {
     "active_count": 0
   },
-  "last_seen_at": "2026-12-18T07:48:22.742321+00:00",
+  "last_seen_at": "2026-12-18T08:10:00.141480+00:00",
   "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
   "short_code": "jx0",
-  "updated": "2026-12-18T07:48:22.814334+00:00"
+  "updated": "2026-12-18T08:10:00.217036+00:00"
 }
