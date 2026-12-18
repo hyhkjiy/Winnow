@@ -8,7 +8,7 @@
     {
       "client": "Codex",
       "configuration": "已配置",
-      "connected": "2026-12-18T02:02:59.848216+00:00"
+      "connected": "2026-12-18T05:36:22.535628+00:00"
     },
     {
       "client": "Claude Code",
@@ -23,12 +23,12 @@
     {
       "client": "Antigravity",
       "configuration": "已配置",
-      "connected": "2026-12-18T02:27:59.300850+00:00"
+      "connected": "2026-12-18T07:22:34.614657+00:00"
     },
     {
       "client": "OpenCode",
       "configuration": "已配置",
-      "connected": "2026-12-18T02:28:04.205055+00:00"
+      "connected": "2026-12-18T07:22:40.403047+00:00"
     }
   ],
   "task_agents": [],
@@ -80,8 +80,6 @@
     "cargo",
     "cua_driver",
     "git",
-    "gui_accessibility",
-    "gui_screen_capture",
     "java",
     "node",
     "python3",
@@ -93,8 +91,8 @@
   "active_load": {
     "active_count": 0
   },
-  "last_seen_at": "2026-12-18T02:28:19.937062+00:00",
+  "last_seen_at": "2026-12-18T07:22:54.011302+00:00",
   "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
   "short_code": "jx0",
-  "updated": "2026-12-18T02:28:20.018631+00:00"
+  "updated": "2026-12-18T07:22:54.082367+00:00"
 }
