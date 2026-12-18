@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-p1bd
-version: 8
+version: 9
 contract_version: 1
-last_transaction_id: 18319b1635874089914f7bb944ad5ddb
+last_transaction_id: winnow-followup-20261218-p1bd-ac4
 depends_on:
 - T-261214-jx0-z1pr
 title: 让全局弹窗首屏回到最近使用，按资源范围搜索
@@ -47,6 +47,7 @@ acceptance:
 - id: AC-4
   text: 在 macOS 双屏实测 ⌘1/2/3 仍分别选择全部、窗口、网站。Tab、Shift+Tab、方向键、中文组词和 Ctrl+Q 的适用对象符合原行为，后台插入结果时回车仍作用于原选中对象。
   evidence_required: true
+  checked: true
 - id: AC-5
   text: 模拟窗口权限缺失且有工作结果，用户能看见窗口权限提示并操作可用来源。全部工作源关闭后窗口、标签页和网站仍可搜索。
   evidence_required: true
@@ -80,14 +81,10 @@ delivery:
   updated_at: 2026-12-14T12:26:04+08:00
 last_actor:
   type: agent
-  id: codex:s321118f1055210538240
-  display_name: james (codex)
+  id: antigravity-client:sbd0918f24f29f70b8530
+  display_name: james (antigravity-client)
   email: hyhkjiy@163.com
-  client_name: codex
-  session_id: s321118f1055210538240
-  client_session:
-    provider: codex
-    id: 01a272b0-b630-79b3-b9aa-22f0d9876257
-    source: client_env
+  client_name: antigravity-client
+  session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:09:25+08:00
-updated_at: 2026-12-14T12:46:17+08:00
+updated_at: 2026-12-18T17:32:45+08:00
