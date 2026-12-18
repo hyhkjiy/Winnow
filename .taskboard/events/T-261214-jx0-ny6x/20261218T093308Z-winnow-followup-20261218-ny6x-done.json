@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "transaction_id": "winnow-followup-20261218-ny6x-done",
+  "task_id": "T-261214-jx0-ny6x",
+  "operation": "task_transition",
+  "actor": {
+    "type": "agent",
+    "id": "antigravity-client:sbd0918f24f29f70b8530",
+    "display_name": "james (antigravity-client)",
+    "email": "hyhkjiy@163.com",
+    "client_name": "antigravity-client",
+    "session_id": "sbd0918f24f29f70b8530"
+  },
+  "occurred_at": "2026-12-18T17:33:08+08:00",
+  "note": "远端交付已核验通过，剩余手工 AC 已按用户 2026-12-18 确认接受并结项。",
+  "before_version": 7,
+  "after_version": 8,
+  "changes": {
+    "status": {
+      "before": "in_review",
+      "after": "done"
+    },
+    "delivery": {
+      "before": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-ny6x",
+        "merge_commit": "8905090ec78302b0bebadcc68f40342610f29c51",
+        "pushed_commit": "8905090ec78302b0bebadcc68f40342610f29c51",
+        "change_manifest": {
+          "base_commit": "2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f",
+          "head_commit": "7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkAssociationView.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Features/Search/WorkAssociationSearch.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunSessionReferences.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/WorkAssociationWorkspace.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkAssociationTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5",
+              "subject": "feat(work): 按显式标识关联任务历史会话"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:48:23+08:00"
+      },
+      "after": {
+        "status": "pushed",
+        "worktree_branch": "task/t-261214-jx0-ny6x",
+        "merge_commit": "8905090ec78302b0bebadcc68f40342610f29c51",
+        "pushed_commit": "8905090ec78302b0bebadcc68f40342610f29c51",
+        "verification": {
+          "state": "verified",
+          "detail": "已核实合并与推送提交均可从远端目标分支 main 的 0e9f27e7fc9e 追溯"
+        },
+        "change_manifest": {
+          "base_commit": "2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f",
+          "head_commit": "7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5",
+          "changed_files": [
+            {
+              "status": "A",
+              "path": "Sources/Winnow/App/WorkAssociationView.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/App/WorkCenterView.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Features/Search/WorkAssociationSearch.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunSessionReferences.swift"
+            },
+            {
+              "status": "M",
+              "path": "Sources/Winnow/Infrastructure/Work/BosunWorkSource.swift"
+            },
+            {
+              "status": "A",
+              "path": "Sources/Winnow/Infrastructure/Work/WorkAssociationWorkspace.swift"
+            },
+            {
+              "status": "A",
+              "path": "Tests/WinnowTests/WorkAssociationTests.swift"
+            }
+          ],
+          "ignored_build_cache": [
+            ".build/"
+          ],
+          "commits": [
+            {
+              "oid": "7dcfaef6cb3146dbc4d287e0b02c152be63f7ee5",
+              "subject": "feat(work): 按显式标识关联任务历史会话"
+            }
+          ]
+        },
+        "updated_at": "2026-12-14T12:48:23+08:00"
+      }
+    }
+  }
+}
