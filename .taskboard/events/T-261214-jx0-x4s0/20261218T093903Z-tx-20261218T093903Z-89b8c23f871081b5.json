@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "transaction_id": "tx-20261218T093903Z-89b8c23f871081b5",
+  "task_id": "T-261214-jx0-x4s0",
+  "operation": "task_transition",
+  "actor": {
+    "type": "human",
+    "id": "hyhkjiy@163.com",
+    "display_name": "james",
+    "email": "hyhkjiy@163.com"
+  },
+  "occurred_at": "2026-12-18T17:39:03+08:00",
+  "note": "从任务详情状态选择移入已完成",
+  "before_version": 10,
+  "after_version": 11,
+  "changes": {
+    "status": {
+      "before": "in_review",
+      "after": "done"
+    },
+    "desktop_transition": {
+      "worktree_preparation_failed": false,
+      "completion": {
+        "confirmed": false,
+        "requires_git_delivery": false,
+        "issues": [],
+        "delivery_verification": null,
+        "local_task_tip": null,
+        "execution": {
+          "state": "not_checked"
+        },
+        "worktree_policy": "none"
+      }
+    }
+  }
+}
