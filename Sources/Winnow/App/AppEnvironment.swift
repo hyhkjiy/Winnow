@@ -49,10 +49,12 @@ final class AppEnvironment {
   static func live() -> AppEnvironment {
     let permissionClient = AccessibilityPermissionClient()
     let screenCapturePermissionClient = ScreenCapturePermissionClient()
+    let browserAutomationPermissionClient = BrowserAutomationPermissionClient()
     let settingsStore = SettingsStore()
     let permissionStatus = PermissionStatusMonitor(
       accessibilityClient: permissionClient,
-      screenCaptureClient: screenCapturePermissionClient
+      screenCaptureClient: screenCapturePermissionClient,
+      browserAutomationClient: browserAutomationPermissionClient
     )
     let searchSession = SearchSession()
     let siteLibrary = SiteLibrary(settings: settingsStore)
