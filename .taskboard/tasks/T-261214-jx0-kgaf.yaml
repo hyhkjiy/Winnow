@@ -1,8 +1,8 @@
 schema_version: 1
 id: T-261214-jx0-kgaf
-version: 8
+version: 9
 contract_version: 1
-last_transaction_id: winnow-followup-20261218-kgaf-ac3
+last_transaction_id: winnow-followup-20261218-kgaf-done
 depends_on:
 - T-261214-jx0-52ga
 title: 连续处理时跳过无法直达的目标并返回出发窗口
@@ -20,7 +20,7 @@ description: |-
   - 记录本批出发窗口与已跳过的请求版本。支持中途返回，批次结束清理本轮记录。新请求可再次入队。
   - 对可直达、仅可打开应用、失败或定位未确认给出不同反馈。保留可复制的目标线索，实际解除以来源为准。
   - 返回前核验原窗口身份。注意同应用多窗口、已关闭、跨屏和连续按键。
-status: in_review
+status: done
 priority: normal
 assignee:
   display_name: james (codex-mcp-client)
@@ -53,6 +53,9 @@ delivery:
   worktree_branch: task/t-261214-jx0-kgaf
   merge_commit: 2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f
   pushed_commit: 2d6a9bd9a7bd5f14eb094b6da4f5a08c7b5ecf0f
+  verification:
+    state: verified
+    detail: 已核实合并与推送提交均可从远端目标分支 main 的 0e9f27e7fc9e 追溯
   change_manifest:
     base_commit: 573f59ccd93196003879fd0633b5a9daf0ddcc47
     head_commit: f012940588cdb5000841a90e20a10b98f33b1955
@@ -125,4 +128,4 @@ last_actor:
   client_name: antigravity-client
   session_id: sbd0918f24f29f70b8530
 created_at: 2026-12-14T12:11:13+08:00
-updated_at: 2026-12-18T17:32:46+08:00
+updated_at: 2026-12-18T17:33:03+08:00
