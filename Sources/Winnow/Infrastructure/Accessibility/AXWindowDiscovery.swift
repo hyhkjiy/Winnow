@@ -345,6 +345,7 @@ final class AXWindowDiscovery: WindowDiscovering, @unchecked Sendable {
   ) -> [pid_t: PIDScanOutcome] {
     let accumulator = PIDScanAccumulator()
     let group = DispatchGroup()
+    var completions: [(pid_t, PIDScanCompletion)] = []
 
     for application in applications {
       let processIdentifier = application.processIdentifier
@@ -355,19 +356,22 @@ final class AXWindowDiscovery: WindowDiscovering, @unchecked Sendable {
 
       group.enter()
       let completion = PIDScanCompletion()
-      DispatchQueue.global(qos: .userInitiated).asyncAfter(
-        deadline: .now() + perProcessBudget
-      ) {
-        if completion.resolve() {
-          accumulator.record(.timedOut, for: processIdentifier)
-          group.leave()
-        }
-      }
+      completions.append((processIdentifier, completion))
 
       scanQueue.addOperation { [self] in
         guard completion.beginIfPending() else {
           releaseScan(for: processIdentifier)
           return
+        }
+        // 单进程预算从真正开始扫描时计时；排队阶段只受整批预算约束，
+        // 否则排在慢应用后面的进程可能一次都没扫就被判为超时。
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(
+          deadline: .now() + perProcessBudget
+        ) {
+          if completion.resolve() {
+            accumulator.record(.timedOut, for: processIdentifier)
+            group.leave()
+          }
         }
         let outcome: PIDScanOutcome
         do {
@@ -392,6 +396,12 @@ final class AXWindowDiscovery: WindowDiscovering, @unchecked Sendable {
     }
 
     _ = group.wait(timeout: .now() + batchBudget)
+    // 整批预算用完后，仍在排队、尚未开始的扫描直接作废（不会再调用 AX），
+    // 并平衡 DispatchGroup 的 enter/leave。
+    for (processIdentifier, completion) in completions where completion.resolve() {
+      accumulator.record(.timedOut, for: processIdentifier)
+      group.leave()
+    }
     return accumulator.close(
       expectedProcessIdentifiers: applications.map(\.processIdentifier)
     )

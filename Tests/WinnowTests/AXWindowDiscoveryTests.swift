@@ -488,6 +488,96 @@ final class AXWindowDiscoveryTests: XCTestCase {
     }
   }
 
+  func testLiveClientSkipsNonWindowAndFloatingElementsWithoutReadingDetails() throws {
+    let appElement = AXUIElementCreateApplication(42)
+    let menuBar = AXUIElementCreateApplication(100)
+    let floating = AXUIElementCreateApplication(101)
+    let invalid = AXUIElementCreateApplication(102)
+    let normalWindow = AXUIElementCreateApplication(103)
+
+    final class Probe: @unchecked Sendable {
+      let lock = NSLock()
+      var queried: [(pid_t, String)] = []
+      func record(_ element: AXUIElement, _ attribute: String) {
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        lock.lock()
+        queried.append((pid, attribute))
+        lock.unlock()
+      }
+      func attributes(for pid: pid_t) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return queried.filter { $0.0 == pid }.map(\.1)
+      }
+    }
+    let probe = Probe()
+
+    let client = LiveAXWindowSystemClient(
+      copyAttributeValue: { element, attribute, value in
+        let name = attribute as String
+        probe.record(element, name)
+        if CFEqual(element, appElement) {
+          switch name {
+          case kAXWindowsAttribute as String:
+            value.pointee = [menuBar, floating, invalid, normalWindow] as CFArray
+            return .success
+          default:
+            return .noValue
+          }
+        }
+        if CFEqual(element, menuBar) {
+          if name == kAXRoleAttribute as String {
+            value.pointee = kAXMenuBarRole as CFString
+            return .success
+          }
+          return .noValue
+        }
+        if CFEqual(element, floating) {
+          switch name {
+          case kAXRoleAttribute as String:
+            value.pointee = kAXWindowRole as CFString
+            return .success
+          case kAXSubroleAttribute as String:
+            value.pointee = kAXFloatingWindowSubrole as CFString
+            return .success
+          default:
+            return .noValue
+          }
+        }
+        if CFEqual(element, invalid) {
+          return .invalidUIElement
+        }
+        if CFEqual(element, normalWindow) {
+          switch name {
+          case kAXRoleAttribute as String:
+            value.pointee = kAXWindowRole as CFString
+            return .success
+          case kAXSubroleAttribute as String:
+            value.pointee = kAXStandardWindowSubrole as CFString
+            return .success
+          case kAXTitleAttribute as String:
+            value.pointee = "Main Window" as CFString
+            return .success
+          default:
+            return .noValue
+          }
+        }
+        return .noValue
+      }
+    )
+
+    let snapshots = try client.windows(for: 42)
+    XCTAssertEqual(snapshots.map(\.title), ["Main Window"])
+    XCTAssertEqual(snapshots.first?.supportsRaiseAction, true)
+    XCTAssertEqual(snapshots.first?.hasWindowControls, true)
+    XCTAssertEqual(probe.attributes(for: 100), [kAXRoleAttribute as String])
+    XCTAssertEqual(
+      probe.attributes(for: 101),
+      [kAXRoleAttribute as String, kAXSubroleAttribute as String]
+    )
+  }
+
   func testAllFailedWithoutCacheThrowsDiscoveryUnavailable() async {
     let client = FakeAXWindowSystemClient()
     client.applications = [application(processIdentifier: 10, name: "Safari")]

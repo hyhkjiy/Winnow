@@ -76,23 +76,53 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
     UnsafeMutablePointer<CFTypeRef?>
   ) -> AXError
 
+  typealias MultipleAttributeValuesCopier = @Sendable (
+    AXUIElement,
+    CFArray,
+    UnsafeMutablePointer<CFArray?>
+  ) -> AXError
+
+  private static let batchedWindowAttributes: CFArray = [
+    kAXRoleAttribute as CFString,
+    kAXSubroleAttribute as CFString,
+    kAXTitleAttribute as CFString,
+    kAXIdentifierAttribute as CFString,
+    kAXMinimizedAttribute as CFString,
+    kAXPositionAttribute as CFString,
+    kAXSizeAttribute as CFString,
+  ] as CFArray
+
   private let identityBridge: WindowIdentityBridge
   private let messagingTimeout: Float
   private let processScanBudget: TimeInterval
+  private let menuSearchBudget: TimeInterval
   private let copyAttributeValue: AttributeValueCopier
+  private let copyMultipleAttributeValues: MultipleAttributeValuesCopier?
 
   init(
     identityBridge: WindowIdentityBridge = WindowIdentityBridge(),
     messagingTimeout: Float = 0.15,
     processScanBudget: TimeInterval = 0.4,
-    copyAttributeValue: @escaping AttributeValueCopier = {
-      AXUIElementCopyAttributeValue($0, $1, $2)
-    }
+    menuSearchBudget: TimeInterval = 0.5,
+    copyAttributeValue: AttributeValueCopier? = nil,
+    copyMultipleAttributeValues: MultipleAttributeValuesCopier? = nil
   ) {
     self.identityBridge = identityBridge
     self.messagingTimeout = messagingTimeout
     self.processScanBudget = processScanBudget
-    self.copyAttributeValue = copyAttributeValue
+    self.menuSearchBudget = menuSearchBudget
+    if let copyAttributeValue {
+      self.copyAttributeValue = copyAttributeValue
+      self.copyMultipleAttributeValues = copyMultipleAttributeValues
+    } else {
+      self.copyAttributeValue = {
+        AXUIElementCopyAttributeValue($0, $1, $2)
+      }
+      self.copyMultipleAttributeValues =
+        copyMultipleAttributeValues ?? {
+          AXUIElementCopyMultipleAttributeValues($0, $1, [], $2)
+        }
+    }
   }
 
   var isProcessTrusted: Bool {
@@ -123,10 +153,11 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
 
     try ensureWithinDeadline(deadline)
     let windowElements =
-      try copyOptionalAttribute(
+      try copyBestEffortAttribute(
         application,
         attribute: kAXWindowsAttribute,
-        as: [AXUIElement].self
+        as: [AXUIElement].self,
+        deadline: deadline
       ) ?? []
     let childElements =
       try copyBestEffortAttribute(
@@ -148,10 +179,13 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
       deadline: deadline
     )
     var elements: [AXUIElement] = []
+    var seenByHash: [CFHashCode: [AXUIElement]] = [:]
     for element in windowElements + childElements + [focusedWindow, mainWindow].compactMap({ $0 }) {
-      guard !elements.contains(where: { CFEqual($0, element) }) else {
+      let hash = CFHash(element)
+      if let bucket = seenByHash[hash], bucket.contains(where: { CFEqual($0, element) }) {
         continue
       }
+      seenByHash[hash, default: []].append(element)
       elements.append(element)
     }
 
@@ -164,59 +198,9 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
           throw AXWindowSystemError.accessibility(timeoutError)
         }
 
-        let actionNames = try copyBestEffortActionNames(
-          element,
-          deadline: deadline
-        )
-        let attributeNames = try copyBestEffortAttributeNames(
-          element,
-          deadline: deadline
-        )
-        snapshots.append(
-          AXWindowSnapshot(
-            reference: AXWindowReference(element: element),
-            windowServerIdentifier: identityBridge.windowServerIdentifier(
-              for: element
-            ),
-            role: try copyBestEffortAttribute(
-              element,
-              attribute: kAXRoleAttribute,
-              as: String.self,
-              deadline: deadline
-            ),
-            subrole: try copyBestEffortAttribute(
-              element,
-              attribute: kAXSubroleAttribute,
-              as: String.self,
-              deadline: deadline
-            ),
-            title: try copyBestEffortAttribute(
-              element,
-              attribute: kAXTitleAttribute,
-              as: String.self,
-              deadline: deadline
-            ),
-            accessibilityIdentifier: try copyBestEffortAttribute(
-              element,
-              attribute: kAXIdentifierAttribute,
-              as: String.self,
-              deadline: deadline
-            ),
-            supportsRaiseAction: actionNames.contains(
-              kAXRaiseAction as String
-            ),
-            hasWindowControls: Self.hasWindowControls(
-              attributeNames: attributeNames
-            ),
-            isMinimized: try copyBestEffortAttribute(
-              element,
-              attribute: kAXMinimizedAttribute,
-              as: Bool.self,
-              deadline: deadline
-            ) ?? false,
-            frame: try copyBestEffortFrame(element, deadline: deadline)
-          )
-        )
+        if let snapshot = try readWindowSnapshot(element, deadline: deadline) {
+          snapshots.append(snapshot)
+        }
       } catch AXWindowSystemError.accessibility(.apiDisabled) {
         throw AXWindowSystemError.accessibility(.apiDisabled)
       } catch AXWindowSystemError.deadlineExceeded {
@@ -225,10 +209,243 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
         if !isProcessTrusted {
           throw AXWindowSystemError.accessibility(.apiDisabled)
         }
+        // 扫描期间窗口恰好关闭（invalidUIElement）或个别属性类型异常，只影响这一个元素，
+        // 跳过它即可，不应让整个进程的扫描失败。应用无响应等其他错误仍向上传播。
+        if Self.isElementLocalFailure(error) {
+          continue
+        }
         throw error
       }
     }
     return snapshots
+  }
+
+  private struct RawWindowAttributes {
+    let role: String?
+    let subrole: String?
+    let title: String?
+    let accessibilityIdentifier: String?
+    let isMinimized: Bool
+    let frame: CGRect?
+  }
+
+  private func readWindowSnapshot(
+    _ element: AXUIElement,
+    deadline: TimeInterval
+  ) throws -> AXWindowSnapshot? {
+    let attributes: RawWindowAttributes
+    if let copyMultipleAttributeValues,
+      let batched = try copyBatchedWindowAttributes(
+        element,
+        deadline: deadline,
+        copier: copyMultipleAttributeValues
+      )
+    {
+      guard batched.role == kAXWindowRole as String else {
+        return nil
+      }
+      attributes = batched
+    } else {
+      // 非批量路径先读 role，尽早跳过菜单栏等非窗口元素，避免为它们申请引用或继续 IPC。
+      let role = try copyBestEffortAttribute(
+        element,
+        attribute: kAXRoleAttribute,
+        as: String.self,
+        deadline: deadline
+      )
+      guard role == kAXWindowRole as String else {
+        return nil
+      }
+      let subrole = try copyBestEffortAttribute(
+        element,
+        attribute: kAXSubroleAttribute,
+        as: String.self,
+        deadline: deadline
+      )
+      if let subrole,
+        subrole == kAXFloatingWindowSubrole as String
+          || subrole == kAXSystemFloatingWindowSubrole as String
+      {
+        return nil
+      }
+      let title = try copyBestEffortAttribute(
+        element,
+        attribute: kAXTitleAttribute,
+        as: String.self,
+        deadline: deadline
+      )
+      let accessibilityIdentifier = try copyBestEffortAttribute(
+        element,
+        attribute: kAXIdentifierAttribute,
+        as: String.self,
+        deadline: deadline
+      )
+      let isMinimized =
+        try copyBestEffortAttribute(
+          element,
+          attribute: kAXMinimizedAttribute,
+          as: Bool.self,
+          deadline: deadline
+        ) ?? false
+      let frame = try copyBestEffortFrame(element, deadline: deadline)
+      attributes = RawWindowAttributes(
+        role: role,
+        subrole: subrole,
+        title: title,
+        accessibilityIdentifier: accessibilityIdentifier,
+        isMinimized: isMinimized,
+        frame: frame
+      )
+    }
+
+    if let subrole = attributes.subrole,
+      subrole == kAXFloatingWindowSubrole as String
+        || subrole == kAXSystemFloatingWindowSubrole as String
+    {
+      return nil
+    }
+
+    let supportsRaiseAction: Bool
+    let hasWindowControls: Bool
+    if let subrole = attributes.subrole,
+      subrole == kAXStandardWindowSubrole as String
+        || subrole == kAXDialogSubrole as String
+    {
+      // AXWindowDiscovery.shouldInclude 对标准窗口和对话框直接放行，无需再查询动作与属性名。
+      supportsRaiseAction = true
+      hasWindowControls = true
+    } else {
+      let actionNames = try copyBestEffortActionNames(element, deadline: deadline)
+      let attributeNames = try copyBestEffortAttributeNames(element, deadline: deadline)
+      supportsRaiseAction = actionNames.contains(kAXRaiseAction as String)
+      hasWindowControls = Self.hasWindowControls(attributeNames: attributeNames)
+    }
+
+    return AXWindowSnapshot(
+      reference: AXWindowReference(element: element),
+      windowServerIdentifier: identityBridge.windowServerIdentifier(for: element),
+      role: attributes.role,
+      subrole: attributes.subrole,
+      title: attributes.title,
+      accessibilityIdentifier: attributes.accessibilityIdentifier,
+      supportsRaiseAction: supportsRaiseAction,
+      hasWindowControls: hasWindowControls,
+      isMinimized: attributes.isMinimized,
+      frame: attributes.frame
+    )
+  }
+
+  private func copyBatchedWindowAttributes(
+    _ element: AXUIElement,
+    deadline: TimeInterval,
+    copier: MultipleAttributeValuesCopier
+  ) throws -> RawWindowAttributes? {
+    try ensureWithinDeadline(deadline)
+    var rawValues: CFArray?
+    let error = copier(element, Self.batchedWindowAttributes, &rawValues)
+    switch error {
+    case .success:
+      guard let rawValues, CFArrayGetCount(rawValues) == 7 else {
+        return nil
+      }
+      func slotValue<T>(at index: Int, attribute: String, as type: T.Type) throws -> T? {
+        guard let rawPointer = CFArrayGetValueAtIndex(rawValues, index) else {
+          return nil
+        }
+        let value = Unmanaged<CFTypeRef>.fromOpaque(rawPointer).takeUnretainedValue()
+        if CFGetTypeID(value) == AXValueGetTypeID() {
+          let axValue = value as! AXValue
+          if AXValueGetType(axValue) == .axError {
+            var slotError: AXError = .success
+            if AXValueGetValue(axValue, .axError, &slotError) {
+              switch slotError {
+              case .success, .noValue, .attributeUnsupported, .notImplemented:
+                return nil
+              case .apiDisabled:
+                throw AXWindowSystemError.accessibility(.apiDisabled)
+              default:
+                throw AXWindowSystemError.accessibility(slotError)
+              }
+            }
+            return nil
+          }
+        }
+        guard let typed = value as? T else {
+          throw AXWindowSystemError.invalidAttributeValue(attribute)
+        }
+        return typed
+      }
+
+      let role = try slotValue(at: 0, attribute: kAXRoleAttribute, as: String.self)
+      guard role == kAXWindowRole as String else {
+        return RawWindowAttributes(
+          role: role,
+          subrole: nil,
+          title: nil,
+          accessibilityIdentifier: nil,
+          isMinimized: false,
+          frame: nil
+        )
+      }
+      let subrole = try slotValue(at: 1, attribute: kAXSubroleAttribute, as: String.self)
+      if let subrole,
+        subrole == kAXFloatingWindowSubrole as String
+          || subrole == kAXSystemFloatingWindowSubrole as String
+      {
+        return RawWindowAttributes(
+          role: role,
+          subrole: subrole,
+          title: nil,
+          accessibilityIdentifier: nil,
+          isMinimized: false,
+          frame: nil
+        )
+      }
+      let title = try slotValue(at: 2, attribute: kAXTitleAttribute, as: String.self)
+      let accessibilityIdentifier = try slotValue(
+        at: 3, attribute: kAXIdentifierAttribute, as: String.self)
+      let isMinimized =
+        try slotValue(at: 4, attribute: kAXMinimizedAttribute, as: Bool.self) ?? false
+      let positionValue = try slotValue(at: 5, attribute: kAXPositionAttribute, as: AXValue.self)
+      let sizeValue = try slotValue(at: 6, attribute: kAXSizeAttribute, as: AXValue.self)
+      var frame: CGRect?
+      if let positionValue, let sizeValue {
+        var position = CGPoint.zero
+        var size = CGSize.zero
+        if AXValueGetValue(positionValue, .cgPoint, &position),
+          AXValueGetValue(sizeValue, .cgSize, &size)
+        {
+          frame = CGRect(origin: position, size: size)
+        }
+      }
+      return RawWindowAttributes(
+        role: role,
+        subrole: subrole,
+        title: title,
+        accessibilityIdentifier: accessibilityIdentifier,
+        isMinimized: isMinimized,
+        frame: frame
+      )
+    case .apiDisabled:
+      throw AXWindowSystemError.accessibility(.apiDisabled)
+    case .notImplemented:
+      return nil
+    default:
+      guard isProcessTrusted else {
+        throw AXWindowSystemError.accessibility(.apiDisabled)
+      }
+      throw AXWindowSystemError.accessibility(error)
+    }
+  }
+
+  static func isElementLocalFailure(_ error: Error) -> Bool {
+    switch error {
+    case AXWindowSystemError.accessibility(.invalidUIElement),
+      AXWindowSystemError.invalidAttributeValue:
+      true
+    default:
+      false
+    }
   }
 
   private func copyBestEffortActionNames(
@@ -287,12 +504,20 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
     processIdentifier: pid_t,
     title: String
   ) throws -> Bool {
+    // 目标应用卡死时，默认约 6 秒的消息超时乘以数百个菜单元素会长时间阻塞激活队列；
+    // 这里沿用扫描时的短超时，并给整个菜单遍历设置总预算。
+    let deadline = ProcessInfo.processInfo.systemUptime + menuSearchBudget
     let application = AXUIElementCreateApplication(processIdentifier)
+    let timeoutError = AXUIElementSetMessagingTimeout(application, messagingTimeout)
+    if timeoutError == .apiDisabled {
+      throw AXWindowSystemError.accessibility(timeoutError)
+    }
     guard
       let menuBar = try copyBestEffortAttribute(
         application,
         attribute: kAXMenuBarAttribute,
-        as: AXUIElement.self
+        as: AXUIElement.self,
+        deadline: deadline
       )
     else {
       return false
@@ -304,6 +529,7 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
       in: menuBar,
       title: title,
       depth: 0,
+      deadline: deadline,
       remainingElements: &remainingElements,
       visitedElements: &visitedElements
     )
@@ -354,6 +580,7 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
     in element: AXUIElement,
     title: String,
     depth: Int,
+    deadline: TimeInterval,
     remainingElements: inout Int,
     visitedElements: inout Set<CFHashCode>
   ) throws -> [AXUIElement] {
@@ -361,6 +588,7 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
       return []
     }
     remainingElements -= 1
+    AXUIElementSetMessagingTimeout(element, messagingTimeout)
 
     let elementHash = CFHash(element)
     guard visitedElements.insert(elementHash).inserted else {
@@ -370,12 +598,14 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
     let role = try copyBestEffortAttribute(
       element,
       attribute: kAXRoleAttribute,
-      as: String.self
+      as: String.self,
+      deadline: deadline
     )
     let elementTitle = try copyBestEffortAttribute(
       element,
       attribute: kAXTitleAttribute,
-      as: String.self
+      as: String.self,
+      deadline: deadline
     )?.trimmingCharacters(in: .whitespacesAndNewlines)
     var matches: [AXUIElement] = []
     if role == kAXMenuItemRole as String, elementTitle == title {
@@ -386,7 +616,8 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
       try copyBestEffortAttribute(
         element,
         attribute: kAXChildrenAttribute,
-        as: [AXUIElement].self
+        as: [AXUIElement].self,
+        deadline: deadline
       ) ?? []
     for child in children {
       matches.append(
@@ -394,6 +625,7 @@ final class LiveAXWindowSystemClient: AXWindowSystemClient, @unchecked Sendable 
           in: child,
           title: title,
           depth: depth + 1,
+          deadline: deadline,
           remainingElements: &remainingElements,
           visitedElements: &visitedElements
         )
