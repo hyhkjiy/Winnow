@@ -35,6 +35,7 @@ final class OverlayCoordinator {
   private var cachedUnavailableApplicationCount = 0
   private var lastDiscoveryStartedAt: TimeInterval?
   private let hiddenRefreshMinimumInterval: TimeInterval
+  private let cachedWindowsMaximumAge: TimeInterval
   private let visibleRefreshDebounceInterval: TimeInterval
   private let uptime: () -> TimeInterval
   private(set) var isVisible = false
@@ -75,6 +76,9 @@ final class OverlayCoordinator {
     onSearchWeb: @escaping (String) -> Void = { _ in },
     settings: SettingsStore = .shared,
     hiddenRefreshMinimumInterval: TimeInterval = 2,
+    // 后台每 15 秒（容差 3 秒）对账一次，缓存年龄常在 10–18 秒之间；
+    // 阈值需覆盖一个完整对账周期，才能保证唤出时先显示缓存、再后台刷新。
+    cachedWindowsMaximumAge: TimeInterval = 30,
     visibleRefreshDebounceInterval: TimeInterval = 0.15,
     uptime: @escaping () -> TimeInterval = {
       ProcessInfo.processInfo.systemUptime
@@ -93,6 +97,7 @@ final class OverlayCoordinator {
     self.settings = settings
     self.closeCommandController = closeCommandController ?? .live(settings: settings)
     self.hiddenRefreshMinimumInterval = hiddenRefreshMinimumInterval
+    self.cachedWindowsMaximumAge = cachedWindowsMaximumAge
     self.visibleRefreshDebounceInterval = visibleRefreshDebounceInterval
     self.uptime = uptime
     screenObserver = NotificationCenter.default.addObserver(
@@ -177,7 +182,7 @@ final class OverlayCoordinator {
 
     promotePrimary(displayID: primaryScreen.displayID)
     if shouldDiscoverWindows {
-      if let cacheUpdatedAt, Date().timeIntervalSince(cacheUpdatedAt) < 10 {
+      if let cacheUpdatedAt, Date().timeIntervalSince(cacheUpdatedAt) < cachedWindowsMaximumAge {
         session.replaceWindows(
           with: cachedWindows, unavailableApplicationCount: cachedUnavailableApplicationCount)
       }
@@ -350,6 +355,9 @@ final class OverlayCoordinator {
       },
       modeSwitchShortcut: { [settings] in
         settings.modeSwitchShortcut
+      },
+      sourceBadgeHex: { [settings] source in
+        settings.sourceBadgeHex(for: source)
       }
     )
     panel.onCloseShortcut = { [weak controller] event in

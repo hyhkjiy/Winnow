@@ -117,6 +117,25 @@ final class WindowSearchNode: NSObject {
     }
     return window ?? children.compactMap(\.activationWindow).first
   }
+
+  /// 内容级比较（含子树）。节点每次重建都是新对象，NSObject 的引用比较永远不等；
+  /// 渲染层用它判断结果是否真的变化，避免无意义的整表 reload。
+  /// `WindowItem ==` 不比较 AX 引用，这里额外比较引用的身份令牌，保证激活目标一致。
+  func hasSameContent(as other: WindowSearchNode) -> Bool {
+    guard id == other.id, kind == other.kind, displayTitle == other.displayTitle,
+      window == other.window,
+      window?.accessibilityReference?.identityToken
+        == other.window?.accessibilityReference?.identityToken,
+      tab == other.tab, site == other.site, linkURL == other.linkURL, work == other.work,
+      targetMode == other.targetMode, breadcrumb == other.breadcrumb,
+      children.count == other.children.count
+    else { return false }
+    return zip(children, other.children).allSatisfy { $0.hasSameContent(as: $1) }
+  }
+
+  static func haveSameContent(_ lhs: [WindowSearchNode], _ rhs: [WindowSearchNode]) -> Bool {
+    lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.hasSameContent(as: $1) }
+  }
 }
 
 enum SearchScope: String, CaseIterable {
@@ -167,7 +186,7 @@ struct WindowSearchTransliteration {
 }
 
 final class WindowSearchTransliterationCache {
-  let capacity: Int
+  private(set) var capacity: Int
   private(set) var computationCount = 0
   private var values: [String: WindowSearchTransliteration] = [:]
   private var insertionOrder: [String?]
@@ -177,6 +196,18 @@ final class WindowSearchTransliterationCache {
     precondition(capacity > 0)
     self.capacity = capacity
     insertionOrder = Array(repeating: nil, count: capacity)
+  }
+
+  /// 每轮搜索都会按相同顺序扫描整个语料；语料超过容量时，FIFO 淘汰会让命中率降到接近 0。
+  /// 数据规模变化时把容量扩到至少能容纳整轮语料，保留已缓存的条目。
+  func reserveCapacity(_ minimumCapacity: Int) {
+    guard minimumCapacity > capacity else { return }
+    let ordered =
+      (insertionOrder[nextInsertionIndex...] + insertionOrder[..<nextInsertionIndex])
+      .compactMap { $0 }
+    insertionOrder = ordered + Array(repeating: nil, count: minimumCapacity - ordered.count)
+    nextInsertionIndex = ordered.count % minimumCapacity
+    capacity = minimumCapacity
   }
 
   var count: Int {
@@ -235,6 +266,7 @@ final class SearchSession: ObservableObject {
   private(set) var workAlert = ""
   private(set) var historicalWorkItems: [WorkItem] = []
   @Published private(set) var historyWarning = ""
+  @Published private(set) var isSearchingHistory = false
   private(set) var historyCoverage = ""
   @Published private(set) var unavailableApplicationCount = 0
   @Published private(set) var phase: WindowSearchPhase = .idle
@@ -244,6 +276,19 @@ final class SearchSession: ObservableObject {
   @Published private(set) var collapsedApplicationIDs: Set<WindowSearchNodeID> = []
   private var hasExplicitSelection = false
   let transliterationCache: WindowSearchTransliterationCache
+  private let siteKeyCache = SiteSearchKeyCache()
+
+  /// 每次 rebuildEntries 后失效的派生状态。面板一次渲染会多次读取计数和树结构，
+  /// 多屏时还会乘以屏幕数；缓存后同一份结果只计算一次。
+  private struct DerivedCache {
+    var facetCounts: [SearchScope: Int]?
+    var workFilterCounts: [WorkScopeFilter: Int]?
+    var topLevelWorkCount: Int?
+    var allDisplayNodes: [WindowSearchNode]?
+    var parentByID: [WindowSearchNodeID: WindowSearchNode]?
+    var visibleNodes: (collapsed: Set<WindowSearchNodeID>, nodes: [WindowSearchNode])?
+  }
+  private var derived = DerivedCache()
 
   init(transliterationCacheCapacity: Int = 4_096) {
     transliterationCache = WindowSearchTransliterationCache(
@@ -329,7 +374,12 @@ final class SearchSession: ObservableObject {
   }
 
   var displayVisibleNodes: [WindowSearchNode] {
-    Self.flatten(displayEntries, isExpanded: isExpanded)
+    if let cached = derived.visibleNodes, cached.collapsed == collapsedApplicationIDs {
+      return cached.nodes
+    }
+    let nodes = Self.flatten(displayEntries, isExpanded: isExpanded)
+    derived.visibleNodes = (collapsedApplicationIDs, nodes)
+    return nodes
   }
 
   private static func flatten(
@@ -405,6 +455,7 @@ final class SearchSession: ObservableObject {
     self.unavailableApplicationCount = unavailableApplicationCount
     allWindows = windows
     phase = .loaded
+    reserveTransliterationCapacity()
     rebuildEntries(previousDisplayNodes: previousDisplayNodes)
   }
 
@@ -412,7 +463,14 @@ final class SearchSession: ObservableObject {
     let previousDisplayNodes = displayVisibleNodes
     allTabs = tabs
     self.unavailableBrowsers = unavailableBrowsers
+    reserveTransliterationCapacity()
     rebuildEntries(previousDisplayNodes: previousDisplayNodes)
+  }
+
+  private func reserveTransliterationCapacity() {
+    // 每个窗口约 2 个可转写字段（标题、应用名），标签页和网站同理；预留 1.5 倍余量。
+    let corpus = (allWindows.count + allTabs.count + allSites.count) * 2
+    transliterationCache.reserveCapacity(corpus + corpus / 2)
   }
 
   var onWorkChanged: (() -> Void)?
@@ -437,6 +495,7 @@ final class SearchSession: ObservableObject {
   }
 
   func replaceWorkHistory(_ items: [WorkItem], warning: String = "", coverage: String = "") {
+    if isSearchingHistory { isSearchingHistory = false }
     guard historicalWorkItems != items || historyWarning != warning || historyCoverage != coverage
     else { return }
     let previous = displayVisibleNodes
@@ -446,10 +505,25 @@ final class SearchSession: ObservableObject {
     rebuildEntries(previousDisplayNodes: previous)
   }
 
+  /// 新一轮历史检索开始：清空上一轮的条目，但保留覆盖说明和警告，避免页脚闪烁。
+  func beginWorkHistorySearch() {
+    isSearchingHistory = true
+    guard !historicalWorkItems.isEmpty else { return }
+    let previous = displayVisibleNodes
+    historicalWorkItems = []
+    rebuildEntries(previousDisplayNodes: previous)
+  }
+
+  func finishWorkHistorySearch() {
+    if isSearchingHistory { isSearchingHistory = false }
+  }
+
   func replaceSites(with sites: [SiteItem], usage: [String: SiteUsage] = [:]) {
     let previousDisplayNodes = displayVisibleNodes
     allSites = sites
     siteUsage = usage
+    siteKeyCache.removeAll()
+    reserveTransliterationCapacity()
     rebuildEntries(previousDisplayNodes: previousDisplayNodes)
   }
 
@@ -582,12 +656,22 @@ final class SearchSession: ObservableObject {
 
   func topLevelWorkCount() -> Int {
     guard queryScopePrefix == nil else { return 0 }
-    return WorkQuery(searchTerm).matchingItems(
+    if let cached = derived.topLevelWorkCount { return cached }
+    let count = WorkQuery(searchTerm).matchingItems(
       in: combinedWorkItems(), scope: .all, filter: .all, showsAllWhenEmpty: false
     ).count
+    derived.topLevelWorkCount = count
+    return count
   }
 
   func topLevelFacetCounts() -> [SearchScope: Int] {
+    if let cached = derived.facetCounts { return cached }
+    let counts = computeTopLevelFacetCounts()
+    derived.facetCounts = counts
+    return counts
+  }
+
+  private func computeTopLevelFacetCounts() -> [SearchScope: Int] {
     let term = searchTerm
     let lower = term.lowercased()
     let windowCount: Int =
@@ -613,7 +697,8 @@ final class SearchSession: ObservableObject {
       queryScopePrefix == .windows || queryScopePrefix == .tabs
       ? 0
       : SiteSearchIndex.ranked(
-        siteList, query: term, usage: siteUsage, transliterationCache: transliterationCache
+        siteList, query: term, usage: siteUsage, transliterationCache: transliterationCache,
+        keyCache: siteKeyCache
       ).count
     return [
       .all: windowCount + tabCount + siteCount,
@@ -624,6 +709,13 @@ final class SearchSession: ObservableObject {
   }
 
   func workFilterCounts() -> [WorkScopeFilter: Int] {
+    if let cached = derived.workFilterCounts { return cached }
+    let counts = computeWorkFilterCounts()
+    derived.workFilterCounts = counts
+    return counts
+  }
+
+  private func computeWorkFilterCounts() -> [WorkScopeFilter: Int] {
     let term = searchTerm
     let items = combinedWorkItems()
     let queryFilter = WorkQuery(term)
@@ -741,7 +833,15 @@ final class SearchSession: ObservableObject {
   }
 
   func parentNode(of nodeID: WindowSearchNodeID) -> WindowSearchNode? {
-    allDisplayNodes.first { $0.children.contains(where: { $0.id == nodeID }) }
+    if let cached = derived.parentByID { return cached[nodeID] }
+    var parents: [WindowSearchNodeID: WindowSearchNode] = [:]
+    for node in allDisplayNodes {
+      for child in node.children where parents[child.id] == nil {
+        parents[child.id] = node
+      }
+    }
+    derived.parentByID = parents
+    return parents[nodeID]
   }
 
   func parentApplication(of nodeID: WindowSearchNodeID) -> WindowSearchNode? {
@@ -761,6 +861,7 @@ final class SearchSession: ObservableObject {
     historicalWorkItems = []
     historyWarning = ""
     historyCoverage = ""
+    isSearchingHistory = false
     hasExplicitSelection = false
     selectedNodeID = nil
     phase = .idle
@@ -777,8 +878,16 @@ final class SearchSession: ObservableObject {
   ) {
     let previousSelection = selectedNode
     if preferFirstSelection { hasExplicitSelection = false }
+    // 输入已变化，计数类缓存全部作废；makeDisplayEntries 期间可按新输入重新填充。
+    derived.facetCounts = nil
+    derived.workFilterCounts = nil
+    derived.topLevelWorkCount = nil
     entries = makeEntries()
-    displayEntries = makeDisplayEntries(from: entries)
+    let nextDisplayEntries = makeDisplayEntries(from: entries)
+    derived.allDisplayNodes = nil
+    derived.parentByID = nil
+    derived.visibleNodes = nil
+    displayEntries = nextDisplayEntries
 
     let applicationIdentifiers = Set(
       allDisplayNodes.filter { $0.isExpandable && !$0.isSection }.map(\.id)
@@ -817,7 +926,15 @@ final class SearchSession: ObservableObject {
   }
 
   private var allDisplayNodes: [WindowSearchNode] {
-    displayEntries.flatMap { [$0] + $0.descendants }
+    if let cached = derived.allDisplayNodes { return cached }
+    var nodes: [WindowSearchNode] = []
+    func append(_ node: WindowSearchNode) {
+      nodes.append(node)
+      node.children.forEach(append)
+    }
+    displayEntries.forEach(append)
+    derived.allDisplayNodes = nodes
+    return nodes
   }
 
   private func makeEntries() -> [WindowSearchNode] {
@@ -886,15 +1003,16 @@ final class SearchSession: ObservableObject {
   }
 
   private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
-    let filter = WorkQuery(query)
-    let searchItems = combinedWorkItems()
-    let inWorkMode = activeMode == .workCenter
-    let work = filter.sections(
-      items: searchItems,
-      scope: inWorkMode ? effectiveScope : .all,
-      filter: inWorkMode && !filter.isScoped ? activeWorkFilter : .all,
-      showsAllWhenEmpty: inWorkMode)
-    if isWorkScope { return work }
+    if isWorkScope {
+      // 只有工作视图需要完整的分组节点；其他视图只用到计数，避免每次按键白算一遍。
+      let filter = WorkQuery(query)
+      let inWorkMode = activeMode == .workCenter
+      return filter.sections(
+        items: combinedWorkItems(),
+        scope: inWorkMode ? effectiveScope : .all,
+        filter: inWorkMode && !filter.isScoped ? activeWorkFilter : .all,
+        showsAllWhenEmpty: inWorkMode)
+    }
     let base = standardEntries(from: logicalEntries)
     guard effectiveScope == .all, queryScopePrefix == nil else { return base }
     let term = searchTerm
@@ -935,7 +1053,7 @@ final class SearchSession: ObservableObject {
       ? []
       : SiteSearchIndex.ranked(
         sites, query: normalizedQuery, usage: siteUsage,
-        transliterationCache: transliterationCache)
+        transliterationCache: transliterationCache, keyCache: siteKeyCache)
     let windowEntries = scope == .sites ? [] : logicalEntries
 
     if normalizedQuery.isEmpty {

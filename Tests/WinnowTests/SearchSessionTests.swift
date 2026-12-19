@@ -70,6 +70,42 @@ final class SearchSessionTests: XCTestCase {
     }
   }
 
+  func testTransliterationCacheGrowsToFitCorpusAndStaysWarm() async {
+    let windows = (0..<500).map { index in
+      WindowItem(
+        processIdentifier: pid_t(index + 1),
+        applicationName: "应用\(index)",
+        title: "窗口\(index)"
+      )
+    }
+
+    await MainActor.run {
+      // 初始容量远小于语料（1000 个字符串）；FIFO 淘汰会让每轮搜索都全部重算。
+      let session = SearchSession(transliterationCacheCapacity: 64)
+      session.replaceWindows(with: windows)
+      XCTAssertGreaterThanOrEqual(session.transliterationCache.capacity, 1_000)
+      session.updateQuery("__missing_0__")
+      let warmed = session.transliterationCache.computationCount
+      for index in 1...5 {
+        session.updateQuery("__missing_\(index)__")
+      }
+      XCTAssertEqual(session.transliterationCache.computationCount, warmed)
+    }
+  }
+
+  func testTransliterationCacheReserveKeepsExistingEntries() {
+    let cache = WindowSearchTransliterationCache(capacity: 4)
+    for index in 0..<6 { _ = cache.transliteration(for: "窗口\(index)") }
+    cache.reserveCapacity(10)
+    XCTAssertEqual(cache.capacity, 10)
+    XCTAssertEqual(cache.count, 4)
+    let computed = cache.computationCount
+    for index in 2..<6 { _ = cache.transliteration(for: "窗口\(index)") }
+    XCTAssertEqual(cache.computationCount, computed)
+    for index in 6..<12 { _ = cache.transliteration(for: "窗口\(index)") }
+    XCTAssertEqual(cache.count, 10)
+  }
+
   func testTransliterationCacheStaysWithinCapacity() {
     let cache = WindowSearchTransliterationCache(capacity: 8)
 

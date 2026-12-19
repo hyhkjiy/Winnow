@@ -5,30 +5,71 @@ struct RankedSite {
   let score: Int
 }
 
+/// 打分用的预处理字段。`URLNormalizer.host` 每次都要完整解析 URL，
+/// 书签多时每次按键对每个网站重复解析代价很高；按网站缓存，数据替换时整体清空。
+struct SiteSearchKeys {
+  let sourceTitle: String
+  let sourceURL: String
+  let title: String
+  let host: String
+  let url: String
+
+  init(_ site: SiteItem) {
+    sourceTitle = site.title
+    sourceURL = site.url
+    title = site.title.lowercased()
+    host = URLNormalizer.host(site.url)?.lowercased() ?? ""
+    url = site.url.lowercased()
+  }
+}
+
+final class SiteSearchKeyCache {
+  private var values: [String: SiteSearchKeys] = [:]
+
+  func keys(for site: SiteItem) -> SiteSearchKeys {
+    if let cached = values[site.id], cached.sourceTitle == site.title,
+      cached.sourceURL == site.url
+    {
+      return cached
+    }
+    let keys = SiteSearchKeys(site)
+    values[site.id] = keys
+    return keys
+  }
+
+  func removeAll() {
+    values.removeAll(keepingCapacity: true)
+  }
+}
+
 enum SiteSearchIndex {
   static func ranked(
     _ sites: [SiteItem],
     query: String,
     usage: [String: SiteUsage],
     transliterationCache: WindowSearchTransliterationCache,
+    keyCache: SiteSearchKeyCache? = nil,
     now: Date = Date()
   ) -> [RankedSite] {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
     let lowercaseQuery = trimmed.lowercased()
-    return sites.compactMap { site in
+    // 排序比较器会被调用 O(n log n) 次，预先取出 lastOpenedAt，避免反复查字典。
+    let scored: [(ranked: RankedSite, lastOpenedAt: Date)] = sites.compactMap { site in
+      let siteUsage = usage[site.id]
       guard
         let score = score(
-          site, query: trimmed, lowercaseQuery: lowercaseQuery, usage: usage[site.id],
+          site, keys: trimmed.isEmpty ? nil : (keyCache?.keys(for: site) ?? SiteSearchKeys(site)),
+          query: trimmed, lowercaseQuery: lowercaseQuery, usage: siteUsage,
           transliterationCache: transliterationCache, now: now)
       else { return nil }
-      return RankedSite(site: site, score: score)
-    }.sorted { lhs, rhs in
-      if lhs.score != rhs.score { return lhs.score > rhs.score }
-      let leftDate = usage[lhs.site.id]?.lastOpenedAt ?? .distantPast
-      let rightDate = usage[rhs.site.id]?.lastOpenedAt ?? .distantPast
-      if leftDate != rightDate { return leftDate > rightDate }
-      return lhs.site.title.localizedCaseInsensitiveCompare(rhs.site.title) == .orderedAscending
+      return (RankedSite(site: site, score: score), siteUsage?.lastOpenedAt ?? .distantPast)
     }
+    return scored.sorted { lhs, rhs in
+      if lhs.ranked.score != rhs.ranked.score { return lhs.ranked.score > rhs.ranked.score }
+      if lhs.lastOpenedAt != rhs.lastOpenedAt { return lhs.lastOpenedAt > rhs.lastOpenedAt }
+      return lhs.ranked.site.title.localizedCaseInsensitiveCompare(rhs.ranked.site.title)
+        == .orderedAscending
+    }.map(\.ranked)
   }
 
   static func recent(
@@ -56,6 +97,7 @@ enum SiteSearchIndex {
 
   private static func score(
     _ site: SiteItem,
+    keys: SiteSearchKeys?,
     query: String,
     lowercaseQuery: String,
     usage: SiteUsage?,
@@ -66,8 +108,9 @@ enum SiteSearchIndex {
     if query.isEmpty {
       score = 1
     } else {
-      let title = site.title.lowercased()
-      let host = URLNormalizer.host(site.url)?.lowercased() ?? ""
+      let keys = keys ?? SiteSearchKeys(site)
+      let title = keys.title
+      let host = keys.host
       if title == lowercaseQuery {
         score += 1_000
       } else if title.hasPrefix(lowercaseQuery) {
@@ -88,7 +131,7 @@ enum SiteSearchIndex {
       } else if host.contains(lowercaseQuery) {
         score += 400
       }
-      if site.url.lowercased().contains(lowercaseQuery) {
+      if keys.url.contains(lowercaseQuery) {
         score += 300
       }
       if site.aliases.contains(where: { $0.localizedCaseInsensitiveContains(query) }) {

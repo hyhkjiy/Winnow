@@ -608,6 +608,7 @@ final class SearchPanelViewController: NSViewController,
   private let statusLabel = NSTextField(labelWithString: "")
   private let shortcutLabel = NSTextField(labelWithString: "")
   private var applicationIcons: [pid_t: NSImage] = [:]
+  private var browserIcons: [String: NSImage] = [:]
   private let freshnessLabel = NSTextField(labelWithString: "")
   private let statusButton = NSButton()
   private let progressIndicator = NSProgressIndicator()
@@ -617,6 +618,7 @@ final class SearchPanelViewController: NSViewController,
   private var freshnessTrailingToPermissionConstraint: NSLayoutConstraint?
   private var renderScheduled = false
   private var renderedEntries: [WindowSearchNode] = []
+  private var forceReloadOnNextRender = false
   private var isSynchronizingOutline = false
   private var preferredHeight: CGFloat?
   private var resultsHaveFocus = false
@@ -628,6 +630,7 @@ final class SearchPanelViewController: NSViewController,
 
   private let recordSearchHint: () -> Bool
   private let modeSwitchShortcut: () -> KeyShortcut?
+  private let sourceBadgeHex: (WorkSource) -> String
 
   init(
     session: SearchSession,
@@ -636,10 +639,14 @@ final class SearchPanelViewController: NSViewController,
     },
     modeSwitchShortcut: @escaping () -> KeyShortcut? = {
       SettingsStore.shared.modeSwitchShortcut
+    },
+    sourceBadgeHex: @escaping (WorkSource) -> String = {
+      SettingsStore.shared.sourceBadgeHex(for: $0)
     }
   ) {
     self.recordSearchHint = recordSearchHint
     self.modeSwitchShortcut = modeSwitchShortcut
+    self.sourceBadgeHex = sourceBadgeHex
     self.session = session
     super.init(nibName: nil, bundle: nil)
   }
@@ -875,7 +882,7 @@ final class SearchPanelViewController: NSViewController,
     numberOfChildrenOfItem item: Any?
   ) -> Int {
     guard let item else {
-      return session.displayEntries.count
+      return renderedEntries.count
     }
     return (item as? WindowSearchNode)?.children.count ?? 0
   }
@@ -886,7 +893,7 @@ final class SearchPanelViewController: NSViewController,
     ofItem item: Any?
   ) -> Any {
     guard let item else {
-      return session.displayEntries[index]
+      return renderedEntries[index]
     }
     guard let node = item as? WindowSearchNode else {
       preconditionFailure("Unexpected search result node")
@@ -1012,7 +1019,7 @@ final class SearchPanelViewController: NSViewController,
     }
     if let work = node.work {
       cell.setSourceBadge(
-        work.source.rawValue, hex: SettingsStore.shared.sourceBadgeHex(for: work.source))
+        work.source.rawValue, hex: sourceBadgeHex(work.source))
       details = [work.source == .bosun ? "任务" : "", work.project].filter {
         !$0.isEmpty
       }
@@ -1060,9 +1067,8 @@ final class SearchPanelViewController: NSViewController,
       : (node.isExpandable ? "\(node.children.count) tabs" : "")
     cell.icon.image =
       window.flatMap { applicationIcon(for: $0) }
-      ?? (node.tab ?? node.descendants.compactMap(\.tab).first).flatMap { tab in
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: tab.browserBundleIdentifier)
-          .map { NSWorkspace.shared.icon(forFile: $0.path) }
+      ?? (node.tab ?? node.descendants.lazy.compactMap(\.tab).first).flatMap { tab in
+        browserIcon(for: tab.browserBundleIdentifier)
       }
       ?? NSImage(
         systemSymbolName: iconName(for: node),
@@ -1487,6 +1493,8 @@ final class SearchPanelViewController: NSViewController,
 
     NotificationCenter.default.publisher(for: SettingsStore.shortcutsDidChangeNotification)
       .sink { [weak self] _ in
+        // 模式切换行的说明文字含快捷键，需要重新配置单元格。
+        self?.reloadSourceBadges()
         self?.updateScopeBar()
         self?.updateShortcutHint()
       }
@@ -1495,14 +1503,20 @@ final class SearchPanelViewController: NSViewController,
 
   private func reloadSourceBadges() {
     guard !renderedEntries.isEmpty else { return }
-    renderedEntries = []
+    forceReloadOnNextRender = true
     render()
   }
 
   private func render() {
     isSynchronizingOutline = true
-    if renderedEntries != session.displayEntries {
-      renderedEntries = session.displayEntries
+    // 内容没变时保留当前节点对象，不 reload：避免后台刷新（标签页、工作项、窗口新鲜度）
+    // 重新配置所有单元格、打断滚动位置。数据源始终读 renderedEntries，保证与大纲视图一致。
+    let nextEntries = session.displayEntries
+    if forceReloadOnNextRender
+      || !WindowSearchNode.haveSameContent(renderedEntries, nextEntries)
+    {
+      forceReloadOnNextRender = false
+      renderedEntries = nextEntries
       outlineView.reloadData()
     }
     func synchronizeExpansion(_ nodes: [WindowSearchNode]) {
@@ -1515,7 +1529,7 @@ final class SearchPanelViewController: NSViewController,
         }
       }
     }
-    synchronizeExpansion(session.displayEntries)
+    synchronizeExpansion(renderedEntries)
     scrollView.syncDocumentWidth()
     synchronizeSelection()
     isSynchronizingOutline = false
@@ -1526,9 +1540,15 @@ final class SearchPanelViewController: NSViewController,
       return height + self.outlineView(outlineView, heightOfRowByItem: item) + 2
     }
     let includesWorkNotices = session.isWorkScope || session.effectiveScope == .all
+    // 检索中提示只在工作视图展示；切换模式下历史只用于“在工作中心查看”的计数，
+    // 每次按键都显示会让页脚和面板高度闪烁。
+    let historyLoadingNotice =
+      session.isWorkScope && session.isSearchingHistory && session.historyWarning.isEmpty
+      ? "正在检索本机历史元数据…" : ""
     let workNotice =
       includesWorkNotices
-      ? [session.workAlert, session.historyWarning].filter { !$0.isEmpty }.joined(separator: "；")
+      ? [session.workAlert, session.historyWarning, historyLoadingNotice].filter { !$0.isEmpty }
+        .joined(separator: "；")
       : ""
     let showsHistorySummary =
       includesWorkNotices && workNotice.isEmpty && !session.historyCoverage.isEmpty
@@ -1670,6 +1690,16 @@ final class SearchPanelViewController: NSViewController,
     guard let node = item as? WindowSearchNode else { return 46 }
     if node.isSection { return 28 }
     return node.isApplication ? 36 : 42
+  }
+
+  /// 标签页节点的浏览器图标按 bundle ID 缓存，避免每次配置单元格都查询 LaunchServices。
+  private func browserIcon(for bundleIdentifier: String) -> NSImage? {
+    if let cached = browserIcons[bundleIdentifier] { return cached }
+    guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
+    else { return nil }
+    let icon = NSWorkspace.shared.icon(forFile: url.path)
+    browserIcons[bundleIdentifier] = icon
+    return icon
   }
 
   private func applicationIcon(for window: WindowItem) -> NSImage? {
