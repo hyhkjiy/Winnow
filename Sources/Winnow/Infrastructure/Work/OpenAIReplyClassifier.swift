@@ -7,6 +7,23 @@ struct OpenAIReplyClassifier: Sendable {
     let apiKey: String
   }
 
+  private static let sharedSession: URLSession = {
+    let config = makeSessionConfiguration()
+    return URLSession(configuration: config)
+  }()
+
+  private static func makeSessionConfiguration() -> URLSessionConfiguration {
+    let sessionConfig = URLSessionConfiguration.ephemeral
+    sessionConfig.urlCache = nil
+    sessionConfig.httpCookieStorage = nil
+    sessionConfig.urlCredentialStorage = nil
+    sessionConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
+    sessionConfig.timeoutIntervalForRequest = 15
+    sessionConfig.timeoutIntervalForResource = 25
+    sessionConfig.waitsForConnectivity = false
+    return sessionConfig
+  }
+
   private let configuration: Configuration
   private let protocolClasses: [AnyClass]?
 
@@ -55,18 +72,20 @@ struct OpenAIReplyClassifier: Sendable {
       throw ReplyClassifier.ClassificationError.openAINotConfigured("未填写模型名称")
     }
 
-    let sessionConfig = URLSessionConfiguration.ephemeral
-    sessionConfig.urlCache = nil
-    sessionConfig.httpCookieStorage = nil
-    sessionConfig.urlCredentialStorage = nil
-    sessionConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
-    sessionConfig.timeoutIntervalForRequest = 15
-    sessionConfig.timeoutIntervalForResource = 25
-    sessionConfig.waitsForConnectivity = false
-    if let protocolClasses { sessionConfig.protocolClasses = protocolClasses }
-
-    let session = URLSession(configuration: sessionConfig)
-    defer { session.invalidateAndCancel() }
+    let session: URLSession
+    let ownsSession: Bool
+    if let protocolClasses {
+      let sessionConfig = Self.makeSessionConfiguration()
+      sessionConfig.protocolClasses = protocolClasses
+      session = URLSession(configuration: sessionConfig)
+      ownsSession = true
+    } else {
+      session = Self.sharedSession
+      ownsSession = false
+    }
+    defer {
+      if ownsSession { session.invalidateAndCancel() }
+    }
 
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"

@@ -54,13 +54,22 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
   private var activeState: LocalModelState?
   private var stateHandler: (@MainActor @Sendable (LocalModelState) -> Void)?
   private var verificationTask: Task<Void, Never>?
+  /// 每次开始或取消下载都会递增；迟到的旧回调凭此识别并丢弃，避免清掉新下载的状态。
+  private var generation = 0
+  private var lastProgressEmission: (progress: Double?, time: TimeInterval)?
+  private let progressEmissionInterval: TimeInterval
+  private let progressEmissionStep: Double
 
   init(
     spec: LocalModelSpec = .default,
-    modelsDirectory: URL = LocalModelManager.defaultModelsDirectory
+    modelsDirectory: URL = LocalModelManager.defaultModelsDirectory,
+    progressEmissionInterval: TimeInterval = 0.1,
+    progressEmissionStep: Double = 0.01
   ) {
     self.spec = spec
     self.modelsDirectory = modelsDirectory
+    self.progressEmissionInterval = progressEmissionInterval
+    self.progressEmissionStep = progressEmissionStep
     super.init()
   }
 
@@ -129,10 +138,12 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
       progress: 0, receivedBytes: 0, totalBytes: spec.expectedBytes)
 
     lock.lock()
+    generation += 1
     session = newSession
     downloadTask = task
     stateHandler = onStateChange
     activeState = initialState
+    lastProgressEmission = nil
     lock.unlock()
 
     Task { @MainActor in onStateChange(initialState) }
@@ -141,6 +152,7 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
 
   func cancelDownload() {
     lock.lock()
+    generation += 1
     let task = downloadTask
     let currentSession = session
     let verify = verificationTask
@@ -198,8 +210,18 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
     return Int64(size)
   }
 
-  private func emit(_ state: LocalModelState, clearActive: Bool = false) {
+  private func currentGeneration(for session: URLSession) -> Int? {
     lock.lock()
+    defer { lock.unlock() }
+    return self.session === session ? generation : nil
+  }
+
+  private func emit(_ state: LocalModelState, generation expected: Int, clearActive: Bool = false) {
+    lock.lock()
+    guard generation == expected else {
+      lock.unlock()
+      return
+    }
     activeState = clearActive ? nil : state
     let handler = stateHandler
     if clearActive {
@@ -226,7 +248,29 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
     let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : spec.expectedBytes
     let progress =
       expected > 0 ? min(1.0, max(0.0, Double(totalBytesWritten) / Double(expected))) : nil
-    emit(.downloading(progress: progress, receivedBytes: totalBytesWritten, totalBytes: expected))
+    guard let generation = currentGeneration(for: session),
+      shouldEmitProgress(progress)
+    else { return }
+    emit(
+      .downloading(progress: progress, receivedBytes: totalBytesWritten, totalBytes: expected),
+      generation: generation)
+  }
+
+  /// 进度按时间或幅度节流，避免每个数据块都向主线程派发一次。
+  private func shouldEmitProgress(_ progress: Double?) -> Bool {
+    let now = ProcessInfo.processInfo.systemUptime
+    lock.lock()
+    defer { lock.unlock() }
+    if let last = lastProgressEmission {
+      let elapsed = now - last.time
+      let step = abs((progress ?? 0) - (last.progress ?? 0))
+      let finished = (progress ?? 0) >= 1
+      guard finished || elapsed >= progressEmissionInterval || step >= progressEmissionStep else {
+        return false
+      }
+    }
+    lastProgressEmission = (progress, now)
+    return true
   }
 
   func urlSession(
@@ -234,10 +278,13 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
     downloadTask: URLSessionDownloadTask,
     didFinishDownloadingTo location: URL
   ) {
+    guard let generation = currentGeneration(for: session) else { return }
     if let http = downloadTask.response as? HTTPURLResponse,
       !(200..<300).contains(http.statusCode)
     {
-      emit(.failed(message: "下载失败（HTTP \(http.statusCode)），请重试或切换下载源。"), clearActive: true)
+      emit(
+        .failed(message: "下载失败（HTTP \(http.statusCode)），请重试或切换下载源。"),
+        generation: generation, clearActive: true)
       return
     }
 
@@ -248,11 +295,13 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
       }
       try FileManager.default.moveItem(at: location, to: tempDownloadURL)
     } catch {
-      emit(.failed(message: "保存下载文件失败：\(error.localizedDescription)"), clearActive: true)
+      emit(
+        .failed(message: "保存下载文件失败：\(error.localizedDescription)"),
+        generation: generation, clearActive: true)
       return
     }
 
-    emit(.verifying)
+    emit(.verifying, generation: generation)
 
     let spec = self.spec
     let tempURL = self.tempDownloadURL
@@ -264,7 +313,9 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
         try Task.checkCancellation()
         guard digest == spec.sha256 else {
           try? FileManager.default.removeItem(at: tempURL)
-          self.emit(.failed(message: "文件校验失败（SHA-256 不匹配），请重试或切换下载源。"), clearActive: true)
+          self.emit(
+            .failed(message: "文件校验失败（SHA-256 不匹配），请重试或切换下载源。"),
+            generation: generation, clearActive: true)
           return
         }
         if FileManager.default.fileExists(atPath: finalURL.path) {
@@ -273,12 +324,16 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
           try FileManager.default.moveItem(at: tempURL, to: finalURL)
         }
         let size = self.regularFileSize(at: finalURL) ?? spec.expectedBytes
-        self.emit(.ready(url: finalURL, fileSize: size, isCustom: false), clearActive: true)
+        self.emit(
+          .ready(url: finalURL, fileSize: size, isCustom: false),
+          generation: generation, clearActive: true)
       } catch is CancellationError {
         try? FileManager.default.removeItem(at: tempURL)
       } catch {
         try? FileManager.default.removeItem(at: tempURL)
-        self.emit(.failed(message: "文件校验失败：\(error.localizedDescription)"), clearActive: true)
+        self.emit(
+          .failed(message: "文件校验失败：\(error.localizedDescription)"),
+          generation: generation, clearActive: true)
       }
     }
 
@@ -293,11 +348,15 @@ final class LocalModelManager: NSObject, URLSessionDownloadDelegate, @unchecked 
     didCompleteWithError error: Error?
   ) {
     guard let error else { return }
+    // 旧 session 的回调（例如切换下载源后迟到的 .cancelled）不得影响当前下载。
+    guard let generation = currentGeneration(for: session) else { return }
     if (error as? URLError)?.code == .cancelled {
-      emit(state(for: ""), clearActive: true)
+      emit(state(for: ""), generation: generation, clearActive: true)
       return
     }
     try? FileManager.default.removeItem(at: tempDownloadURL)
-    emit(.failed(message: "下载失败：\(error.localizedDescription)"), clearActive: true)
+    emit(
+      .failed(message: "下载失败：\(error.localizedDescription)"),
+      generation: generation, clearActive: true)
   }
 }

@@ -1,9 +1,45 @@
 import Foundation
 
 enum GeminiWorkSource {
+  private struct ParsedSession {
+    enum StatusRule {
+      case fixed(WorkStatus)
+      case runningIfRecent(since: Date)
+    }
+
+    let id: String
+    let project: String
+    let title: String
+    let updated: Date
+    let workspaces: [String]
+    let statusRule: StatusRule
+
+    func makeWorkItem(now: Date) -> WorkItem {
+      let status: WorkStatus =
+        switch statusRule {
+        case .fixed(let fixed): fixed
+        case .runningIfRecent(let reference):
+          now.timeIntervalSince(reference) < 600 ? .running : .unknown
+        }
+      return WorkItem(
+        source: .geminiCLI,
+        id: id,
+        project: project,
+        title: title,
+        status: status,
+        updated: updated,
+        reply: nil,
+        url: nil,
+        workspaces: workspaces,
+        isCLI: true
+      )
+    }
+  }
+
   private static let headChunkBytes = 32_768
   private static let tailChunkBytes = 32_768
   private static let detailTailBytes = 65_536
+  private static let parseCache = WorkSessionParseCache<ParsedSession>()
 
   static func load(
     home: URL,
@@ -54,6 +90,7 @@ enum GeminiWorkSource {
     var items: [WorkItem] = []
 
     for candidate in candidates.prefix(maxInspected) {
+      if Task.isCancelled { break }
       guard let item = parseSession(at: candidate.url, mtime: candidate.modified, now: now) else {
         continue
       }
@@ -82,13 +119,16 @@ enum GeminiWorkSource {
   }
 
   private static func parseSession(at url: URL, mtime: Date, now: Date) -> WorkItem? {
-    if url.pathExtension == "jsonl" {
-      return parseJSONLSession(at: url, mtime: mtime, now: now)
+    let parsed = parseCache.value(for: url) {
+      if url.pathExtension == "jsonl" {
+        return parseJSONLSessionRecord(at: url, mtime: mtime)
+      }
+      return parseJSONSnapshotSessionRecord(at: url, mtime: mtime)
     }
-    return parseJSONSnapshotSession(at: url, mtime: mtime, now: now)
+    return parsed?.makeWorkItem(now: now)
   }
 
-  private static func parseJSONSnapshotSession(at url: URL, mtime: Date, now: Date) -> WorkItem? {
+  private static func parseJSONSnapshotSessionRecord(at url: URL, mtime: Date) -> ParsedSession? {
     guard let data = try? Data(contentsOf: url),
       !data.isEmpty,
       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -116,37 +156,33 @@ enum GeminiWorkSource {
       }
     }
 
-    let status: WorkStatus
+    let statusRule: ParsedSession.StatusRule
     if let last = messages.last {
       let lastUpdated = parseTimestamp(last["timestamp"]) ?? updated
       if isModelRole(last) {
-        status = .ended
-      } else if isUserRole(last), now.timeIntervalSince(lastUpdated) < 600 {
-        status = .running
+        statusRule = .fixed(.ended)
+      } else if isUserRole(last) {
+        statusRule = .runningIfRecent(since: lastUpdated)
       } else {
-        status = .unknown
+        statusRule = .fixed(.unknown)
       }
     } else {
-      status = .unknown
+      statusRule = .fixed(.unknown)
     }
 
     let title = firstPrompt ?? "Gemini CLI · \(sessionID.suffix(8))"
     let (project, workspaces) = resolveProject(cwd: cwd)
 
-    return WorkItem(
-      source: .geminiCLI,
+    return ParsedSession(
       id: sessionID,
       project: project,
       title: title,
-      status: status,
       updated: updated,
-      reply: nil,
-      url: nil,
       workspaces: workspaces,
-      isCLI: true)
+      statusRule: statusRule)
   }
 
-  private static func parseJSONLSession(at url: URL, mtime: Date, now: Date) -> WorkItem? {
+  private static func parseJSONLSessionRecord(at url: URL, mtime: Date) -> ParsedSession? {
     guard let (headLines, tailLines) = readHeadAndTailLines(of: url) else { return nil }
     let headObjects = headLines.compactMap(parseJSONObject)
     let tailObjects = tailLines.compactMap(parseJSONObject)
@@ -169,7 +205,7 @@ enum GeminiWorkSource {
     }
 
     var updated = mtime
-    var status: WorkStatus = .unknown
+    var statusRule: ParsedSession.StatusRule = .fixed(.unknown)
     var resolvedStatus = false
 
     for obj in tailObjects.reversed() {
@@ -184,10 +220,10 @@ enum GeminiWorkSource {
       }
       if !resolvedStatus {
         if isModelRole(obj) {
-          status = .ended
+          statusRule = .fixed(.ended)
           resolvedStatus = true
         } else if isUserRole(obj) {
-          status = now.timeIntervalSince(updated) < 600 ? .running : .unknown
+          statusRule = .runningIfRecent(since: updated)
           resolvedStatus = true
         }
       }
@@ -198,17 +234,13 @@ enum GeminiWorkSource {
     let title = firstPrompt ?? "Gemini CLI · \(resolvedID.suffix(8))"
     let (project, workspaces) = resolveProject(cwd: cwd)
 
-    return WorkItem(
-      source: .geminiCLI,
+    return ParsedSession(
       id: resolvedID,
       project: project,
       title: title,
-      status: status,
       updated: updated,
-      reply: nil,
-      url: nil,
       workspaces: workspaces,
-      isCLI: true)
+      statusRule: statusRule)
   }
 
   private static func extractLastModelExcerpt(at url: URL) -> String? {
@@ -378,10 +410,7 @@ enum GeminiWorkSource {
 
   private static func parseTimestamp(_ value: Any?) -> Date? {
     if let raw = value as? String {
-      let fractional = ISO8601DateFormatter()
-      fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-      if let date = fractional.date(from: raw) { return date }
-      return ISO8601DateFormatter().date(from: raw)
+      return ISO8601Timestamp.date(from: raw)
     }
     if let num = value as? Double, num.isFinite {
       return Date(timeIntervalSince1970: num > 10_000_000_000 ? num / 1000 : num)

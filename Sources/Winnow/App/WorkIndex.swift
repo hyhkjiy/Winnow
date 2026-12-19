@@ -248,6 +248,11 @@ final class WorkIndex {
   func ingestHookEvents(_ events: [WorkHookEvent]) {
     var touchedSources = Set<WorkSource>()
     var needsPublish = false
+    // 几乎每个事件都带终端信息；整批处理完再写一次文件，而不是每个事件写一次。
+    var terminalHintsChanged = false
+    defer {
+      if terminalHintsChanged { persistTerminalHints(now: now()) }
+    }
     for event in events {
       guard enabled(event.source) else { continue }
       let key = "\(event.source.rawValue)/\(event.sessionID)"
@@ -261,7 +266,7 @@ final class WorkIndex {
       let currentNow = now()
       if let terminal = event.terminal {
         terminalHints[key] = WorkHookTerminalHintEntry(hint: terminal, updatedAt: event.occurredAt)
-        persistTerminalHints(now: currentNow)
+        terminalHintsChanged = true
       }
 
       let hasSnapshotItem = entries[event.source]?.contains(where: { $0.key == key }) == true
@@ -384,9 +389,14 @@ final class WorkIndex {
     for source in WorkSource.allCases
     where enabled(source) && scans[source] == nil && (sources == nil || sources!.contains(source)) {
       scans[source] = Task { [weak self, load] in
-        let result = await Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) {
           Result { try load(source, replies) }
-        }.value
+        }
+        let result = await withTaskCancellationHandler {
+          await worker.value
+        } onCancel: {
+          worker.cancel()
+        }
         guard let self, !Task.isCancelled else { return }
         self.scans[source] = nil
         switch result {

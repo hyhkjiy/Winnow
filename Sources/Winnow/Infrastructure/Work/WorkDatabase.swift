@@ -195,6 +195,18 @@ final class WorkDatabase {
       changedNanoseconds: Int64(info.st_ctimespec.tv_nsec))
   }
 
+  private static func cloneFile(from source: URL, to destination: URL) throws {
+    let result = source.withUnsafeFileSystemRepresentation { sourcePath in
+      destination.withUnsafeFileSystemRepresentation { destinationPath -> Int32 in
+        guard let sourcePath, let destinationPath else { return -1 }
+        return copyfile(sourcePath, destinationPath, nil, copyfile_flags_t(COPYFILE_CLONE))
+      }
+    }
+    guard result == 0 else {
+      throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: source.path])
+    }
+  }
+
   private static func makeSnapshot(of url: URL) throws -> URL {
     for _ in 0..<3 {
       let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -211,8 +223,9 @@ final class WorkDatabase {
           for (index, file) in files.enumerated() where before.files[index] != nil {
             let suffix = suffixes[index]
             let copy = directory.appendingPathComponent("metadata.db" + suffix)
-            // Reading bytes also handles symlinks without copying a link back to the source.
-            try Data(contentsOf: file).write(to: copy)
+            // 先解析软链，避免把链接本身复制过来；APFS 上 COPYFILE_CLONE 走 clonefile，
+            // 几十到上百 MB 的库也接近 O(1)，不必整体读进内存再写出。
+            try cloneFile(from: file.resolvingSymlinksInPath(), to: copy)
             try FileManager.default.setAttributes(
               [.posixPermissions: 0o600], ofItemAtPath: copy.path)
           }

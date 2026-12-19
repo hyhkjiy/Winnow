@@ -118,4 +118,54 @@ final class ClaudeAndGeminiWorkSourceTests: XCTestCase {
     let detail = WorkDetailLoader.load(for: first, home: home)
     XCTAssertEqual(detail.excerpt, "已调整间距")
   }
+
+  func testClaudeAndGeminiParseCacheReevaluatesStatusAndInvalidatesOnChange() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+
+    let claudeDir = home.appendingPathComponent(".claude/projects/-Users-demo-cache", isDirectory: true)
+    let geminiDir = home.appendingPathComponent(".gemini/tmp/cacheproj/chats", isDirectory: true)
+    try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: geminiDir, withIntermediateDirectories: true)
+
+    let base = Date(timeIntervalSince1970: 1_800_000_000)
+    let iso = ISO8601DateFormatter()
+
+    let claudeFile = claudeDir.appendingPathComponent("cache-claude.jsonl")
+    try """
+    {"type":"user","sessionId":"cache-claude","cwd":"/Users/demo/cache","timestamp":"\(iso.string(from: base))","message":{"role":"user","content":"Initial Claude"}}
+    """.write(to: claudeFile, atomically: true, encoding: .utf8)
+
+    let geminiFile = geminiDir.appendingPathComponent("session-cache-gem.json")
+    try """
+    {"sessionId":"cache-gem","cwd":"/Users/demo/cache","lastUpdated":"\(iso.string(from: base))","messages":[{"role":"user","timestamp":"\(iso.string(from: base))","parts":[{"text":"Initial Gemini"}]}]}
+    """.write(to: geminiFile, atomically: true, encoding: .utf8)
+
+    // Within 600s -> running
+    let claudeRecent = try ClaudeWorkSource.load(home: home, now: base.addingTimeInterval(60))
+    let geminiRecent = try GeminiWorkSource.load(home: home, now: base.addingTimeInterval(60))
+    XCTAssertEqual(claudeRecent.first?.status, .running)
+    XCTAssertEqual(geminiRecent.first?.status, .running)
+
+    // Past 600s with identical files -> cache hit still re-evaluates time-dependent status
+    let claudeAged = try ClaudeWorkSource.load(home: home, now: base.addingTimeInterval(700))
+    let geminiAged = try GeminiWorkSource.load(home: home, now: base.addingTimeInterval(700))
+    XCTAssertEqual(claudeAged.first?.status, .unknown)
+    XCTAssertEqual(geminiAged.first?.status, .unknown)
+
+    // Updating file contents/size invalidates the cache immediately
+    try """
+    {"type":"user","sessionId":"cache-claude","cwd":"/Users/demo/cache","timestamp":"\(iso.string(from: base))","message":{"role":"user","content":"Initial Claude"}}
+    {"type":"assistant","sessionId":"cache-claude","timestamp":"\(iso.string(from: base.addingTimeInterval(10)))","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Done"}]}}
+    """.write(to: claudeFile, atomically: true, encoding: .utf8)
+    try """
+    {"sessionId":"cache-gem","cwd":"/Users/demo/cache","lastUpdated":"\(iso.string(from: base.addingTimeInterval(10)))","messages":[{"role":"user","parts":[{"text":"Updated Gemini"}]},{"role":"model","parts":[{"text":"Done"}]}]}
+    """.write(to: geminiFile, atomically: true, encoding: .utf8)
+
+    let claudeUpdated = try ClaudeWorkSource.load(home: home, now: base.addingTimeInterval(700))
+    let geminiUpdated = try GeminiWorkSource.load(home: home, now: base.addingTimeInterval(700))
+    XCTAssertEqual(claudeUpdated.first?.status, .ended)
+    XCTAssertEqual(geminiUpdated.first?.status, .ended)
+    XCTAssertEqual(geminiUpdated.first?.title, "Updated Gemini")
+  }
 }

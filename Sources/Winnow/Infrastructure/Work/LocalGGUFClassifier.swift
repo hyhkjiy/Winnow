@@ -138,6 +138,7 @@ actor LocalGGUFClassifier {
       let chunkSize = Int(Self.batchSize)
       var offset = 0
       while offset < tokens.count {
+        try Task.checkCancellation()
         let end = min(tokens.count, offset + chunkSize)
         llama_batch_ext_clear(batch)
         for index in offset..<end {
@@ -159,6 +160,7 @@ actor LocalGGUFClassifier {
       var outputBytes: [CChar] = []
 
       for _ in 0..<Self.maxOutputTokens {
+        try Task.checkCancellation()
         let nextToken = llama_sampler_sample(sampler, context, -1)
         if llama_vocab_is_eog(vocab, nextToken) {
           break
@@ -168,7 +170,9 @@ actor LocalGGUFClassifier {
         llama_batch_ext_clear(batch)
         let batchIdx = llama_batch_ext_add_token(batch, 0, nextToken)
         if batchIdx < 0 {
-          break
+          // 生成中途失败属于运行时错误，抛出后由调用方按 retryAfter 重试，
+          // 不能把截断的输出当作“无需回复”永久缓存。
+          throw ReplyClassifier.ClassificationError.localModelLoadFailed
         }
         var pos = currentPos
         llama_batch_ext_set_pos(batch, batchIdx, &pos)
@@ -176,7 +180,7 @@ actor LocalGGUFClassifier {
         currentPos += 1
 
         if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
-          break
+          throw ReplyClassifier.ClassificationError.localModelLoadFailed
         }
       }
 

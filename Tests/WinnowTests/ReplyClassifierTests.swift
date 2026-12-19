@@ -133,6 +133,29 @@ final class ReplyClassifierTests: XCTestCase {
       .ready(url: manager.managedModelURL, fileSize: 4, isCustom: false))
   }
 
+  func testLocalModelManagerIgnoresLateCancelledCallbackFromOlderSession() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+    let manager = LocalModelManager(modelsDirectory: root)
+    manager.startDownload(from: .huggingface) { _ in }
+    defer { manager.cancelDownload() }
+
+    // 模拟旧下载源的 URLSession 迟到的 .cancelled 回调；不应清空新下载状态。
+    let staleSession = URLSession(configuration: .ephemeral)
+    defer { staleSession.invalidateAndCancel() }
+    let staleTask = staleSession.dataTask(with: URL(string: "https://example.invalid/old.gguf")!)
+    manager.urlSession(staleSession, task: staleTask, didCompleteWithError: URLError(.cancelled))
+
+    try await Task.sleep(nanoseconds: 50_000_000)
+    if case .downloading = manager.state(for: "") {
+      // Expected: newer download remains active.
+    } else {
+      XCTFail("Expected active downloading state, got \(manager.state(for: ""))")
+    }
+  }
+
   @MainActor
   func testAvailabilityMetadataAndSettingsViewModelRefresh() throws {
     let cases: [ReplyClassifierAvailability] = [

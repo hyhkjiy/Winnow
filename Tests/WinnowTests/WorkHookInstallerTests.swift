@@ -275,4 +275,30 @@ final class WorkHookInstallerTests: XCTestCase {
     XCTAssertFalse(
       FileManager.default.fileExists(atPath: HookIntegration.claudeCode.backupURL(home: home).path))
   }
+
+  func testInstallPreservesSymlinkedConfig() throws {
+    let root = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let home = root.appendingPathComponent("home")
+    let exe = try makeExecutable(in: root)
+    let dotfiles = root.appendingPathComponent("dotfiles", isDirectory: true)
+    try FileManager.default.createDirectory(at: dotfiles, withIntermediateDirectories: true)
+    let realConfig = dotfiles.appendingPathComponent("claude-settings.json")
+    try Data(#"{"model": "opus"}"#.utf8).write(to: realConfig)
+
+    let claudeURL = HookIntegration.claudeCode.configURL(home: home)
+    try FileManager.default.createDirectory(
+      at: claudeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: claudeURL, withDestinationURL: realConfig)
+
+    try WorkHookInstaller.install(.claudeCode, home: home, executableURL: exe)
+
+    let attributes = try FileManager.default.attributesOfItem(atPath: claudeURL.path)
+    XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeSymbolicLink)
+    let realText = try String(contentsOf: realConfig, encoding: .utf8)
+    XCTAssertTrue(realText.contains("winnow-hook"))
+    XCTAssertTrue(realText.contains("opus"))
+    XCTAssertEqual(
+      WorkHookInstaller.state(for: .claudeCode, home: home, executableURL: exe), .installed)
+  }
 }

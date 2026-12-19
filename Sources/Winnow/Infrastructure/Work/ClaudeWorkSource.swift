@@ -1,9 +1,47 @@
 import Foundation
 
 enum ClaudeWorkSource {
+  private struct ParsedSession {
+    enum StatusRule {
+      case fixed(WorkStatus)
+      case runningIfRecent(since: Date)
+    }
+
+    let id: String
+    let project: String
+    let title: String
+    let updated: Date
+    let workspaces: [String]
+    let gitBranch: String?
+    let statusRule: StatusRule
+
+    func makeWorkItem(now: Date) -> WorkItem {
+      let status: WorkStatus =
+        switch statusRule {
+        case .fixed(let fixed): fixed
+        case .runningIfRecent(let reference):
+          now.timeIntervalSince(reference) < 600 ? .running : .unknown
+        }
+      return WorkItem(
+        source: .claudeCode,
+        id: id,
+        project: project,
+        title: title,
+        status: status,
+        updated: updated,
+        reply: nil,
+        url: nil,
+        workspaces: workspaces,
+        gitBranch: gitBranch,
+        isCLI: true
+      )
+    }
+  }
+
   private static let headChunkBytes = 32_768
   private static let tailChunkBytes = 32_768
   private static let detailTailBytes = 65_536
+  private static let parseCache = WorkSessionParseCache<ParsedSession>()
 
   static func load(
     home: URL,
@@ -49,6 +87,7 @@ enum ClaudeWorkSource {
     var items: [WorkItem] = []
 
     for candidate in candidates.prefix(maxInspected) {
+      if Task.isCancelled { break }
       guard let item = parseSession(at: candidate.url, mtime: candidate.modified, now: now) else {
         continue
       }
@@ -90,6 +129,13 @@ enum ClaudeWorkSource {
   }
 
   private static func parseSession(at url: URL, mtime: Date, now: Date) -> WorkItem? {
+    let parsed = parseCache.value(for: url) {
+      parseSessionRecord(at: url, mtime: mtime)
+    }
+    return parsed?.makeWorkItem(now: now)
+  }
+
+  private static func parseSessionRecord(at url: URL, mtime: Date) -> ParsedSession? {
     guard let (headLines, tailLines) = readHeadAndTailLines(of: url) else { return nil }
     guard !headLines.isEmpty || !tailLines.isEmpty else { return nil }
 
@@ -132,7 +178,7 @@ enum ClaudeWorkSource {
 
     var lastPrompt: String?
     var updated = mtime
-    var status: WorkStatus = .unknown
+    var statusRule: ParsedSession.StatusRule = .fixed(.unknown)
     var resolvedStatus = false
 
     for obj in tailObjects.reversed() {
@@ -157,24 +203,22 @@ enum ClaudeWorkSource {
         let subtype = obj["subtype"] as? String ?? ""
         switch type {
         case "last-prompt":
-          status = .ended
+          statusRule = .fixed(.ended)
           resolvedStatus = true
         case "system" where subtype == "stop_hook_summary" || subtype == "turn_duration":
-          status = .ended
+          statusRule = .fixed(.ended)
           resolvedStatus = true
         case "assistant":
           if let message = obj["message"] as? [String: Any],
             nonEmpty(message["stop_reason"] as? String) != nil
           {
-            status = .ended
-          } else if now.timeIntervalSince(updated) < 600 {
-            status = .running
+            statusRule = .fixed(.ended)
+          } else {
+            statusRule = .runningIfRecent(since: updated)
           }
           resolvedStatus = true
         case "user", "progress":
-          if now.timeIntervalSince(updated) < 600 {
-            status = .running
-          }
+          statusRule = .runningIfRecent(since: updated)
           resolvedStatus = true
         default:
           break
@@ -187,18 +231,14 @@ enum ClaudeWorkSource {
     let title = firstPrompt ?? lastPrompt ?? "Claude Code · \(resolvedID.suffix(8))"
     let (project, workspaces) = resolveProject(cwd: cwd)
 
-    return WorkItem(
-      source: .claudeCode,
+    return ParsedSession(
       id: resolvedID,
       project: project,
       title: title,
-      status: status,
       updated: updated,
-      reply: nil,
-      url: nil,
       workspaces: workspaces,
       gitBranch: gitBranch,
-      isCLI: true)
+      statusRule: statusRule)
   }
 
   private static func isSDKAutomated(_ obj: [String: Any]) -> Bool {
@@ -314,10 +354,7 @@ enum ClaudeWorkSource {
 
   private static func parseTimestamp(_ value: Any?) -> Date? {
     if let raw = value as? String {
-      let fractional = ISO8601DateFormatter()
-      fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-      if let date = fractional.date(from: raw) { return date }
-      return ISO8601DateFormatter().date(from: raw)
+      return ISO8601Timestamp.date(from: raw)
     }
     if let num = value as? Double, num.isFinite {
       return Date(timeIntervalSince1970: num > 10_000_000_000 ? num / 1000 : num)

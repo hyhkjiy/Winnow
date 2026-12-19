@@ -699,8 +699,11 @@ export const WinnowPlugin = async () => {
       withJSONObject: object,
       options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     data.append(0x0A)
-    try data.write(to: url, options: .atomic)
-    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    // 原子写入会用新文件替换路径本身；配置若是软链（例如 dotfiles 管理），
+    // 要写到软链指向的真实文件，避免把软链替换成普通文件。
+    let target = url.resolvingSymlinksInPath()
+    try data.write(to: target, options: .atomic)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
   }
 
   private static func ensureHookLink(home: URL, executableURL: URL) throws {
