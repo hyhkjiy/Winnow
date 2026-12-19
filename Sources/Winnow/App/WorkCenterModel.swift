@@ -4,8 +4,8 @@ import Foundation
 enum WorkCenterSection: String, CaseIterable {
   case attention = "待我处理"
   case possible = "可能需回复"
-  case review = "待验收"
   case unread = "未读结果"
+  case review = "待验收"
   case running = "运行中"
   case sessions = "全部会话"
   case snoozed = "稍后处理"
@@ -15,8 +15,8 @@ enum WorkCenterSection: String, CaseIterable {
     return switch self {
     case .attention: item.factStatus == .waiting || item.factStatus == .blocked
     case .possible: item.status == .possible
-    case .review: item.factStatus == .review
     case .unread: item.factStatus == .unread || item.hasUnreadResult
+    case .review: item.factStatus == .review
     case .running: item.factStatus == .running
     case .sessions: item.source != .bosun
     case .snoozed: false
@@ -113,7 +113,7 @@ final class WorkCenterModel: ObservableObject {
     set {
       suppressFilter = true
       switch newValue {
-      case .attention, .possible, .review, .unread:
+      case .attention, .possible, .unread, .review:
         destination = .needsAttention
         attentionFilter = newValue
       case .running:
@@ -299,7 +299,7 @@ final class WorkCenterModel: ObservableObject {
       stalledRunningCount = nextStalledRunning
     }
     var subcounts: [WorkCenterSection: Int] = [:]
-    for filter in [WorkCenterSection.attention, .possible, .review, .unread] {
+    for filter in [WorkCenterSection.attention, .possible, .unread, .review] {
       subcounts[filter] = active.filter(filter.includes).count
     }
     attentionSubcounts = subcounts
@@ -463,8 +463,8 @@ final class WorkCenterModel: ObservableObject {
       return [
         WorkCenterListGroup(id: "urgent", title: "受阻与等你", items: urgent),
         WorkCenterListGroup(id: "possible", title: "可能需回复", items: possible),
-        WorkCenterListGroup(id: "review", title: "待验收", items: review),
         WorkCenterListGroup(id: "unread", title: "未读结果", items: unread),
+        WorkCenterListGroup(id: "review", title: "待验收", items: review),
       ].filter { !$0.items.isEmpty }
 
     case .running:
@@ -511,8 +511,10 @@ final class WorkCenterModel: ObservableObject {
   private func priorityRank(_ item: WorkItem, at now: Date) -> Int {
     if item.factStatus == .waiting || item.factStatus == .blocked { return 0 }
     if item.status == .possible { return 1 }
-    if item.factStatus == .review { return 2 }
-    if item.factStatus == .unread || item.hasUnreadResult { return 3 }
+    if (item.factStatus == .unread || item.hasUnreadResult) && item.factStatus != .review {
+      return 2
+    }
+    if item.factStatus == .review { return 3 }
     if item.factStatus == .running {
       return item.isStalledRunning(at: now) ? 4 : 5
     }

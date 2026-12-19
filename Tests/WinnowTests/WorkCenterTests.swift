@@ -95,8 +95,8 @@ final class WorkCenterTests: XCTestCase {
     model.replace(items, warning: "", disabled: [])
     XCTAssertEqual(model.destination, .needsAttention)
     XCTAssertNil(model.attentionFilter)
-    XCTAssertEqual(model.items.map(\.id), ["b", "w", "p", "r", "u"])
-    XCTAssertEqual(model.groupedItems.map(\.title), ["受阻与等你", "可能需回复", "待验收", "未读结果"])
+    XCTAssertEqual(model.items.map(\.id), ["b", "w", "p", "u", "r"])
+    XCTAssertEqual(model.groupedItems.map(\.title), ["受阻与等你", "可能需回复", "未读结果", "待验收"])
     XCTAssertEqual(model.attentionTotalCount, 5)
     XCTAssertEqual(model.blockedTotalCount, 2)
 

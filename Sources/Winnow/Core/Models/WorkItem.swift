@@ -36,15 +36,15 @@ enum WorkSource: String, CaseIterable, Codable, Sendable {
 }
 
 enum WorkStatus: Int, CaseIterable, Sendable {
-  case waiting, blocked, possible, review, unread, running, ended, unknown
+  case waiting, blocked, possible, unread, review, running, ended, unknown
 
   var label: String {
     switch self {
     case .waiting: "等你回答"
     case .blocked: "需干预"
     case .possible: "可能需回复"
-    case .review: "待验收"
     case .unread: "未读"
+    case .review: "待验收"
     case .running: "运行中"
     case .ended: "已结束"
     case .unknown: "状态未知"

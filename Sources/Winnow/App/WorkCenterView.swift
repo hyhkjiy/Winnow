@@ -373,7 +373,7 @@ struct WorkCenterView: View {
         }
         ForEach(
           [
-            WorkCenterSection.attention, .possible, .review, .unread,
+            WorkCenterSection.attention, .possible, .unread, .review,
           ], id: \.rawValue
         ) { sub in
           let count = model.attentionSubcount(sub)

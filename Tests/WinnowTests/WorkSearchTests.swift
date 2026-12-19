@@ -147,6 +147,32 @@ final class WorkSearchTests: XCTestCase {
     XCTAssertEqual(cell.textField?.accessibilityLabel(), "未读 · Check inbox")
   }
 
+  func testWorkQueryOrdersReviewAfterUnreadAndBeforeRunningAndEnded() {
+    let now = Date()
+    let blocked = WorkItem(
+      source: .openCode, id: "b", project: "p", title: "Blocked", status: .blocked, updated: now)
+    let unread = WorkItem(
+      source: .antigravity, id: "u", project: "p", title: "Unread", status: .unread, updated: now)
+    let review = WorkItem(
+      source: .bosun, id: "r", project: "p", title: "Review", status: .review, updated: now)
+    let running = WorkItem(
+      source: .codex, id: "run", project: "p", title: "Running", status: .running, updated: now)
+    let ended = WorkItem(
+      source: .antigravity, id: "e", project: "p", title: "Ended", status: .ended, updated: now)
+
+    let withRunning = WorkQuery("").sections(
+      items: [ended, running, review, unread, blocked], showsAllWhenEmpty: true)
+    XCTAssertEqual(
+      withRunning.map(\.displayTitle),
+      ["需干预 · 1", "未读 · 1", "待验收 · 1", "运行中 · 1", "已结束 · 1"])
+
+    let withoutRunning = WorkQuery("").sections(
+      items: [ended, review, unread, blocked], showsAllWhenEmpty: true)
+    XCTAssertEqual(
+      withoutRunning.map(\.displayTitle),
+      ["需干预 · 1", "未读 · 1", "待验收 · 1", "已结束 · 1"])
+  }
+
   @MainActor
   private func eventually(_ match: () -> Bool) async throws {
     for _ in 0..<100 {

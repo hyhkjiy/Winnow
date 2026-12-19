@@ -8,7 +8,7 @@ extension WorkItem {
 }
 
 struct WorkMenuSummary {
-  static let sections: [WorkCenterSection] = [.attention, .possible, .review, .unread, .running]
+  static let sections: [WorkCenterSection] = [.attention, .possible, .unread, .review, .running]
   let warning: String
   private let counts: [WorkCenterSection: Int]
 
