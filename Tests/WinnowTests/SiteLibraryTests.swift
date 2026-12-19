@@ -109,6 +109,35 @@ final class SiteLibraryTests: XCTestCase {
   }
 
   @MainActor
+  func testReloadSkipsParsingWhenSourcesUnchangedAndPicksUpChanges() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let chromeDirectory = try makeChromeDirectory(in: root)
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    settings.chromeBookmarkDirectoryURL = chromeDirectory
+
+    let library = SiteLibrary(settings: settings)
+    var publishCount = 0
+    library.onSitesChanged = { _, _ in publishCount += 1 }
+    library.load()
+    XCTAssertEqual(publishCount, 1)
+
+    library.reload()
+    XCTAssertEqual(publishCount, 1, "来源文件未变化时 reload 不应重新解析和发布")
+
+    try JSONSiteStore(
+      catalogURL: settings.siteCatalogURL,
+      usageURL: root.appendingPathComponent("unused-usage.json")
+    ).saveCatalog(
+      SiteCatalog(sites: [SiteItem(id: "new", title: "New Site", url: "https://new.example/")]))
+    library.reload()
+    XCTAssertEqual(publishCount, 2)
+    XCTAssertTrue(library.sites.contains { $0.title == "New Site" })
+  }
+
+  @MainActor
   func testInvalidChromeDirectoryIsRejectedWithoutPersisting() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -67,4 +67,9 @@ final class SettingsWindowController: NSWindowController {
   func refreshDynamicState() {
     model.refresh()
   }
+
+  func refreshDynamicStateIfVisible() {
+    guard window?.isVisible == true else { return }
+    model.refreshIfStale()
+  }
 }

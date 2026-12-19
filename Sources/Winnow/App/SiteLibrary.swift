@@ -120,6 +120,8 @@ final class SiteLibrary {
   private var usageFailed = false
   private var chromeBookmarkSites: [SiteItem] = []
   private let settings: SettingsStore
+  /// 上次加载时各来源文件的签名（路径、修改时间、大小）。
+  private var loadedSourceSignature: [String]?
 
   init(settings: SettingsStore = .shared) {
     self.settings = settings
@@ -136,6 +138,7 @@ final class SiteLibrary {
   }
 
   private func load(liveChromeScan: ChromeBookmarkScan?) {
+    loadedSourceSignature = sourceSignature()
     let catalogResult = store.loadCatalog()
     let usageResult = store.loadUsage()
     sites = catalogResult.catalog.sites
@@ -168,8 +171,37 @@ final class SiteLibrary {
     applyLiveChromeBookmarkScan(scan)
   }
 
+  /// 每次唤出面板都会调用；来源文件都没变化时跳过重新解析，
+  /// 避免在主线程同步读取并解析 Chrome 书签、延迟面板出现。
   func reload() {
-    load()
+    guard let loadedSourceSignature, loadedSourceSignature == sourceSignature() else {
+      load()
+      return
+    }
+  }
+
+  private func sourceSignature() -> [String] {
+    let fileManager = FileManager.default
+    func stamp(_ url: URL) -> String {
+      let attributes = try? fileManager.attributesOfItem(atPath: url.path)
+      let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+      let size = (attributes?[.size] as? NSNumber)?.int64Value ?? -1
+      return "\(url.path)|\(modified)|\(size)"
+    }
+    var stamps = [stamp(store.catalogURL), stamp(store.usageURL)]
+    guard let chromeBookmarkDirectoryURL else { return stamps }
+    stamps.append(stamp(chromeBookmarkDirectoryURL.appendingPathComponent("Local State")))
+    let profiles =
+      (try? fileManager.contentsOfDirectory(
+        at: chromeBookmarkDirectoryURL, includingPropertiesForKeys: nil,
+        options: [.skipsHiddenFiles])) ?? []
+    for profile in profiles.sorted(by: { $0.path < $1.path }) {
+      for name in ["Bookmarks", "AccountBookmarks"] {
+        let file = profile.appendingPathComponent(name)
+        if fileManager.fileExists(atPath: file.path) { stamps.append(stamp(file)) }
+      }
+    }
+    return stamps
   }
 
   func setCatalogURL(_ url: URL) throws {

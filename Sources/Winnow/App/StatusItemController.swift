@@ -183,7 +183,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
   private func replaceDebugMenu(with windows: [WindowItem]) {
     debugWindowsMenu.removeAllItems()
     debugWindows = Dictionary(
-      uniqueKeysWithValues: windows.map { ($0.id, $0) }
+      windows.map { ($0.id, $0) },
+      uniquingKeysWith: { first, _ in first }
     )
 
     guard !windows.isEmpty else {

@@ -51,6 +51,8 @@ final class SettingsViewModel {
         backupPath: integration.backupURL(home: hookHome).path)
   }
 
+  private var lastRefreshedAt: TimeInterval?
+
   init(
     settings: SettingsStore,
     siteLibrary: SiteLibrary,
@@ -79,6 +81,7 @@ final class SettingsViewModel {
   }
 
   func refresh() {
+    lastRefreshedAt = ProcessInfo.processInfo.systemUptime
     permissions.refresh()
     permissions.refreshBrowserAutomation()
     launchAtLogin.refresh()
@@ -86,6 +89,16 @@ final class SettingsViewModel {
     refreshOpenAIKeyState()
     refreshLocalModelState()
     refreshHookStatus()
+  }
+
+  /// 避免打开设置窗口时 `show()`、App 激活和多个 Tab `onAppear` 在短时间内重复执行同步 IO。
+  func refreshIfStale(minimumInterval: TimeInterval = 0.5) {
+    if let lastRefreshedAt,
+      ProcessInfo.processInfo.systemUptime - lastRefreshedAt < minimumInterval
+    {
+      return
+    }
+    refresh()
   }
 
   func beginRecording(_ action: HotKeyAction) {

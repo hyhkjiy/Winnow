@@ -25,7 +25,6 @@ struct WorkCenterView: View {
   @State private var showsDetail = false
   @State private var showsCoverage = false
   @State private var relativeNow = Date()
-  private let relativeTimer = Timer.publish(every: 30, on: .main, in: .default).autoconnect()
 
   var body: some View {
     GeometryReader { geometry in
@@ -66,7 +65,19 @@ struct WorkCenterView: View {
       }
       .background(Color(nsColor: .windowBackgroundColor))
     }
-    .onReceive(relativeTimer) { relativeNow = $0 }
+    .task(id: model.isWindowVisible) {
+      guard model.isWindowVisible else { return }
+      relativeNow = Date()
+      while !Task.isCancelled {
+        do {
+          try await Task.sleep(for: .seconds(30))
+        } catch {
+          return
+        }
+        guard !Task.isCancelled else { return }
+        relativeNow = Date()
+      }
+    }
     .onChange(of: model.selection) { _, selection in
       if selection == nil { showsDetail = false }
     }
@@ -481,11 +492,7 @@ struct WorkCenterView: View {
   }
 
   private func clearFilters() {
-    model.project = nil
-    model.source = nil
-    model.query = ""
-    model.period = .all
-    model.attentionFilter = nil
+    model.clearFilters()
   }
 
   @ViewBuilder
@@ -710,8 +717,8 @@ struct WorkCenterView: View {
   }
 
   private func stalledLabel(for item: WorkItem) -> String? {
-    guard item.isStalledRunning() else { return nil }
-    let minutes = max(1, Int(Date().timeIntervalSince(item.updated) / 60))
+    guard item.isStalledRunning(at: relativeNow) else { return nil }
+    let minutes = max(1, Int(relativeNow.timeIntervalSince(item.updated) / 60))
     if minutes >= 60 {
       return "已静止 \(minutes / 60) 小时+"
     }

@@ -53,7 +53,8 @@ final class AppEnvironment {
     let permissionClient = AccessibilityPermissionClient()
     let screenCapturePermissionClient = ScreenCapturePermissionClient()
     let browserAutomationPermissionClient = BrowserAutomationPermissionClient()
-    let settingsStore = SettingsStore()
+    // 与 SettingsStore.shared 保持同一实例，避免设置窗口和浮层、工作中心读到不同状态。
+    let settingsStore = SettingsStore.shared
     let permissionStatus = PermissionStatusMonitor(
       accessibilityClient: permissionClient,
       screenCaptureClient: screenCapturePermissionClient,
@@ -80,7 +81,9 @@ final class AppEnvironment {
       systemClient: accessibilityClient,
       windowDiscovery: windowDiscovery
     )
-    let browserTabs = AppleScriptBrowserTabClient()
+    let browserTabs = AppleScriptBrowserTabClient(
+      discoveryRunner: BrowserTabScriptRunner(
+        timeout: 4, concurrent: true, label: "app.winnow.browser-tabs.discovery"))
     let overlayCoordinator = OverlayCoordinator(
       session: searchSession,
       onDiscoverWindows: {

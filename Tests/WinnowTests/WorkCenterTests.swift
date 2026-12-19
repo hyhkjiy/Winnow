@@ -263,4 +263,38 @@ final class WorkCenterTests: XCTestCase {
     XCTAssertEqual(notifications, 1)
     XCTAssertEqual(index.allItems.count, 2)
   }
+
+  func testReplaceWindowsDoesNotPublishObjectWillChangeAndClearFiltersResetsState() {
+    let model = WorkCenterModel()
+    model.replace(
+      [item("a", .waiting, source: .codex, project: "Alpha")],
+      warning: "",
+      disabled: []
+    )
+
+    var changes = 0
+    let cancellable = model.objectWillChange.sink { _ in changes += 1 }
+    defer { cancellable.cancel() }
+
+    // 无关窗口刷新不应触发整个工作中心视图失效。
+    model.replaceWindows([
+      WindowItem(processIdentifier: 999, applicationName: "Notes", title: "Scratch")
+    ])
+    XCTAssertEqual(changes, 0)
+
+    model.project = "Alpha"
+    model.source = .codex
+    model.period = .day
+    model.query = "a"
+    model.attentionFilter = .attention
+    let changesBeforeClear = changes
+    model.clearFilters()
+    XCTAssertNil(model.project)
+    XCTAssertNil(model.source)
+    XCTAssertEqual(model.period, .all)
+    XCTAssertEqual(model.query, "")
+    XCTAssertNil(model.attentionFilter)
+    // 只有清空后的最终一次 filter() 可能触发变化，而不是每个属性各过滤一次。
+    XCTAssertLessThanOrEqual(changes - changesBeforeClear, 6)
+  }
 }

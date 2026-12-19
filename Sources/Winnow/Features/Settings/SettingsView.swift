@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
   @Bindable var settings: SettingsStore
   @Bindable var model: SettingsViewModel
+  @State private var pendingSourceColors: [WorkSource: Color] = [:]
+  @State private var colorCommitTasks: [WorkSource: Task<Void, Never>] = [:]
 
   var body: some View {
     TabView {
@@ -201,7 +203,7 @@ struct SettingsView: View {
     }
     .formStyle(.grouped)
     .onAppear {
-      model.refresh()
+      model.refreshIfStale()
     }
   }
 
@@ -354,10 +356,14 @@ struct SettingsView: View {
           HStack(spacing: 12) {
             WorkSourceBadge(
               source: source,
-              hex: settings.sourceBadgeHex(for: source))
+              hex: displayedSourceBadgeHex(for: source))
             Spacer()
-            if settings.isSourceBadgeColorCustomized(for: source) {
+            if settings.isSourceBadgeColorCustomized(for: source)
+              || pendingSourceColors[source] != nil
+            {
               Button("恢复") {
+                colorCommitTasks.removeValue(forKey: source)?.cancel()
+                pendingSourceColors.removeValue(forKey: source)
                 settings.setSourceBadgeHex(nil, for: source)
               }
               .buttonStyle(.borderless)
@@ -371,8 +377,11 @@ struct SettingsView: View {
             .labelsHidden()
           }
         }
-        if !settings.workSourceColorOverrides.isEmpty {
+        if !settings.workSourceColorOverrides.isEmpty || !pendingSourceColors.isEmpty {
           Button("全部恢复默认") {
+            for task in colorCommitTasks.values { task.cancel() }
+            colorCommitTasks.removeAll()
+            pendingSourceColors.removeAll()
             settings.resetAllSourceBadgeColors()
           }
         }
@@ -427,7 +436,10 @@ struct SettingsView: View {
     }
     .formStyle(.grouped)
     .onAppear {
-      model.refresh()
+      model.refreshIfStale()
+    }
+    .onDisappear {
+      flushPendingSourceColors()
     }
   }
 
@@ -509,16 +521,52 @@ struct SettingsView: View {
     }
   }
 
+  private func displayedSourceBadgeHex(for source: WorkSource) -> String {
+    if let pending = pendingSourceColors[source],
+      let hex = WorkSourceBadgePalette.hex(from: pending)
+    {
+      return hex
+    }
+    return settings.sourceBadgeHex(for: source)
+  }
+
   private func sourceColorBinding(for source: WorkSource) -> Binding<Color> {
     Binding(
       get: {
-        WorkSourceBadgePalette.swiftUIColor(hex: settings.sourceBadgeHex(for: source))
+        pendingSourceColors[source]
+          ?? WorkSourceBadgePalette.swiftUIColor(hex: settings.sourceBadgeHex(for: source))
       },
       set: { newColor in
-        if let hex = WorkSourceBadgePalette.hex(from: newColor) {
-          settings.setSourceBadgeHex(hex, for: source)
+        pendingSourceColors[source] = newColor
+        colorCommitTasks.removeValue(forKey: source)?.cancel()
+        // 拖动 ColorPicker 会每帧回调；本地立即预览，持久化与全局重绘防抖 150ms 提交。
+        colorCommitTasks[source] = Task { @MainActor in
+          do {
+            try await Task.sleep(for: .milliseconds(150))
+          } catch {
+            return
+          }
+          guard !Task.isCancelled else { return }
+          commitPendingSourceColor(for: source)
         }
       })
+  }
+
+  private func commitPendingSourceColor(for source: WorkSource) {
+    colorCommitTasks.removeValue(forKey: source)
+    guard let pending = pendingSourceColors.removeValue(forKey: source),
+      let hex = WorkSourceBadgePalette.hex(from: pending)
+    else { return }
+    settings.setSourceBadgeHex(hex, for: source)
+  }
+
+  private func flushPendingSourceColors() {
+    let pendingSources = Array(pendingSourceColors.keys)
+    for task in colorCommitTasks.values { task.cancel() }
+    colorCommitTasks.removeAll()
+    for source in pendingSources {
+      commitPendingSourceColor(for: source)
+    }
   }
 
   private var siteStatusText: String {

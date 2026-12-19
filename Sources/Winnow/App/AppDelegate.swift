@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidBecomeActive(_ notification: Notification) {
     environment.windowEventMonitor.synchronizeRunningApplications()
     environment.permissionStatus.refresh()
-    environment.settingsWindowController.refreshDynamicState()
+    environment.settingsWindowController.refreshDynamicStateIfVisible()
     guard
       environment.overlayCoordinator.isVisible,
       environment.searchSession.phase == .accessibilityPermissionRequired

@@ -64,10 +64,18 @@ final class WorkCenterModel: ObservableObject {
       if !suppressFilter { filter() }
     }
   }
-  @Published var project: String? { didSet { filter() } }
-  @Published var source: WorkSource? { didSet { filter() } }
-  @Published var period = WorkPeriod.all { didSet { filter() } }
-  @Published var query = "" { didSet { filter() } }
+  @Published var project: String? {
+    didSet { filterIfNeeded(changed: oldValue != project) }
+  }
+  @Published var source: WorkSource? {
+    didSet { filterIfNeeded(changed: oldValue != source) }
+  }
+  @Published var period = WorkPeriod.all {
+    didSet { filterIfNeeded(changed: oldValue != period) }
+  }
+  @Published var query = "" {
+    didSet { filterIfNeeded(changed: oldValue != query) }
+  }
   @Published var selection: String? {
     didSet {
       if !suppressSelectionSync, oldValue != selection {
@@ -81,7 +89,8 @@ final class WorkCenterModel: ObservableObject {
   @Published private(set) var activeProjectWindows: [WindowItem] = []
   @Published private(set) var selectedRelatedWindows: [WindowItem] = []
   @Published private(set) var selectedDisplayPaths: [String] = []
-  @Published private(set) var windows: [WindowItem] = []
+  /// 只供 model 内部推导关联窗口；视图不直接读取，因此不发布变化，避免窗口刷新导致整页重建。
+  private(set) var windows: [WindowItem] = []
   @Published private(set) var coverage = ""
   @Published private(set) var deferred: [WorkPersonalRecord] = []
   @Published private(set) var actionMessage = ""
@@ -89,6 +98,7 @@ final class WorkCenterModel: ObservableObject {
   @Published private(set) var blockedTotalCount = 0
   @Published private(set) var runningTotalCount = 0
   @Published private(set) var stalledRunningCount = 0
+  @Published var isWindowVisible = false
 
   private weak var index: WorkIndex?
   private var projectIndex = WorkProjectResolver.Index(summaries: [], itemProjectIDs: [:])
@@ -258,6 +268,23 @@ final class WorkCenterModel: ObservableObject {
     attentionFilter = nil
     destination = target
     suppressFilter = false
+    filter()
+  }
+
+  /// 一次性清空所有筛选条件，只触发一次过滤。
+  func clearFilters() {
+    suppressFilter = true
+    project = nil
+    source = nil
+    query = ""
+    period = .all
+    attentionFilter = nil
+    suppressFilter = false
+    filter()
+  }
+
+  private func filterIfNeeded(changed: Bool) {
+    guard changed, !suppressFilter else { return }
     filter()
   }
 

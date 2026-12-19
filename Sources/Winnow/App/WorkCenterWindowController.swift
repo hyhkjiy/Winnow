@@ -32,13 +32,28 @@ final class WorkCenterWindowController: NSWindowController {
     NotificationCenter.default.addObserver(
       self, selector: #selector(handleDeminiaturize),
       name: NSWindow.didDeminiaturizeNotification, object: window)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(handleHidden),
+      name: NSWindow.willCloseNotification, object: window)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(handleHidden),
+      name: NSWindow.didMiniaturizeNotification, object: window)
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
   @objc private func handleDeminiaturize() {
+    model.isWindowVisible = true
     onBecomeVisible?()
+  }
+
+  @objc private func handleHidden() {
+    model.isWindowVisible = false
   }
 
   @objc private func recoverWindow() {
@@ -54,6 +69,7 @@ final class WorkCenterWindowController: NSWindowController {
     recoverWindow()
     window?.deminiaturize(nil)
     showWindow(nil)
+    model.isWindowVisible = true
     NSApp.activate(ignoringOtherApps: true)
     window?.makeKeyAndOrderFront(nil)
   }
