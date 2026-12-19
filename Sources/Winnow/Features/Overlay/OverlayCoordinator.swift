@@ -22,6 +22,7 @@ final class OverlayCoordinator {
   private let closeCommandController: CloseCommandController
   private let settings: SettingsStore
   private var panels: [CGDirectDisplayID: PanelEntry] = [:]
+  private var primaryDisplayID: CGDirectDisplayID?
   private var screenObserver: NSObjectProtocol?
   private var discoveryTask: Task<Void, Never>?
   private var tabDiscoveryTask: Task<Void, Never>?
@@ -118,15 +119,41 @@ final class OverlayCoordinator {
   }
 
   func toggle() {
+    toggle(mode: .switcher)
+  }
+
+  func toggle(mode: LauncherMode) {
     guard !closeCommandController.isHandlingClose else { return }
-    isVisible ? hide() : show()
+    if !isVisible {
+      show(mode: mode)
+    } else if session.activeMode == mode {
+      hide()
+    } else {
+      session.setMode(mode, preserveQuery: true)
+      if let displayID = primaryDisplayID ?? panels.keys.first {
+        promotePrimary(displayID: displayID)
+      }
+    }
   }
 
   func show() {
+    show(mode: isVisible ? nil : .switcher)
+  }
+
+  func show(mode: LauncherMode) {
+    show(mode: Optional(mode))
+  }
+
+  private func show(mode targetMode: LauncherMode?) {
     let shouldDiscoverWindows = !isVisible
     if shouldDiscoverWindows {
+      if let targetMode {
+        session.setMode(targetMode, preserveQuery: false)
+      }
       onReloadSites()
       onShowWork?()
+    } else if let targetMode, session.activeMode != targetMode {
+      session.setMode(targetMode, preserveQuery: true)
     }
     if shouldDiscoverWindows {
       presentationGeneration = UUID()
@@ -282,6 +309,7 @@ final class OverlayCoordinator {
       entry.panel.close()
     }
     panels.removeAll()
+    primaryDisplayID = nil
     isVisible = false
 
     if resetSession {
@@ -319,6 +347,9 @@ final class OverlayCoordinator {
       session: session,
       recordSearchHint: { [settings] in
         settings.recordSearchHintPresentation()
+      },
+      modeSwitchShortcut: { [settings] in
+        settings.modeSwitchShortcut
       }
     )
     panel.onCloseShortcut = { [weak controller] event in
@@ -448,6 +479,7 @@ final class OverlayCoordinator {
   }
 
   private func promotePrimary(displayID: CGDirectDisplayID) {
+    primaryDisplayID = displayID
     for (candidateDisplayID, entry) in panels {
       let isPrimary = candidateDisplayID == displayID
       entry.controller.setPrimary(isPrimary)

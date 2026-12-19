@@ -1,10 +1,23 @@
 import Carbon
 import Foundation
 
-final class GlobalHotKeyManager {
+protocol GlobalHotKeyRegistering: AnyObject {
+  var onPressed: (() -> Void)? { get set }
+  func register(keyCode: UInt32, modifiers: UInt32) -> GlobalHotKeyManager.RegistrationResult
+  func unregister()
+}
+
+final class GlobalHotKeyManager: GlobalHotKeyRegistering {
   enum RegistrationResult: Equatable {
     case success
     case failure(OSStatus)
+  }
+
+  static func describe(status: OSStatus) -> String {
+    if status == OSStatus(eventHotKeyExistsErr) {
+      return "该快捷键已被系统或其他应用占用"
+    }
+    return "无法注册全局快捷键（错误码 \(status)）"
   }
 
   var onPressed: (() -> Void)?

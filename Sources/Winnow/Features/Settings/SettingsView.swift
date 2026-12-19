@@ -21,6 +21,35 @@ struct SettingsView: View {
   private var generalTab: some View {
     Form {
       Section {
+        ForEach(HotKeyAction.allCases) { action in
+          ShortcutRow(
+            action: action,
+            shortcut: settings.shortcut(for: action),
+            isRecording: model.recordingAction == action,
+            state: model.shortcutState(for: action),
+            transientError: model.shortcutFeedback[action],
+            isCustomized: settings.isShortcutCustomized(for: action),
+            onStartRecording: { model.beginRecording(action) },
+            onCapture: { model.commitShortcut($0, for: action) },
+            onCancelRecording: { model.cancelShortcutRecording() },
+            onClear: { model.clearShortcut(for: action) },
+            onReset: { model.resetShortcut(for: action) }
+          )
+        }
+        if model.hasCustomizedShortcuts {
+          Button("全部恢复默认") {
+            model.resetAllShortcuts()
+          }
+        }
+      } header: {
+        Text("快捷键")
+      } footer: {
+        Text(
+          "点击录制快捷键时将暂停全局热键（按 Esc 取消）。若与其他应用或系统快捷键冲突将拒绝保存并保留原设置；部分使用事件监听的第三方启动器需实际按下核实。面板内循环切换子筛选固定使用 Tab / Shift+Tab（或 ⌘1–⌘6）。"
+        )
+      }
+
+      Section {
         Toggle(
           "登录时自动启动",
           isOn: Binding(
@@ -510,6 +539,76 @@ struct SettingsView: View {
     case .notGranted, .failed:
       return .orange
     }
+  }
+}
+
+private struct ShortcutRow: View {
+  let action: HotKeyAction
+  let shortcut: KeyShortcut?
+  let isRecording: Bool
+  let state: ShortcutRegistrationState
+  let transientError: String?
+  let isCustomized: Bool
+  let onStartRecording: () -> Void
+  let onCapture: (KeyShortcut) -> Void
+  let onCancelRecording: () -> Void
+  let onClear: () -> Void
+  let onReset: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .center, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(action.title)
+          Text(action.subtitle)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 12)
+        ShortcutRecorderView(
+          shortcut: shortcut,
+          isRecording: isRecording,
+          onStartRecording: onStartRecording,
+          onCapture: onCapture,
+          onCancel: onCancelRecording
+        )
+        .frame(height: 26)
+        if shortcut != nil {
+          Button {
+            onClear()
+          } label: {
+            Image(systemName: "xmark.circle.fill")
+              .foregroundStyle(.secondary)
+          }
+          .buttonStyle(.plain)
+          .help("清除快捷键")
+          .accessibilityLabel("清除\(action.title)快捷键")
+        }
+        if isCustomized {
+          Button("恢复") {
+            onReset()
+          }
+          .buttonStyle(.borderless)
+          .foregroundStyle(.secondary)
+          .help("恢复默认快捷键")
+        }
+      }
+      if let transientError {
+        Text(transientError)
+          .font(.caption)
+          .foregroundStyle(.red)
+      } else if case .failed(let message) = state {
+        Text(message)
+          .font(.caption)
+          .foregroundStyle(.red)
+      } else if case .activeWithWarning(let warning) = state {
+        Text(warning)
+          .font(.caption)
+          .foregroundStyle(.orange)
+      }
+    }
+    .padding(.vertical, 2)
   }
 }
 

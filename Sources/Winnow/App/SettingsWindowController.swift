@@ -4,16 +4,19 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSWindowController {
   private let model: SettingsViewModel
+  private var windowCloseObserver: NSObjectProtocol?
 
   init(
     permissionStatus: PermissionStatusMonitor,
     settings: SettingsStore,
-    siteLibrary: SiteLibrary
+    siteLibrary: SiteLibrary,
+    hotKeyCoordinator: HotKeyCoordinator? = nil
   ) {
     let model = SettingsViewModel(
       settings: settings,
       siteLibrary: siteLibrary,
-      permissions: permissionStatus
+      permissions: permissionStatus,
+      hotKeyCoordinator: hotKeyCoordinator
     )
     self.model = model
 
@@ -31,6 +34,21 @@ final class SettingsWindowController: NSWindowController {
     window.contentViewController = NSHostingController(
       rootView: SettingsView(settings: settings, model: model)
     )
+    windowCloseObserver = NotificationCenter.default.addObserver(
+      forName: NSWindow.willCloseNotification,
+      object: window,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        self?.model.cancelShortcutRecording()
+      }
+    }
+  }
+
+  deinit {
+    if let windowCloseObserver {
+      NotificationCenter.default.removeObserver(windowCloseObserver)
+    }
   }
 
   @available(*, unavailable)

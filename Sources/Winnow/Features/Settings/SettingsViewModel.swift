@@ -19,6 +19,7 @@ final class SettingsViewModel {
   let siteLibrary: SiteLibrary
   let permissions: PermissionStatusMonitor
   let launchAtLogin: LaunchAtLoginService
+  let hotKeyCoordinator: HotKeyCoordinator?
 
   private let importCoordinator: ChromeBookmarkImportCoordinator
   private let hookHome: URL
@@ -35,6 +36,8 @@ final class SettingsViewModel {
   private(set) var isTestingOpenAI = false
   private(set) var openAITestFeedback: (message: String, isError: Bool)?
   private(set) var localModelState: LocalModelState = .notDownloaded
+  var recordingAction: HotKeyAction?
+  private(set) var shortcutFeedback: [HotKeyAction: String] = [:]
 
   var hookLinkPath: String {
     WorkHookInstaller.hookLinkURL(home: hookHome).path
@@ -52,6 +55,7 @@ final class SettingsViewModel {
     settings: SettingsStore,
     siteLibrary: SiteLibrary,
     permissions: PermissionStatusMonitor,
+    hotKeyCoordinator: HotKeyCoordinator? = nil,
     hookHome: URL = FileManager.default.homeDirectoryForCurrentUser,
     hookExecutableURL: URL = Bundle.main.executableURL
       ?? URL(fileURLWithPath: "/Applications/Winnow.app/Contents/MacOS/Winnow"),
@@ -64,6 +68,7 @@ final class SettingsViewModel {
     self.settings = settings
     self.siteLibrary = siteLibrary
     self.permissions = permissions
+    self.hotKeyCoordinator = hotKeyCoordinator
     self.hookHome = hookHome
     self.hookExecutableURL = hookExecutableURL
     self.replyClassifierAvailabilityProvider = replyClassifierAvailabilityProvider
@@ -81,6 +86,99 @@ final class SettingsViewModel {
     refreshOpenAIKeyState()
     refreshLocalModelState()
     refreshHookStatus()
+  }
+
+  func beginRecording(_ action: HotKeyAction) {
+    shortcutFeedback.removeValue(forKey: action)
+    recordingAction = action
+    hotKeyCoordinator?.setRecording(true)
+  }
+
+  func cancelShortcutRecording() {
+    if recordingAction != nil {
+      recordingAction = nil
+    }
+    hotKeyCoordinator?.setRecording(false)
+  }
+
+  func commitShortcut(_ shortcut: KeyShortcut, for action: HotKeyAction) {
+    recordingAction = nil
+    if let hotKeyCoordinator {
+      let state = hotKeyCoordinator.update(action, to: shortcut)
+      hotKeyCoordinator.setRecording(false)
+      if case .failed(let message) = state {
+        shortcutFeedback[action] = message
+      } else {
+        shortcutFeedback.removeValue(forKey: action)
+      }
+      return
+    }
+    let validation = ShortcutValidator.validate(
+      shortcut,
+      for: action,
+      existing: settings.allShortcuts
+    )
+    if case .invalid(let message) = validation {
+      shortcutFeedback[action] = message
+      return
+    }
+    settings.setShortcut(shortcut, for: action)
+    shortcutFeedback.removeValue(forKey: action)
+  }
+
+  func clearShortcut(for action: HotKeyAction) {
+    if recordingAction == action {
+      recordingAction = nil
+    }
+    if let hotKeyCoordinator {
+      _ = hotKeyCoordinator.update(action, to: nil)
+      hotKeyCoordinator.setRecording(false)
+    } else {
+      settings.setShortcut(nil, for: action)
+    }
+    shortcutFeedback.removeValue(forKey: action)
+  }
+
+  func resetShortcut(for action: HotKeyAction) {
+    if recordingAction == action {
+      recordingAction = nil
+    }
+    if let hotKeyCoordinator {
+      let state = hotKeyCoordinator.reset(action)
+      hotKeyCoordinator.setRecording(false)
+      if case .failed(let message) = state {
+        shortcutFeedback[action] = message
+      } else {
+        shortcutFeedback.removeValue(forKey: action)
+      }
+    } else {
+      settings.setShortcut(action.defaultShortcut, for: action)
+      shortcutFeedback.removeValue(forKey: action)
+    }
+  }
+
+  func resetAllShortcuts() {
+    recordingAction = nil
+    if let hotKeyCoordinator {
+      hotKeyCoordinator.resetAll()
+      hotKeyCoordinator.setRecording(false)
+    } else {
+      for action in HotKeyAction.allCases {
+        settings.setShortcut(action.defaultShortcut, for: action)
+      }
+    }
+    shortcutFeedback.removeAll()
+  }
+
+  func shortcutState(for action: HotKeyAction) -> ShortcutRegistrationState {
+    if let hotKeyCoordinator {
+      return hotKeyCoordinator.state(for: action)
+    }
+    return settings.shortcut(for: action) == nil ? .disabled : .active
+  }
+
+  var hasCustomizedShortcuts: Bool {
+    HotKeyAction.allCases.contains { settings.isShortcutCustomized(for: $0) }
   }
 
   func refreshHookStatus() {

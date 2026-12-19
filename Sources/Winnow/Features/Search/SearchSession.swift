@@ -27,7 +27,20 @@ enum WindowSearchNodeID: Hashable {
   case site(String)
   case link(String)
   case work(String)
+  case modeSwitch(LauncherMode)
   case section(String)
+}
+
+enum LauncherMode: String, CaseIterable, Equatable, Sendable {
+  case switcher
+  case workCenter
+
+  var label: String {
+    switch self {
+    case .switcher: "切换"
+    case .workCenter: "工作"
+    }
+  }
 }
 
 final class WindowSearchNode: NSObject {
@@ -38,6 +51,7 @@ final class WindowSearchNode: NSObject {
     case site
     case link
     case work
+    case modeSwitch
     case section
   }
 
@@ -49,6 +63,7 @@ final class WindowSearchNode: NSObject {
   let site: SiteItem?
   let linkURL: URL?
   let work: WorkItem?
+  let targetMode: LauncherMode?
   let breadcrumb: String?
   let children: [WindowSearchNode]
 
@@ -61,6 +76,7 @@ final class WindowSearchNode: NSObject {
     site: SiteItem? = nil,
     linkURL: URL? = nil,
     work: WorkItem? = nil,
+    targetMode: LauncherMode? = nil,
     breadcrumb: String? = nil,
     children: [WindowSearchNode] = []
   ) {
@@ -72,6 +88,7 @@ final class WindowSearchNode: NSObject {
     self.site = site
     self.linkURL = linkURL
     self.work = work
+    self.targetMode = targetMode
     self.breadcrumb = breadcrumb
     self.children = children
   }
@@ -95,7 +112,9 @@ final class WindowSearchNode: NSObject {
   }
 
   var activationWindow: WindowItem? {
-    guard kind != .tab, kind != .site, kind != .link, kind != .section else { return nil }
+    guard kind != .tab, kind != .site, kind != .link, kind != .section, kind != .modeSwitch else {
+      return nil
+    }
     return window ?? children.compactMap(\.activationWindow).first
   }
 }
@@ -194,6 +213,7 @@ final class WindowSearchTransliterationCache {
 @MainActor
 final class SearchSession: ObservableObject {
   private enum QueryScopePrefix: String {
+    case all = "a"
     case windows = "w"
     case tabs = "tb"
     case bookmarks = "bm"
@@ -205,9 +225,11 @@ final class SearchSession: ObservableObject {
   @Published private(set) var allSites: [SiteItem] = []
   @Published private(set) var siteUsage: [String: SiteUsage] = [:]
   @Published private(set) var scope: SearchScope = .all
-  @Published private(set) var isWorkCenterOpen = false
+  @Published private(set) var mode: LauncherMode = .switcher
   @Published private(set) var workFilter: WorkScopeFilter = .all
   @Published private(set) var unavailableBrowsers: [String] = []
+  private var savedSwitcherScope: SearchScope = .all
+  private var savedWorkFilter: WorkScopeFilter = .all
   private(set) var workItems: [WorkItem] = []
   private(set) var workWarning = ""
   private(set) var workAlert = ""
@@ -231,7 +253,15 @@ final class SearchSession: ObservableObject {
 
   var hasQueryScopePrefix: Bool { queryScopePrefix != nil || isWorkQuery }
   var isWorkQuery: Bool { WorkQuery(query).isScoped }
-  var isInWorkCenterView: Bool { isWorkCenterOpen || isWorkQuery }
+  var isWorkCenterOpen: Bool { mode == .workCenter }
+
+  var activeMode: LauncherMode {
+    if queryScopePrefix != nil { return .switcher }
+    if isWorkQuery { return .workCenter }
+    return mode
+  }
+
+  var isInWorkCenterView: Bool { activeMode == .workCenter }
 
   var activeWorkFilter: WorkScopeFilter {
     if isWorkQuery {
@@ -249,6 +279,7 @@ final class SearchSession: ObservableObject {
 
   var effectiveScope: SearchScope {
     switch queryScopePrefix {
+    case .all: return .all
     case .windows: return .windows
     case .tabs: return .tabs
     case .bookmarks: return .sites
@@ -257,18 +288,19 @@ final class SearchSession: ObservableObject {
   }
 
   var scopeLabel: String {
+    if queryScopePrefix == .all { return "全部" }
     if queryScopePrefix == .tabs { return "标签页" }
     if queryScopePrefix == .bookmarks { return "书签" }
     return WorkQuery(query).label ?? effectiveScope.label
   }
 
   var isWorkScope: Bool {
-    isWorkCenterOpen || isWorkQuery || effectiveScope == .sessions || effectiveScope == .tasks
+    activeMode == .workCenter || effectiveScope == .sessions || effectiveScope == .tasks
   }
 
   var needsWindowPermission: Bool {
     phase == .accessibilityPermissionRequired
-      && !isWorkCenterOpen
+      && activeMode == .switcher
       && (effectiveScope == .all || effectiveScope == .windows)
   }
 
@@ -456,27 +488,70 @@ final class SearchSession: ObservableObject {
       enterWorkCenter(filter: .tasks)
       return
     case .all, .windows, .tabs, .sites:
-      let changed = isWorkCenterOpen || workFilter != .all || self.scope != scope
-      isWorkCenterOpen = false
-      workFilter = .all
+      if mode == .workCenter {
+        savedWorkFilter = workFilter
+      }
+      savedSwitcherScope = scope
+      let changed = mode != .switcher || self.scope != scope
+      mode = .switcher
       self.scope = scope
       guard changed, !hasQueryScopePrefix else { return }
       rebuildEntries(preferFirstSelection: true)
     }
   }
 
-  func enterWorkCenter(filter: WorkScopeFilter = .all) {
-    let targetScope: SearchScope =
-      switch filter {
-      case .sessions: .sessions
-      case .tasks: .tasks
-      default: .all
+  func setMode(_ newMode: LauncherMode, preserveQuery: Bool = true) {
+    let currentActiveMode = activeMode
+    if mode == .switcher {
+      savedSwitcherScope = SearchScope.topLevelScopes.contains(scope) ? scope : .all
+    } else {
+      savedWorkFilter = workFilter
+    }
+
+    var nextQuery = query
+    if preserveQuery {
+      if newMode == .workCenter, queryScopePrefix != nil {
+        nextQuery = searchTerm
+      } else if newMode == .switcher, isWorkQuery {
+        nextQuery = searchTerm
       }
-    let changed = !isWorkCenterOpen || workFilter != filter || scope != targetScope
-    isWorkCenterOpen = true
-    workFilter = filter
+    } else {
+      nextQuery = ""
+    }
+
+    let targetScope = newMode == .switcher ? savedSwitcherScope : Self.searchScope(for: savedWorkFilter)
+    let targetWorkFilter = savedWorkFilter
+    let changed =
+      mode != newMode || query != nextQuery || scope != targetScope || workFilter != targetWorkFilter
+      || currentActiveMode != newMode
+
+    mode = newMode
+    query = nextQuery
     scope = targetScope
-    guard changed, !isWorkQuery else { return }
+    workFilter = targetWorkFilter
+    guard changed else { return }
+    rebuildEntries(preferFirstSelection: true)
+  }
+
+  func toggleMode(preserveQuery: Bool = true) {
+    setMode(activeMode == .switcher ? .workCenter : .switcher, preserveQuery: preserveQuery)
+  }
+
+  func enterWorkCenter(filter: WorkScopeFilter? = nil) {
+    if mode == .switcher {
+      savedSwitcherScope = SearchScope.topLevelScopes.contains(scope) ? scope : .all
+    }
+    let targetFilter = filter ?? savedWorkFilter
+    savedWorkFilter = targetFilter
+    let targetScope = Self.searchScope(for: targetFilter)
+    let nextQuery = queryScopePrefix != nil ? searchTerm : query
+    let changed =
+      mode != .workCenter || workFilter != targetFilter || scope != targetScope || query != nextQuery
+    mode = .workCenter
+    workFilter = targetFilter
+    scope = targetScope
+    query = nextQuery
+    guard changed else { return }
     rebuildEntries(preferFirstSelection: true)
   }
 
@@ -487,12 +562,22 @@ final class SearchSession: ObservableObject {
   func exitWorkCenter(to scope: SearchScope = .all) {
     let targetScope: SearchScope =
       SearchScope.topLevelScopes.contains(scope) ? scope : .all
-    let changed = isWorkCenterOpen || workFilter != .all || self.scope != targetScope
-    isWorkCenterOpen = false
-    workFilter = .all
+    savedSwitcherScope = targetScope
+    let nextQuery = isWorkQuery ? searchTerm : query
+    let changed = mode != .switcher || self.scope != targetScope || query != nextQuery
+    mode = .switcher
     self.scope = targetScope
+    query = nextQuery
     guard changed else { return }
     rebuildEntries(preferFirstSelection: true)
+  }
+
+  private static func searchScope(for filter: WorkScopeFilter) -> SearchScope {
+    switch filter {
+    case .sessions: .sessions
+    case .tasks: .tasks
+    default: .all
+    }
   }
 
   func topLevelWorkCount() -> Int {
@@ -530,9 +615,8 @@ final class SearchSession: ObservableObject {
       : SiteSearchIndex.ranked(
         siteList, query: term, usage: siteUsage, transliterationCache: transliterationCache
       ).count
-    let workCount = topLevelWorkCount()
     return [
-      .all: windowCount + tabCount + siteCount + workCount,
+      .all: windowCount + tabCount + siteCount,
       .windows: windowCount,
       .tabs: tabCount,
       .sites: siteCount,
@@ -672,9 +756,8 @@ final class SearchSession: ObservableObject {
   func reset() {
     unavailableApplicationCount = 0
     query = ""
-    scope = .all
-    isWorkCenterOpen = false
-    workFilter = .all
+    workFilter = savedWorkFilter
+    scope = mode == .switcher ? savedSwitcherScope : Self.searchScope(for: savedWorkFilter)
     historicalWorkItems = []
     historyWarning = ""
     historyCoverage = ""
@@ -805,18 +888,30 @@ final class SearchSession: ObservableObject {
   private func makeDisplayEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {
     let filter = WorkQuery(query)
     let searchItems = combinedWorkItems()
+    let inWorkMode = activeMode == .workCenter
     let work = filter.sections(
       items: searchItems,
-      scope: effectiveScope,
-      filter: isWorkCenterOpen && !filter.isScoped ? workFilter : .all,
-      showsAllWhenEmpty: isWorkCenterOpen)
+      scope: inWorkMode ? effectiveScope : .all,
+      filter: inWorkMode && !filter.isScoped ? activeWorkFilter : .all,
+      showsAllWhenEmpty: inWorkMode)
     if isWorkScope { return work }
     let base = standardEntries(from: logicalEntries)
     guard effectiveScope == .all, queryScopePrefix == nil else { return base }
-    if searchTerm.isEmpty {
+    let term = searchTerm
+    guard !term.isEmpty else {
       return base
     }
-    return base + work
+    let workCount = topLevelWorkCount()
+    guard workCount > 0 else {
+      return base
+    }
+    let jumpNode = WindowSearchNode(
+      id: .modeSwitch(.workCenter),
+      kind: .modeSwitch,
+      displayTitle: "在工作中心查看「\(term)」· \(workCount) 条",
+      targetMode: .workCenter
+    )
+    return base + [jumpNode]
   }
 
   private func standardEntries(from logicalEntries: [WindowSearchNode]) -> [WindowSearchNode] {

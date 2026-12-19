@@ -22,7 +22,7 @@ final class WorkSearchTests: XCTestCase {
     XCTAssertTrue(session.displayEntries.isEmpty)
     XCTAssertNil(session.selectedNode)
     XCTAssertEqual(session.topLevelWorkCount(), 2)
-    XCTAssertEqual(session.topLevelFacetCounts()[.all], 2)
+    XCTAssertEqual(session.topLevelFacetCounts()[.all], 0)
     for (query, expected) in [
       ("s codex alpha", [waiting]), ("@wait alpha", [waiting]), ("@run", [running]),
       ("t alpha", [review]), ("@review", [review]), ("@error", []), ("w alpha", []),

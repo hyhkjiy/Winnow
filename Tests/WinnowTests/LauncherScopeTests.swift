@@ -21,9 +21,12 @@ final class LauncherScopeTests: XCTestCase {
     XCTAssertFalse(session.displayEntries.contains { $0.isSection })
     XCTAssertEqual(session.displayEntries.first?.site, site)
     XCTAssertEqual(session.topLevelWorkCount(), 6)
-    XCTAssertEqual(session.topLevelFacetCounts()[.all], 8)
+    XCTAssertEqual(session.topLevelFacetCounts()[.all], 2)
     XCTAssertEqual(session.displayVisibleNodes.compactMap(\.work).count, 0)
-    let controller = SearchPanelViewController(session: session, recordSearchHint: { false })
+    let controller = SearchPanelViewController(
+      session: session,
+      recordSearchHint: { false },
+      modeSwitchShortcut: { .defaultModeSwitch })
     let panel = SearchPanel(
       contentRect: NSRect(x: 100, y: 100, width: 640, height: 400),
       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -39,24 +42,23 @@ final class LauncherScopeTests: XCTestCase {
     await drainRendering()
     controller.view.layoutSubtreeIfNeeded()
     try capture(controller.view, name: "home")
-    let scopeBar = try XCTUnwrap(
-      controller.view.subviews.compactMap { $0 as? NSStackView }
-        .first { $0.accessibilityLabel() == "搜索范围" })
-    let workCenterButton = try XCTUnwrap(
-      scopeBar.arrangedSubviews.compactMap { $0 as? NSButton }
-        .first { $0.identifier?.rawValue == "work-center.entry" })
-    XCTAssertFalse(workCenterButton.isHidden)
-    XCTAssertEqual(workCenterButton.accessibilityRole(), .button)
-    XCTAssertEqual(workCenterButton.attributedTitle.string, "工作中心 6 ›")
+    let switcherModeButton = try XCTUnwrap(
+      controller.view.subviews.compactMap { findButton(id: "mode.switcher", in: $0) }.first)
+    let workModeButton = try XCTUnwrap(
+      controller.view.subviews.compactMap { findButton(id: "mode.workCenter", in: $0) }.first)
+    XCTAssertFalse(switcherModeButton.isHidden)
+    XCTAssertFalse(workModeButton.isHidden)
+    XCTAssertEqual(switcherModeButton.attributedTitle.string, "切换")
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作 6")
     var opens = 0
     session.showWorkCenter = { opens += 1 }
     session.replaceSites(with: [site, SiteItem(title: "New site", url: "https://new.example")])
     XCTAssertTrue(
-      workCenterButton.sendAction(
-        try XCTUnwrap(workCenterButton.action), to: workCenterButton.target))
+      workModeButton.sendAction(
+        try XCTUnwrap(workModeButton.action), to: workModeButton.target))
     await drainRendering()
     XCTAssertTrue(session.isWorkCenterOpen)
-    XCTAssertTrue(workCenterButton.isHidden)
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作")
     XCTAssertEqual(opens, 0)
     let shiftReturn = try XCTUnwrap(
       NSEvent.keyEvent(
@@ -66,15 +68,18 @@ final class LauncherScopeTests: XCTestCase {
     XCTAssertTrue(controller.handleScopeShortcut(shiftReturn))
     XCTAssertEqual(opens, 1)
     XCTAssertEqual(session.query, "")
+    session.setScope(.windows)
     session.setScope(.tasks)
     session.reset()
     XCTAssertEqual(session.query, "")
-    XCTAssertEqual(session.scope, .all)
-    XCTAssertFalse(session.isWorkCenterOpen)
+    XCTAssertTrue(session.isWorkCenterOpen)
+    XCTAssertEqual(session.workFilter, .tasks)
+    session.setMode(.switcher)
+    XCTAssertEqual(session.scope, .windows)
     session.showWorkCenter = nil
     session.replaceWork([])
     await drainRendering()
-    XCTAssertTrue(workCenterButton.isHidden)
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作")
   }
 
   @MainActor
@@ -98,9 +103,12 @@ final class LauncherScopeTests: XCTestCase {
     session.replaceSites(with: [bookmark, site])
     session.replaceWork([conversation, task])
     session.updateQuery("Same")
-    let controller = SearchPanelViewController(session: session, recordSearchHint: { false })
+    let controller = SearchPanelViewController(
+      session: session,
+      recordSearchHint: { false },
+      modeSwitchShortcut: { .defaultModeSwitch })
     let panel = SearchPanel(
-      contentRect: NSRect(x: 0, y: 0, width: 400, height: 400),
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 400),
       styleMask: [.borderless], backing: .buffered, defer: false)
     panel.contentViewController = controller
     defer {
@@ -114,21 +122,19 @@ final class LauncherScopeTests: XCTestCase {
         .first { $0.accessibilityLabel() == "搜索范围" })
     let topButtons = scopeBar.arrangedSubviews.compactMap { $0 as? NSButton }
       .filter { $0.identifier?.rawValue.hasPrefix("scope.") == true }
-    let workCenterButton = try XCTUnwrap(
-      scopeBar.arrangedSubviews.compactMap { $0 as? NSButton }
-        .first { $0.identifier?.rawValue == "work-center.entry" })
+    let workModeButton = try XCTUnwrap(
+      controller.view.subviews.compactMap { findButton(id: "mode.workCenter", in: $0) }.first)
     let workButtons = scopeBar.arrangedSubviews.compactMap { $0 as? NSButton }
       .filter { $0.identifier?.rawValue.hasPrefix("work.") == true }
     XCTAssertEqual(
       topButtons.map(\.attributedTitle.string),
-      ["全部 6", "窗口 1", "标签页 1", "网站 2"])
-    XCTAssertEqual(workCenterButton.attributedTitle.string, "工作中心 2 ›")
-    XCTAssertFalse(workCenterButton.isHidden)
+      ["全部 4", "窗口 1", "标签页 1", "网站 2"])
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作 2")
     XCTAssertTrue(workButtons.allSatisfy(\.isHidden))
     let expected: [SearchScope: Set<WindowSearchNodeID>] = [
       .all: [
         .window(window.id), .tab(tab.id), .site(bookmark.id), .site(site.id),
-        .work(conversation.key), .work(task.key),
+        .modeSwitch(.workCenter),
       ],
       .windows: [.window(window.id)], .tabs: [.tab(tab.id)],
       .sites: [.site(bookmark.id), .site(site.id)],
@@ -149,9 +155,21 @@ final class LauncherScopeTests: XCTestCase {
     session.updateQuery("bm Same")
     XCTAssertEqual(session.scopeLabel, "书签")
     XCTAssertEqual(session.displayVisibleNodes.compactMap(\.site), [bookmark])
+    session.updateQuery("a Same")
+    XCTAssertEqual(session.scopeLabel, "全部")
+    XCTAssertFalse(session.isInWorkCenterView)
+    XCTAssertEqual(
+      Set(session.displayVisibleNodes.filter(\.isSelectable).map(\.id)),
+      [.window(window.id), .tab(tab.id), .site(bookmark.id), .site(site.id)])
+    session.updateQuery("wk Same")
+    XCTAssertTrue(session.isInWorkCenterView)
+    XCTAssertEqual(
+      Set(session.displayVisibleNodes.filter(\.isSelectable).map(\.id)),
+      [.work(conversation.key), .work(task.key)])
     XCTAssertTrue(topButtons[0].sendAction(try XCTUnwrap(topButtons[0].action), to: topButtons[0].target))
     XCTAssertEqual(session.query, "Same")
     XCTAssertEqual(session.effectiveScope, .all)
+    XCTAssertFalse(session.isInWorkCenterView)
 
     var forwardedFlags: [NSEvent] = []
     panel.onFlagsChanged = { event in
@@ -168,7 +186,7 @@ final class LauncherScopeTests: XCTestCase {
     XCTAssertEqual(
       topButtons.map(\.attributedTitle.string),
       ["全部 ⌘1", "窗口 ⌘2", "标签页 ⌘3", "网站 ⌘4"])
-    XCTAssertEqual(workCenterButton.attributedTitle.string, "工作中心 ⌘5 ›")
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作 2")
 
     let cmdShiftHold = try XCTUnwrap(
       NSEvent.keyEvent(
@@ -178,11 +196,12 @@ final class LauncherScopeTests: XCTestCase {
     panel.sendEvent(cmdShiftHold)
     XCTAssertEqual(
       topButtons.map(\.attributedTitle.string),
-      ["全部 6", "窗口 1", "标签页 1", "网站 2"])
-    XCTAssertEqual(workCenterButton.attributedTitle.string, "工作中心 2 ›")
+      ["全部 4", "窗口 1", "标签页 1", "网站 2"])
 
     panel.sendEvent(cmdHold)
-    XCTAssertEqual(workCenterButton.attributedTitle.string, "工作中心 ⌘5 ›")
+    XCTAssertEqual(
+      topButtons.map(\.attributedTitle.string),
+      ["全部 ⌘1", "窗口 ⌘2", "标签页 ⌘3", "网站 ⌘4"])
     let cmdRelease = try XCTUnwrap(
       NSEvent.keyEvent(
         with: .flagsChanged, location: .zero, modifierFlags: [], timestamp: 0,
@@ -191,11 +210,13 @@ final class LauncherScopeTests: XCTestCase {
     panel.sendEvent(cmdRelease)
     XCTAssertEqual(
       topButtons.map(\.attributedTitle.string),
-      ["全部 6", "窗口 1", "标签页 1", "网站 2"])
+      ["全部 4", "窗口 1", "标签页 1", "网站 2"])
 
     panel.sendEvent(cmdHold)
     controller.resetCommandShortcutHints()
-    XCTAssertEqual(workCenterButton.attributedTitle.string, "工作中心 2 ›")
+    XCTAssertEqual(
+      topButtons.map(\.attributedTitle.string),
+      ["全部 4", "窗口 1", "标签页 1", "网站 2"])
 
     let cycleNext = try XCTUnwrap(
       NSEvent.keyEvent(
@@ -209,13 +230,12 @@ final class LauncherScopeTests: XCTestCase {
     }
 
     XCTAssertTrue(
-      workCenterButton.sendAction(
-        try XCTUnwrap(workCenterButton.action), to: workCenterButton.target))
+      workModeButton.sendAction(
+        try XCTUnwrap(workModeButton.action), to: workModeButton.target))
     await drainRendering()
     XCTAssertTrue(session.isWorkCenterOpen)
     XCTAssertEqual(session.query, "Same")
     XCTAssertTrue(topButtons.allSatisfy(\.isHidden))
-    XCTAssertTrue(workCenterButton.isHidden)
     XCTAssertFalse(workButtons.contains(where: \.isHidden))
     XCTAssertEqual(
       workButtons.map(\.attributedTitle.string),
@@ -223,7 +243,7 @@ final class LauncherScopeTests: XCTestCase {
     panel.sendEvent(cmdHold)
     XCTAssertEqual(
       workButtons.map(\.attributedTitle.string),
-      ["全部动态 2", "待处理 0", "等待回复 0", "待验收 0", "仅会话 1", "仅任务 1"])
+      ["全部动态 ⌘1", "待处理 ⌘2", "等待回复 ⌘3", "待验收 ⌘4", "仅会话 ⌘5", "仅任务 ⌘6"])
     panel.sendEvent(cmdRelease)
 
     let sessionsButton = try XCTUnwrap(
@@ -243,6 +263,30 @@ final class LauncherScopeTests: XCTestCase {
       [.work(task.key)])
 
     let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    for (key, filter) in [
+      ("1", WorkScopeFilter.all), ("2", .next), ("3", .waiting), ("4", .review),
+      ("5", .sessions), ("6", .tasks),
+    ] {
+      let event = try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+          windowNumber: panel.windowNumber, context: nil, characters: key,
+          charactersIgnoringModifiers: key, isARepeat: false, keyCode: 18))
+      XCTAssertTrue(controller.handleScopeShortcut(event))
+      XCTAssertEqual(session.query, "Same")
+      XCTAssertEqual(session.activeWorkFilter, filter)
+      XCTAssertTrue(session.isWorkCenterOpen)
+    }
+
+    let toggleToSwitcher = try XCTUnwrap(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .control, timestamp: 0,
+        windowNumber: panel.windowNumber, context: nil, characters: "\t",
+        charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+    XCTAssertTrue(controller.handleScopeShortcut(toggleToSwitcher))
+    XCTAssertFalse(session.isWorkCenterOpen)
+    XCTAssertEqual(session.query, "Same")
+
     for (key, scope) in [
       ("1", SearchScope.all), ("2", .windows), ("3", .tabs), ("4", .sites),
     ] {
@@ -294,7 +338,7 @@ final class LauncherScopeTests: XCTestCase {
           search, textView: NSTextView(),
           doCommandBy: #selector(NSResponder.insertNewline(_:))))
     }
-    for prefix in ["w", "tb", "bm", "s", "t", "p", "@", "@wait", "@run", "@error", "@review", "@next"] {
+    for prefix in ["a", "w", "tb", "bm", "wk", "s", "t", "p", "@", "@wait", "@run", "@error", "@review", "@next"] {
       session.updateQuery("\(prefix) missing.example")
       XCTAssertTrue(session.displayEntries.isEmpty, prefix)
       confirm()
@@ -351,22 +395,17 @@ final class LauncherScopeTests: XCTestCase {
     controller.onRequestAccessibility = { permissionRequests += 1 }
     button.performClick(nil)
     XCTAssertEqual(permissionRequests, 1)
-    let scopeBar = try XCTUnwrap(
-      controller.view.subviews.compactMap { $0 as? NSStackView }
-        .first { $0.accessibilityLabel() == "搜索范围" })
-    XCTAssertGreaterThan(scopeBar.frame.width, 0)
-    let workCenterButton = try XCTUnwrap(
-      scopeBar.arrangedSubviews.compactMap { $0 as? NSButton }
-        .first { $0.identifier?.rawValue == "work-center.entry" })
-    XCTAssertEqual(workCenterButton.attributedTitle.string, "工作中心 1 ›")
+    let workModeButton = try XCTUnwrap(
+      controller.view.subviews.compactMap { findButton(id: "mode.workCenter", in: $0) }.first)
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作 1")
     let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
     var showedCenter = false
     session.showWorkCenter = { showedCenter = true }
     var opened: WorkItem?
     controller.onOpenWork = { opened = $0 }
     XCTAssertTrue(
-      workCenterButton.sendAction(
-        try XCTUnwrap(workCenterButton.action), to: workCenterButton.target))
+      workModeButton.sendAction(
+        try XCTUnwrap(workModeButton.action), to: workModeButton.target))
     XCTAssertTrue(session.isWorkCenterOpen)
     XCTAssertFalse(showedCenter)
     let shiftReturn = try XCTUnwrap(
@@ -399,6 +438,19 @@ final class LauncherScopeTests: XCTestCase {
     view.cacheDisplay(in: view.bounds, to: bitmap)
     let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
     try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+  }
+
+  @MainActor
+  private func findButton(id: String, in view: NSView) -> NSButton? {
+    if let button = view as? NSButton, button.identifier?.rawValue == id {
+      return button
+    }
+    for subview in view.subviews {
+      if let found = findButton(id: id, in: subview) {
+        return found
+      }
+    }
+    return nil
   }
 
   @MainActor

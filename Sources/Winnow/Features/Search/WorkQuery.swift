@@ -14,6 +14,7 @@ struct WorkQuery {
   }
   var label: String? {
     switch prefix {
+    case "wk": "工作动态"
     case "s": "会话"
     case "t": "任务"
     case "p": "项目"
@@ -30,7 +31,7 @@ struct WorkQuery {
   init(_ query: String) {
     let first = query.prefix { !$0.isWhitespace }.lowercased()
     let scope =
-      (["s", "t", "p"].contains(first) && query.count > first.count)
+      (["wk", "s", "t", "p"].contains(first) && query.count > first.count)
       || ["@", "@wait", "@run", "@error", "@review", "@next"].contains(first)
     prefix = scope ? first : ""
     term = query.dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)

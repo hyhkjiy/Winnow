@@ -8,10 +8,10 @@ struct WorkHistoryQuery: Equatable, Sendable {
     let work = WorkQuery(query)
     let token = query.prefix { !$0.isWhitespace }.lowercased()
     if work.isScoped {
-      guard ["s", "t", "p"].contains(token) else { return nil }
+      guard ["wk", "s", "t", "p"].contains(token) else { return nil }
     } else {
       guard [.all, .sessions, .tasks].contains(scope),
-        !(query.contains(where: \.isWhitespace) && ["w", "tb", "bm"].contains(token)),
+        !(query.contains(where: \.isWhitespace) && ["a", "w", "tb", "bm"].contains(token)),
         !query.hasPrefix("@")
       else { return nil }
     }

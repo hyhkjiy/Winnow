@@ -37,8 +37,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     reconciliationTimer?.tolerance = 3
     environment.overlayCoordinator.requestRefresh()
-    environment.hotKeyManager.onPressed = { [weak self] in
-      self?.environment.overlayCoordinator.toggle()
+    environment.hotKeyCoordinator.onTrigger = { [weak self] action in
+      guard let self else { return }
+      switch action {
+      case .launcher:
+        self.environment.overlayCoordinator.toggle(mode: .switcher)
+      case .workCenter:
+        self.environment.overlayCoordinator.toggle(mode: .workCenter)
+      case .nextWork:
+        self.work.next()
+      case .modeSwitch:
+        break
+      }
     }
     work.onSummary = { [weak self] summary in self?.statusItemController?.updateWork(summary) }
 
@@ -74,10 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     work.start()
-    let registration = environment.hotKeyManager.registerDefault()
-    if case .failure(let status) = registration {
-      PrivacyLogger.app.error("Global hot key registration failed with status \(status)")
-    }
+    environment.hotKeyCoordinator.applyAll()
   }
 
   func applicationWillTerminate(_ notification: Notification) {
@@ -88,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     workspaceObservers.removeAll()
     environment.windowEventMonitor.stop()
-    environment.hotKeyManager.unregister()
+    environment.hotKeyCoordinator.unregisterAll()
     environment.overlayCoordinator.hide()
   }
 

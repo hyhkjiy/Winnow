@@ -5,6 +5,7 @@ final class AppEnvironment {
   let permissionClient: AccessibilityPermissionClient
   let screenCapturePermissionClient: ScreenCapturePermissionClient
   let hotKeyManager: GlobalHotKeyManager
+  let hotKeyCoordinator: HotKeyCoordinator
   let searchSession: SearchSession
   let overlayCoordinator: OverlayCoordinator
   let siteLibrary: SiteLibrary
@@ -20,6 +21,7 @@ final class AppEnvironment {
     permissionClient: AccessibilityPermissionClient,
     screenCapturePermissionClient: ScreenCapturePermissionClient,
     hotKeyManager: GlobalHotKeyManager,
+    hotKeyCoordinator: HotKeyCoordinator,
     searchSession: SearchSession,
     overlayCoordinator: OverlayCoordinator,
     siteLibrary: SiteLibrary,
@@ -35,6 +37,7 @@ final class AppEnvironment {
     self.permissionClient = permissionClient
     self.screenCapturePermissionClient = screenCapturePermissionClient
     self.hotKeyManager = hotKeyManager
+    self.hotKeyCoordinator = hotKeyCoordinator
     self.searchSession = searchSession
     self.overlayCoordinator = overlayCoordinator
     self.siteLibrary = siteLibrary
@@ -124,10 +127,20 @@ final class AppEnvironment {
     )
     siteLibrary.load()
 
+    let hotKeyManager = GlobalHotKeyManager(identifier: HotKeyAction.launcher.carbonID)
+    let hotKeyCoordinator = HotKeyCoordinator(
+      settings: settingsStore,
+      makeRegisterer: { action in
+        if action == .launcher { return hotKeyManager }
+        return GlobalHotKeyManager(identifier: action.carbonID)
+      }
+    )
+
     return AppEnvironment(
       permissionClient: permissionClient,
       screenCapturePermissionClient: screenCapturePermissionClient,
-      hotKeyManager: GlobalHotKeyManager(),
+      hotKeyManager: hotKeyManager,
+      hotKeyCoordinator: hotKeyCoordinator,
       searchSession: searchSession,
       overlayCoordinator: overlayCoordinator,
       siteLibrary: siteLibrary,
@@ -136,7 +149,8 @@ final class AppEnvironment {
       settingsWindowController: SettingsWindowController(
         permissionStatus: permissionStatus,
         settings: settingsStore,
-        siteLibrary: siteLibrary
+        siteLibrary: siteLibrary,
+        hotKeyCoordinator: hotKeyCoordinator
       ),
       windowDiscovery: windowDiscovery,
       windowActivator: windowActivator,

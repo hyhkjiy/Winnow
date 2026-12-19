@@ -194,6 +194,41 @@ final class SettingsStoreTests: XCTestCase {
     }
   }
 
+  func testShortcutPersistenceDistinguishesClearedFromDefaultAndMigratesLegacyNextKey() throws {
+    try withDefaults { defaults in
+      defaults.set(true, forKey: "work.nextKey")
+      let settings = SettingsStore(defaults: defaults)
+      XCTAssertEqual(settings.launcherShortcut, .defaultLauncher)
+      XCTAssertEqual(settings.workCenterShortcut, .defaultWorkCenter)
+      XCTAssertEqual(settings.nextWorkShortcut, .defaultNextWork)
+      XCTAssertEqual(settings.modeSwitchShortcut, .defaultModeSwitch)
+
+      var notifications = 0
+      let token = NotificationCenter.default.addObserver(
+        forName: SettingsStore.shortcutsDidChangeNotification,
+        object: settings,
+        queue: nil
+      ) { _ in
+        notifications += 1
+      }
+      defer { NotificationCenter.default.removeObserver(token) }
+
+      settings.launcherShortcut = nil
+      settings.workCenterShortcut = KeyShortcut(keyCode: 49, modifiers: .option)
+      settings.nextWorkShortcut = nil
+      settings.modeSwitchShortcut = KeyShortcut(keyCode: 48, modifiers: .option)
+      XCTAssertEqual(notifications, 4)
+      XCTAssertFalse(defaults.bool(forKey: "work.nextKey"))
+
+      let restored = SettingsStore(defaults: defaults)
+      XCTAssertNil(restored.launcherShortcut)
+      XCTAssertEqual(
+        restored.workCenterShortcut, KeyShortcut(keyCode: 49, modifiers: .option))
+      XCTAssertNil(restored.nextWorkShortcut)
+      XCTAssertEqual(restored.modeSwitchShortcut, KeyShortcut(keyCode: 48, modifiers: .option))
+    }
+  }
+
   private func withDefaults(_ body: (UserDefaults) -> Void) throws {
     let suiteName = "WinnowTests.SettingsStore.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

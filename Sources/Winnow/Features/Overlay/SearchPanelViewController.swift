@@ -27,7 +27,7 @@ private final class WindowSearchField: NSSearchField {
   }
 
   var onMoveSelection: ((Int) -> Void)?
-  var onAdvanceSelection: (() -> Void)?
+  var onCycleScope: ((Int) -> Void)?
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
   var onCloseShortcut: ((NSEvent) -> Bool)?
@@ -47,7 +47,7 @@ private final class WindowSearchField: NSSearchField {
     case 126:
       onMoveSelection?(-1)
     case 48 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
-      onAdvanceSelection?()
+      onCycleScope?(1)
     case 36, 76:
       onConfirmSelection?()
     case 53:
@@ -125,12 +125,11 @@ private final class WindowSearchField: NSSearchField {
 private final class WindowResultsOutlineView: NSOutlineView {
   var acceptsKeyboardInput: (() -> Bool)?
   var onMoveSelection: ((Int) -> Void)?
-  var onAdvanceSelection: (() -> Void)?
+  var onCycleScope: ((Int) -> Void)?
   var onNavigateHierarchy: ((Int) -> Void)?
   var onConfirmSelection: (() -> Void)?
   var onCloseShortcut: ((NSEvent) -> Bool)?
   var onScopeShortcut: ((NSEvent) -> Bool)?
-  var onPopWorkCenter: (() -> Bool)?
   var onReturnToSearch: ((NSEvent?) -> Void)?
   var onFocusChange: ((Bool) -> Void)?
   var onHoverNode: ((WindowSearchNode) -> Void)?
@@ -185,7 +184,7 @@ private final class WindowResultsOutlineView: NSOutlineView {
     if onScopeShortcut?(event) == true { return }
     switch event.keyCode {
     case 48 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
-      onAdvanceSelection?()
+      onCycleScope?(1)
     case 48:
       onReturnToSearch?(nil)
     case 123:
@@ -199,9 +198,7 @@ private final class WindowResultsOutlineView: NSOutlineView {
     case 36, 76:
       onConfirmSelection?()
     case 51 where event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
-      if onPopWorkCenter?() != true {
-        onReturnToSearch?(event)
-      }
+      onReturnToSearch?(event)
     case 53:
       onCancel?()
     default:
@@ -550,56 +547,20 @@ private final class ScopePillButton: NSButton {
   }
 }
 
-private final class WorkBackButton: NSButton {
-  private var isHovered = false
-  private var hoverTrackingArea: NSTrackingArea?
-
+private final class ModeSwitcherView: NSView {
   override var wantsUpdateLayer: Bool { true }
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
-    isBordered = false
-    setButtonType(.momentaryChange)
     wantsLayer = true
-    layer?.cornerRadius = 7
-    setContentHuggingPriority(.required, for: .horizontal)
-    setContentCompressionResistancePriority(.required, for: .horizontal)
-    attributedTitle = NSAttributedString(
-      string: "← 返回 · 工作中心",
-      attributes: [
-        .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-        .foregroundColor: NSColor.systemIndigo,
-      ])
-    setAccessibilityLabel("返回全部搜索")
+    layer?.cornerRadius = 8
+    layer?.borderWidth = 1
+    setAccessibilityRole(.radioGroup)
+    setAccessibilityLabel("面板模式")
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-  override var intrinsicContentSize: NSSize {
-    let textSize = attributedTitle.size()
-    return NSSize(width: ceil(textSize.width) + 16, height: 24)
-  }
-
-  override func updateTrackingAreas() {
-    super.updateTrackingAreas()
-    if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
-    let area = NSTrackingArea(
-      rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self,
-      userInfo: nil)
-    addTrackingArea(area)
-    hoverTrackingArea = area
-  }
-
-  override func mouseEntered(with event: NSEvent) {
-    isHovered = true
-    needsDisplay = true
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    isHovered = false
-    needsDisplay = true
-  }
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
@@ -607,7 +568,8 @@ private final class WorkBackButton: NSButton {
   }
 
   override func updateLayer() {
-    layer?.backgroundColor = NSColor.systemIndigo.withAlphaComponent(isHovered ? 0.18 : 0.12).cgColor
+    layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+    layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
   }
 }
 
@@ -632,11 +594,10 @@ final class SearchPanelViewController: NSViewController,
 
   private let session: SearchSession
   private let searchField = WindowSearchField()
-  private let workBackButton = WorkBackButton()
+  private let modeSwitcher = ModeSwitcherView()
+  private var modeButtons: [LauncherMode: ScopePillButton] = [:]
   private let scopeBar = NSStackView()
   private var topLevelScopeButtons: [SearchScope: ScopePillButton] = [:]
-  private let scopeWorkSeparator = NSBox()
-  private let workCenterButton = ScopePillButton()
   private var workFilterButtons: [WorkScopeFilter: ScopePillButton] = [:]
   private var showsCommandShortcuts = false
   private let permissionButton = NSButton(title: "授予窗口权限", target: nil, action: nil)
@@ -652,8 +613,6 @@ final class SearchPanelViewController: NSViewController,
   private let progressIndicator = NSProgressIndicator()
   private var cancellables = Set<AnyCancellable>()
   private var resultsBottomConstraint: NSLayoutConstraint?
-  private var searchFieldLeadingConstraint: NSLayoutConstraint?
-  private var searchFieldLeadingAfterBackConstraint: NSLayoutConstraint?
   private var freshnessTrailingConstraint: NSLayoutConstraint?
   private var freshnessTrailingToPermissionConstraint: NSLayoutConstraint?
   private var renderScheduled = false
@@ -668,14 +627,19 @@ final class SearchPanelViewController: NSViewController,
   private(set) var isPrimary = false
 
   private let recordSearchHint: () -> Bool
+  private let modeSwitchShortcut: () -> KeyShortcut?
 
   init(
     session: SearchSession,
     recordSearchHint: @escaping () -> Bool = {
       SettingsStore.shared.recordSearchHintPresentation()
+    },
+    modeSwitchShortcut: @escaping () -> KeyShortcut? = {
+      SettingsStore.shared.modeSwitchShortcut
     }
   ) {
     self.recordSearchHint = recordSearchHint
+    self.modeSwitchShortcut = modeSwitchShortcut
     self.session = session
     super.init(nibName: nil, bundle: nil)
   }
@@ -703,8 +667,8 @@ final class SearchPanelViewController: NSViewController,
     configureStatusView()
 
     rootView.addSubview(searchField)
-    configureWorkBackButton()
-    rootView.addSubview(workBackButton)
+    configureModeSwitcher()
+    rootView.addSubview(modeSwitcher)
     configureScopeBar()
     rootView.addSubview(scopeBar)
     permissionButton.bezelStyle = .inline
@@ -752,16 +716,6 @@ final class SearchPanelViewController: NSViewController,
     let resultsBottom = scrollView.bottomAnchor.constraint(
       equalTo: rootView.bottomAnchor, constant: -38)
     resultsBottomConstraint = resultsBottom
-    let searchFieldLeading = searchField.leadingAnchor.constraint(
-      equalTo: rootView.leadingAnchor,
-      constant: 20
-    )
-    let searchFieldLeadingAfterBack = searchField.leadingAnchor.constraint(
-      equalTo: workBackButton.trailingAnchor,
-      constant: 8
-    )
-    searchFieldLeadingConstraint = searchFieldLeading
-    searchFieldLeadingAfterBackConstraint = searchFieldLeadingAfterBack
     let freshnessTrailing = freshnessLabel.trailingAnchor.constraint(
       equalTo: rootView.trailingAnchor, constant: -20)
     let freshnessTrailingToPermission = freshnessLabel.trailingAnchor.constraint(
@@ -769,10 +723,10 @@ final class SearchPanelViewController: NSViewController,
     freshnessTrailingConstraint = freshnessTrailing
     freshnessTrailingToPermissionConstraint = freshnessTrailingToPermission
     NSLayoutConstraint.activate([
-      workBackButton.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
-      workBackButton.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
-      workBackButton.heightAnchor.constraint(equalToConstant: 24),
-      searchFieldLeading,
+      modeSwitcher.leadingAnchor.constraint(equalTo: rootView.leadingAnchor, constant: 20),
+      modeSwitcher.centerYAnchor.constraint(equalTo: searchField.centerYAnchor),
+      modeSwitcher.heightAnchor.constraint(equalToConstant: 28),
+      searchField.leadingAnchor.constraint(equalTo: modeSwitcher.trailingAnchor, constant: 10),
       searchField.trailingAnchor.constraint(
         equalTo: rootView.trailingAnchor,
         constant: -20
@@ -895,13 +849,15 @@ final class SearchPanelViewController: NSViewController,
     case #selector(NSResponder.moveUp(_:)):
       moveSelection(by: -1)
     case #selector(NSResponder.insertTab(_:)):
-      advanceSelection()
+      cycleCurrentScopeLayer(by: 1)
+    case #selector(NSResponder.insertBacktab(_:)):
+      cycleCurrentScopeLayer(by: -1)
     case #selector(NSResponder.insertNewline(_:)):
       activateSelectedWindow()
     case #selector(NSResponder.cancelOperation(_:)):
       handleEscape()
     case #selector(NSResponder.deleteBackward(_:)):
-      guard handleEmptyBackspace(textView: textView) else { return false }
+      return false
     case #selector(NSResponder.moveLeft(_:)):
       guard textView.string.isEmpty else { return false }
       navigateHierarchy(direction: -1)
@@ -1045,9 +1001,15 @@ final class SearchPanelViewController: NSViewController,
           }
         cell.setBadge(work.status.label, color: color)
       }
+    case .modeSwitch:
+      cell.setBadge("工作中心", color: .systemIndigo)
     case .section: break
     }
     var details: [String] = []
+    if node.kind == .modeSwitch {
+      let shortcutText = modeSwitchShortcut()?.displayString ?? "点击模式按钮"
+      details.append("按 ↵ 或 \(shortcutText) 转到工作中心查看匹配项")
+    }
     if let work = node.work {
       cell.setSourceBadge(
         work.source.rawValue, hex: SettingsStore.shared.sourceBadgeHex(for: work.source))
@@ -1120,6 +1082,7 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func iconName(for node: WindowSearchNode) -> String {
+    if node.kind == .modeSwitch { return "arrow.right.circle" }
     if let item = node.work {
       return item.source == .bosun ? "checklist" : "bubble.left.and.text.bubble.right"
     }
@@ -1156,8 +1119,8 @@ final class SearchPanelViewController: NSViewController,
     searchField.onMoveSelection = { [weak self] offset in
       self?.moveSelection(by: offset)
     }
-    searchField.onAdvanceSelection = { [weak self] in
-      self?.advanceSelection()
+    searchField.onCycleScope = { [weak self] delta in
+      self?.cycleCurrentScopeLayer(by: delta)
     }
     searchField.onNavigateHierarchy = { [weak self] direction in
       guard let self, self.searchField.stringValue.isEmpty else { return }
@@ -1177,11 +1140,30 @@ final class SearchPanelViewController: NSViewController,
     }
   }
 
-  private func configureWorkBackButton() {
-    workBackButton.isHidden = true
-    workBackButton.target = self
-    workBackButton.action = #selector(exitWorkCenterAction)
-    workBackButton.translatesAutoresizingMaskIntoConstraints = false
+  private func configureModeSwitcher() {
+    modeSwitcher.translatesAutoresizingMaskIntoConstraints = false
+    let stack = NSStackView()
+    stack.orientation = .horizontal
+    stack.alignment = .centerY
+    stack.spacing = 2
+    stack.translatesAutoresizingMaskIntoConstraints = false
+
+    for mode in LauncherMode.allCases {
+      let button = ScopePillButton()
+      button.identifier = NSUserInterfaceItemIdentifier("mode.\(mode.rawValue)")
+      button.target = self
+      button.action = #selector(selectModeAction(_:))
+      modeButtons[mode] = button
+      stack.addArrangedSubview(button)
+    }
+
+    modeSwitcher.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: modeSwitcher.leadingAnchor, constant: 3),
+      stack.trailingAnchor.constraint(equalTo: modeSwitcher.trailingAnchor, constant: -3),
+      stack.topAnchor.constraint(equalTo: modeSwitcher.topAnchor, constant: 2),
+      stack.bottomAnchor.constraint(equalTo: modeSwitcher.bottomAnchor, constant: -2),
+    ])
   }
 
   private func configureScopeBar() {
@@ -1202,24 +1184,6 @@ final class SearchPanelViewController: NSViewController,
       scopeBar.addArrangedSubview(button)
     }
 
-    scopeWorkSeparator.boxType = .separator
-    scopeWorkSeparator.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      scopeWorkSeparator.widthAnchor.constraint(equalToConstant: 1),
-      scopeWorkSeparator.heightAnchor.constraint(equalToConstant: 12),
-    ])
-    scopeBar.addArrangedSubview(scopeWorkSeparator)
-    if let lastTop = topLevelScopeButtons[.sites] {
-      scopeBar.setCustomSpacing(8, after: lastTop)
-    }
-    scopeBar.setCustomSpacing(8, after: scopeWorkSeparator)
-
-    workCenterButton.identifier = NSUserInterfaceItemIdentifier("work-center.entry")
-    workCenterButton.target = self
-    workCenterButton.action = #selector(enterWorkCenterAction)
-    workCenterButton.toolTip = "进入工作中心（⌘5）"
-    scopeBar.addArrangedSubview(workCenterButton)
-
     for filter in WorkScopeFilter.allCases {
       let button = ScopePillButton()
       button.identifier = NSUserInterfaceItemIdentifier("work.\(filter.rawValue)")
@@ -1233,37 +1197,43 @@ final class SearchPanelViewController: NSViewController,
 
   private func updateScopeBar() {
     let inWorkCenter = session.isInWorkCenterView
-    workBackButton.isHidden = !inWorkCenter
-    if inWorkCenter {
-      searchFieldLeadingConstraint?.isActive = false
-      searchFieldLeadingAfterBackConstraint?.isActive = true
-      searchField.placeholderString = "筛选会话或任务，支持 @wait / @review / @run…"
-    } else {
-      searchFieldLeadingAfterBackConstraint?.isActive = false
-      searchFieldLeadingConstraint?.isActive = true
-      searchField.placeholderString = "搜索或粘贴网址，w 搜窗口，tb 搜标签，bm 搜书签…"
-    }
+    let workCount = session.topLevelWorkCount()
+    let showShortcuts = showsCommandShortcuts && isPrimary
+    let modeShortcutText = modeSwitchShortcut()?.displayString
+    modeSwitcher.toolTip =
+      modeShortcutText.map { "在「切换」与「工作」间转换（\($0)）" } ?? "在「切换」与「工作」间转换"
+
+    modeButtons[.switcher]?.configure(
+      title: LauncherMode.switcher.label,
+      count: nil,
+      selected: !inWorkCenter,
+      dimmed: false)
+    modeButtons[.workCenter]?.configure(
+      title: LauncherMode.workCenter.label,
+      count: (!inWorkCenter && workCount > 0) ? workCount : nil,
+      selected: inWorkCenter,
+      dimmed: false)
 
     if inWorkCenter {
+      searchField.placeholderString = "筛选会话或任务，@wait / @review / @run，w/tb/bm 转切换…"
       let counts = session.workFilterCounts()
       let activeFilter = session.activeWorkFilter
       for scope in SearchScope.topLevelScopes {
         topLevelScopeButtons[scope]?.isHidden = true
       }
-      scopeWorkSeparator.isHidden = true
-      workCenterButton.isHidden = true
-      for filter in WorkScopeFilter.allCases {
+      for (index, filter) in WorkScopeFilter.allCases.enumerated() {
         guard let button = workFilterButtons[filter] else { continue }
         button.isHidden = false
         let count = counts[filter] ?? 0
         button.configure(
-          title: filter.label, count: count, selected: filter == activeFilter, dimmed: count == 0)
+          title: filter.label, count: count,
+          shortcutHint: showShortcuts ? "⌘\(index + 1)" : nil,
+          selected: filter == activeFilter, dimmed: count == 0)
       }
     } else {
+      searchField.placeholderString = "搜索或粘贴网址，w 窗口、tb 标签、bm 书签、wk/s/t/@ 转工作…"
       let counts = session.topLevelFacetCounts()
-      let workCount = session.topLevelWorkCount()
       let activeScope = session.effectiveScope
-      let showShortcuts = showsCommandShortcuts && isPrimary
       for filter in WorkScopeFilter.allCases {
         workFilterButtons[filter]?.isHidden = true
       }
@@ -1275,19 +1245,6 @@ final class SearchPanelViewController: NSViewController,
           title: scope.label, count: count,
           shortcutHint: showShortcuts ? "⌘\(index + 1)" : nil,
           selected: scope == activeScope, dimmed: count == 0)
-      }
-      let showsWorkCenter = workCount > 0 || session.showWorkCenter != nil
-      scopeWorkSeparator.isHidden = !showsWorkCenter
-      workCenterButton.isHidden = !showsWorkCenter
-      if showsWorkCenter {
-        workCenterButton.configure(
-          title: "工作中心",
-          count: workCount,
-          trailingSymbol: "›",
-          shortcutHint: showShortcuts ? "⌘5" : nil,
-          selected: false,
-          dimmed: workCount == 0,
-          role: .button)
       }
     }
   }
@@ -1311,7 +1268,7 @@ final class SearchPanelViewController: NSViewController,
     focusSearchField()
   }
 
-  private func enterWorkCenter(filter: WorkScopeFilter = .all) {
+  private func switchMode(_ mode: LauncherMode) {
     if !isPrimary { onRequestPrimary?() }
     guard isPrimary else {
       updateScopeBar()
@@ -1323,13 +1280,14 @@ final class SearchPanelViewController: NSViewController,
     }
     hoveredSelectionID = nil
     revealSelectionOnNextRender = true
-    if session.hasQueryScopePrefix, !session.isWorkQuery {
-      session.updateQuery(session.searchTerm)
-    }
-    session.enterWorkCenter(filter: filter)
+    session.setMode(mode, preserveQuery: true)
     updateScopeBar()
     updateShortcutHint()
     focusSearchField()
+  }
+
+  private func toggleMode() {
+    switchMode(session.activeMode == .switcher ? .workCenter : .switcher)
   }
 
   private func applyWorkFilter(_ filter: WorkScopeFilter) {
@@ -1351,22 +1309,12 @@ final class SearchPanelViewController: NSViewController,
     focusSearchField()
   }
 
-  private func exitWorkCenter(to scope: SearchScope = .all) {
-    guard isPrimary else {
-      updateScopeBar()
+  @objc
+  private func selectModeAction(_ sender: NSButton) {
+    guard let mode = modeButtons.first(where: { $0.value === sender })?.key else {
       return
     }
-    if let editor = view.window?.firstResponder as? NSTextView, editor.hasMarkedText() {
-      updateScopeBar()
-      return
-    }
-    hoveredSelectionID = nil
-    revealSelectionOnNextRender = true
-    if session.isWorkQuery { session.updateQuery(session.searchTerm) }
-    session.exitWorkCenter(to: scope)
-    updateScopeBar()
-    updateShortcutHint()
-    focusSearchField()
+    switchMode(mode)
   }
 
   @objc
@@ -1383,17 +1331,6 @@ final class SearchPanelViewController: NSViewController,
       return
     }
     applyWorkFilter(filter)
-  }
-
-  @objc
-  private func exitWorkCenterAction() {
-    if !isPrimary { onRequestPrimary?() }
-    exitWorkCenter()
-  }
-
-  @objc
-  private func enterWorkCenterAction() {
-    enterWorkCenter()
   }
 
   @objc
@@ -1433,8 +1370,8 @@ final class SearchPanelViewController: NSViewController,
     outlineView.onMoveSelection = { [weak self] offset in
       self?.moveSelection(by: offset)
     }
-    outlineView.onAdvanceSelection = { [weak self] in
-      self?.advanceSelection()
+    outlineView.onCycleScope = { [weak self] delta in
+      self?.cycleCurrentScopeLayer(by: delta)
     }
     outlineView.onNavigateHierarchy = { [weak self] direction in
       self?.navigateHierarchy(direction: direction)
@@ -1447,13 +1384,6 @@ final class SearchPanelViewController: NSViewController,
     }
     outlineView.onScopeShortcut = { [weak self] event in
       self?.handleScopeShortcut(event) == true
-    }
-    outlineView.onPopWorkCenter = { [weak self] in
-      guard let self, self.session.isWorkCenterOpen, self.session.query.isEmpty else {
-        return false
-      }
-      self.exitWorkCenter()
-      return true
     }
     outlineView.onReturnToSearch = { [weak self] event in
       guard let self, self.isPrimary else { return }
@@ -1552,6 +1482,13 @@ final class SearchPanelViewController: NSViewController,
     NotificationCenter.default.publisher(for: SettingsStore.workSourceColorsDidChangeNotification)
       .sink { [weak self] _ in
         self?.reloadSourceBadges()
+      }
+      .store(in: &cancellables)
+
+    NotificationCenter.default.publisher(for: SettingsStore.shortcutsDidChangeNotification)
+      .sink { [weak self] _ in
+        self?.updateScopeBar()
+        self?.updateShortcutHint()
       }
       .store(in: &cancellables)
   }
@@ -1750,6 +1687,7 @@ final class SearchPanelViewController: NSViewController,
 
   private func updateShortcutHint() {
     shortcutLabel.isHidden = session.contentState != .results
+    let modeSwitchLabel = modeSwitchShortcut()?.displayString ?? "点击模式按钮"
     if let work = session.selectedNode?.work {
       let action =
         work.url != nil
@@ -1759,16 +1697,16 @@ final class SearchPanelViewController: NSViewController,
           : (work.isCLI ? "复制恢复命令" : "打开 \(work.source.rawValue) 并复制标题"))
       shortcutLabel.stringValue =
         session.isInWorkCenterView
-        ? "↵ \(action)    ⇧⌘[/] 切筛选    ⇧↵ 独立窗口    ⌫/esc 返回"
+        ? "↵ \(action)    ⇥/⇧⇥ 切筛选    ⇧↵ 独立窗口    \(modeSwitchLabel) 切换模式"
         : "↵ \(action)    @ 全部    @wait 等待回复    @review 待验收"
       return
     }
     if session.isInWorkCenterView {
-      shortcutLabel.stringValue = "⇧⌘[/] 切筛选    ⇧↵ 打开独立窗口    ⌫/esc 返回全部"
+      shortcutLabel.stringValue = "⇥/⇧⇥ 切筛选    ⇧↵ 打开独立窗口    \(modeSwitchLabel) 切换模式    esc 关闭"
       return
     }
     if showsFirstUseHint, session.query.isEmpty, !resultsHaveFocus {
-      shortcutLabel.stringValue = "⌘1–4 切检索域 · ⌘5 工作中心 · 粘贴网址可直接打开"
+      shortcutLabel.stringValue = "⇥/⇧⇥ 切筛选 · \(modeSwitchLabel) 切工作中心 · ⌘1–4 直达"
       return
     }
     let node = session.selectedNode
@@ -1786,7 +1724,7 @@ final class SearchPanelViewController: NSViewController,
     }
     if resultsHaveFocus, isPrimary {
       let confirmAction = confirmActionLabel(for: node)
-      shortcutLabel.stringValue = "↑↓/⇥ Navigate    \(confirmAction)    \(closeAction)"
+      shortcutLabel.stringValue = "↑↓ Navigate    \(confirmAction)    \(closeAction)"
       return
     }
     if let node, node.isApplication || (node.window == nil && node.isExpandable) {
@@ -1804,6 +1742,7 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private func confirmActionLabel(for node: WindowSearchNode?) -> String {
+    if node?.kind == .modeSwitch { return "↵ 切换模式" }
     if node?.site != nil || node?.linkURL != nil { return "↵ Open" }
     if node?.isApplication == true || (node?.window == nil && node?.isExpandable == true) {
       return "↵ Toggle"
@@ -1813,6 +1752,10 @@ final class SearchPanelViewController: NSViewController,
 
   private func activateSelectedWindow() {
     guard isPrimary else { return }
+    if let targetMode = session.selectedNode?.targetMode {
+      switchMode(targetMode)
+      return
+    }
     if let work = session.selectedNode?.work {
       onOpenWork?(work)
       return
@@ -1843,7 +1786,7 @@ final class SearchPanelViewController: NSViewController,
   }
 
   private var webSearchQuery: String? {
-    guard !session.hasQueryScopePrefix,
+    guard !session.isInWorkCenterView, !session.hasQueryScopePrefix,
       session.effectiveScope == .all || session.effectiveScope == .sites
     else { return nil }
     let query = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1855,30 +1798,41 @@ final class SearchPanelViewController: NSViewController,
       return false
     }
     if let editor = window.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+
+    if let shortcut = modeSwitchShortcut(), shortcut.matches(event) {
+      toggleMode()
+      return true
+    }
+
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
     let characters = event.charactersIgnoringModifiers?.lowercased()
 
+    if modifiers.isEmpty && event.keyCode == 48 {
+      cycleCurrentScopeLayer(by: 1)
+      return true
+    }
+
     switch modifiers {
     case .command:
-      if let characters,
-        let scope = ["1": SearchScope.all, "2": .windows, "3": .tabs, "4": .sites][characters]
-      {
-        applyScope(scope)
-        return true
-      }
-      if characters == "5" {
-        enterWorkCenter()
-        return true
-      }
-      if characters == "[" && session.isInWorkCenterView {
-        exitWorkCenter()
-        return true
+      if let characters, let index = ["1", "2", "3", "4", "5", "6"].firstIndex(of: characters) {
+        if session.isInWorkCenterView {
+          let filters = WorkScopeFilter.allCases
+          if filters.indices.contains(index) {
+            applyWorkFilter(filters[index])
+            return true
+          }
+        } else {
+          let scopes = SearchScope.topLevelScopes
+          if scopes.indices.contains(index) {
+            applyScope(scopes[index])
+            return true
+          }
+        }
       }
       if event.keyCode == 51 {
         hoveredSelectionID = nil
         revealSelectionOnNextRender = true
         session.updateQuery("")
-        session.exitWorkCenter(to: .all)
         updateScopeBar()
         updateShortcutHint()
         focusSearchField()
@@ -1903,21 +1857,12 @@ final class SearchPanelViewController: NSViewController,
         return true
       }
     case .control:
-      if event.keyCode == 48 {
-        cycleCurrentScopeLayer(by: 1)
-        return true
-      }
       if characters == "n" {
         moveSelection(by: 1)
         return true
       }
       if characters == "p" {
         moveSelection(by: -1)
-        return true
-      }
-    case [.control, .shift]:
-      if event.keyCode == 48 {
-        cycleCurrentScopeLayer(by: -1)
         return true
       }
     default:
@@ -1967,20 +1912,8 @@ final class SearchPanelViewController: NSViewController,
     }
   }
 
-  private func handleEmptyBackspace(textView: NSTextView) -> Bool {
-    guard session.isWorkCenterOpen, textView.string.isEmpty, session.query.isEmpty,
-      !textView.hasMarkedText()
-    else { return false }
-    exitWorkCenter()
-    return true
-  }
-
   private func handleEscape() {
     guard isPrimary else { return }
-    if session.isInWorkCenterView {
-      exitWorkCenter()
-      return
-    }
     onCancel?()
   }
 
@@ -2008,7 +1941,7 @@ final class SearchPanelViewController: NSViewController,
     if let editor = window.firstResponder as? NSTextView, editor.hasMarkedText() {
       return false
     }
-    moveSelection(by: -1)
+    cycleCurrentScopeLayer(by: -1)
     return true
   }
 
@@ -2016,10 +1949,6 @@ final class SearchPanelViewController: NSViewController,
     guard isPrimary else { return }
     hoveredSelectionID = nil
     session.navigateHierarchy(direction: direction)
-  }
-
-  private func advanceSelection() {
-    moveSelection(by: 1, enteringCollapsedNodes: true)
   }
 
   private func moveSelection(by offset: Int, enteringCollapsedNodes: Bool = false) {

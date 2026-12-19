@@ -327,4 +327,37 @@ final class OverlayCoordinatorTests: XCTestCase {
     XCTAssertEqual(session.phase, .loaded)
     XCTAssertEqual(session.allWindows, [recovered])
   }
+
+  @MainActor
+  func testToggleModesSwitchInPlaceAndHideWhenSameMode() throws {
+    guard !NSScreen.screens.isEmpty else { throw XCTSkip("A display is required") }
+    let session = SearchSession()
+    let coordinator = OverlayCoordinator(
+      session: session,
+      onDiscoverWindows: { WindowDiscoveryReport(windows: [], unavailableApplicationCount: 0) },
+      onActivateWindow: { _ in },
+      onRequestAccessibility: {}
+    )
+    defer { coordinator.hide() }
+
+    coordinator.toggle(mode: .workCenter)
+    XCTAssertTrue(coordinator.isVisible)
+    XCTAssertEqual(session.activeMode, .workCenter)
+
+    session.updateQuery("w alpha")
+    XCTAssertEqual(session.activeMode, .switcher)
+
+    coordinator.toggle(mode: .workCenter)
+    XCTAssertTrue(coordinator.isVisible)
+    XCTAssertEqual(session.activeMode, .workCenter)
+    XCTAssertEqual(session.query, "alpha")
+
+    coordinator.toggle(mode: .switcher)
+    XCTAssertTrue(coordinator.isVisible)
+    XCTAssertEqual(session.activeMode, .switcher)
+    XCTAssertEqual(session.query, "alpha")
+
+    coordinator.toggle(mode: .switcher)
+    XCTAssertFalse(coordinator.isVisible)
+  }
 }

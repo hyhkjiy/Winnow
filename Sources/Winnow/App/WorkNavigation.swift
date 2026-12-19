@@ -8,10 +8,11 @@ final class WorkNavigation: NSObject {
   private var sectionItems: [WorkCenterSection: NSMenuItem] = [:]
   private let coverageItem = NSMenuItem()
   private var replyClassificationItem: NSMenuItem?
+  private var nextShortcutItem: NSMenuItem?
   private var replyClassificationObserver: NSObjectProtocol?
+  private var shortcutsObserver: NSObjectProtocol?
   private let environment: AppEnvironment
   private let index: WorkIndex
-  private let nextKey = GlobalHotKeyManager(identifier: 2)
   private var center: WorkCenterWindowController?
   private var windowsObserver: AnyCancellable?
   private var timer: Timer?
@@ -54,7 +55,15 @@ final class WorkNavigation: NSObject {
     }
     overlay.onShowWork = { [weak self] in self?.index.refresh() }
     overlay.onOpenWork = { [weak self] work in self?.open(work) }
-    nextKey.onPressed = { [weak self] in self?.next() }
+    shortcutsObserver = NotificationCenter.default.addObserver(
+      forName: SettingsStore.shortcutsDidChangeNotification,
+      object: environment.settingsStore,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor in
+        self?.updateNextShortcutMenuItem()
+      }
+    }
     replyClassificationObserver = NotificationCenter.default.addObserver(
       forName: SettingsStore.replyClassificationDidChangeNotification,
       object: environment.settingsStore,
@@ -137,7 +146,10 @@ final class WorkNavigation: NSObject {
       NotificationCenter.default.removeObserver(replyClassificationObserver)
       self.replyClassificationObserver = nil
     }
-    nextKey.unregister()
+    if let shortcutsObserver {
+      NotificationCenter.default.removeObserver(shortcutsObserver)
+      self.shortcutsObserver = nil
+    }
     notice.close()
   }
 
@@ -155,13 +167,11 @@ final class WorkNavigation: NSObject {
     menu.addItem(withTitle: "处理下一个", action: #selector(next), keyEquivalent: "")
     menu.addItem(withTitle: "返回原窗口", action: #selector(goBack), keyEquivalent: "")
     let shortcut = menu.addItem(
-      withTitle: "启用 ⌃⇧空格处理下一个", action: #selector(toggleKey), keyEquivalent: "")
-    if UserDefaults.standard.bool(forKey: "work.nextKey") {
-      switch nextKey.registerNext() {
-      case .success: shortcut.state = .on
-      case .failure: shortcut.title += "（注册失败）"
-      }
-    }
+      withTitle: "启用 \(KeyShortcut.defaultNextWork.displayString) 处理下一个",
+      action: #selector(toggleKey),
+      keyEquivalent: "")
+    nextShortcutItem = shortcut
+    updateNextShortcutMenuItem()
     menu.addItem(.separator())
     for source in WorkSource.allCases {
       let item = menu.addItem(
@@ -216,10 +226,27 @@ final class WorkNavigation: NSObject {
   }
 
   @objc private func toggleKey() {
-    nextKey.unregister()
-    let defaults = UserDefaults.standard
-    defaults.set(!defaults.bool(forKey: "work.nextKey"), forKey: "work.nextKey")
-    configureMenu()
+    if environment.settingsStore.nextWorkShortcut != nil {
+      environment.hotKeyCoordinator.update(.nextWork, to: nil)
+    } else {
+      environment.hotKeyCoordinator.update(.nextWork, to: .defaultNextWork)
+    }
+    updateNextShortcutMenuItem()
+  }
+
+  private func updateNextShortcutMenuItem() {
+    guard let item = nextShortcutItem else { return }
+    if let shortcut = environment.settingsStore.nextWorkShortcut {
+      var title = "已启用 \(shortcut.displayString) 处理下一个"
+      if case .failed = environment.hotKeyCoordinator.state(for: .nextWork) {
+        title += "（注册失败）"
+      }
+      item.title = title
+      item.state = .on
+    } else {
+      item.title = "启用 \(KeyShortcut.defaultNextWork.displayString) 处理下一个"
+      item.state = .off
+    }
   }
 
   @objc private func toggleReplyClassification() {
@@ -281,7 +308,7 @@ final class WorkNavigation: NSObject {
       disabled: WorkSource.allCases.filter { !index.enabled($0) })
   }
 
-  @objc private func next() {
+  @objc func next() {
     flow.next(actionableItems, hasUnread: session.workItems.contains { $0.factStatus == .unread })
   }
 

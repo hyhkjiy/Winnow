@@ -15,9 +15,16 @@ final class SettingsStore {
     "Winnow.workSourceColorsDidChange")
   static let replyClassificationDidChangeNotification = Notification.Name(
     "Winnow.replyClassificationDidChange")
+  static let shortcutsDidChangeNotification = Notification.Name(
+    "Winnow.shortcutsDidChange")
+
+  private struct StoredShortcut: Codable {
+    let shortcut: KeyShortcut?
+  }
 
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let searchHintPresentationLimit: Int
+  @ObservationIgnored private var isInitialized = false
 
   var requiresCloseConfirmation: Bool {
     didSet {
@@ -86,6 +93,39 @@ final class SettingsStore {
       } else {
         defaults.removeObject(forKey: Keys.chromeBookmarkDirectoryPath)
       }
+    }
+  }
+
+  var launcherShortcut: KeyShortcut? {
+    didSet {
+      guard isInitialized, oldValue != launcherShortcut else { return }
+      persistShortcut(launcherShortcut, forKey: Keys.launcherShortcut)
+      notifyShortcutsChanged()
+    }
+  }
+
+  var workCenterShortcut: KeyShortcut? {
+    didSet {
+      guard isInitialized, oldValue != workCenterShortcut else { return }
+      persistShortcut(workCenterShortcut, forKey: Keys.workCenterShortcut)
+      notifyShortcutsChanged()
+    }
+  }
+
+  var nextWorkShortcut: KeyShortcut? {
+    didSet {
+      guard isInitialized, oldValue != nextWorkShortcut else { return }
+      persistShortcut(nextWorkShortcut, forKey: Keys.nextWorkShortcut)
+      defaults.set(nextWorkShortcut != nil, forKey: Keys.legacyNextKey)
+      notifyShortcutsChanged()
+    }
+  }
+
+  var modeSwitchShortcut: KeyShortcut? {
+    didSet {
+      guard isInitialized, oldValue != modeSwitchShortcut else { return }
+      persistShortcut(modeSwitchShortcut, forKey: Keys.modeSwitchShortcut)
+      notifyShortcutsChanged()
     }
   }
 
@@ -158,6 +198,53 @@ final class SettingsStore {
     } else {
       workSourceColorOverrides = [:]
     }
+
+    launcherShortcut = Self.loadShortcut(
+      from: defaults, forKey: Keys.launcherShortcut, defaultValue: HotKeyAction.launcher.defaultShortcut)
+    workCenterShortcut = Self.loadShortcut(
+      from: defaults, forKey: Keys.workCenterShortcut,
+      defaultValue: HotKeyAction.workCenter.defaultShortcut)
+    if defaults.object(forKey: Keys.nextWorkShortcut) != nil {
+      nextWorkShortcut = Self.loadShortcut(
+        from: defaults, forKey: Keys.nextWorkShortcut, defaultValue: nil)
+    } else {
+      nextWorkShortcut = defaults.bool(forKey: Keys.legacyNextKey) ? .defaultNextWork : nil
+    }
+    modeSwitchShortcut = Self.loadShortcut(
+      from: defaults, forKey: Keys.modeSwitchShortcut,
+      defaultValue: HotKeyAction.modeSwitch.defaultShortcut)
+    isInitialized = true
+  }
+
+  func shortcut(for action: HotKeyAction) -> KeyShortcut? {
+    switch action {
+    case .launcher: launcherShortcut
+    case .workCenter: workCenterShortcut
+    case .nextWork: nextWorkShortcut
+    case .modeSwitch: modeSwitchShortcut
+    }
+  }
+
+  func setShortcut(_ shortcut: KeyShortcut?, for action: HotKeyAction) {
+    switch action {
+    case .launcher: launcherShortcut = shortcut
+    case .workCenter: workCenterShortcut = shortcut
+    case .nextWork: nextWorkShortcut = shortcut
+    case .modeSwitch: modeSwitchShortcut = shortcut
+    }
+  }
+
+  func isShortcutCustomized(for action: HotKeyAction) -> Bool {
+    shortcut(for: action) != action.defaultShortcut
+  }
+
+  var allShortcuts: [HotKeyAction: KeyShortcut?] {
+    [
+      .launcher: launcherShortcut,
+      .workCenter: workCenterShortcut,
+      .nextWork: nextWorkShortcut,
+      .modeSwitch: modeSwitchShortcut,
+    ]
   }
 
   func sourceBadgeHex(for source: WorkSource) -> String {
@@ -192,8 +279,33 @@ final class SettingsStore {
   }
 
   func notifyReplyClassificationChanged() {
+    guard isInitialized else { return }
     NotificationCenter.default.post(
       name: Self.replyClassificationDidChangeNotification, object: self)
+  }
+
+  func notifyShortcutsChanged() {
+    guard isInitialized else { return }
+    NotificationCenter.default.post(
+      name: Self.shortcutsDidChangeNotification, object: self)
+  }
+
+  private static func loadShortcut(
+    from defaults: UserDefaults, forKey key: String, defaultValue: KeyShortcut?
+  ) -> KeyShortcut? {
+    guard let data = defaults.data(forKey: key) else {
+      return defaultValue
+    }
+    guard let stored = try? JSONDecoder().decode(StoredShortcut.self, from: data) else {
+      return defaultValue
+    }
+    return stored.shortcut
+  }
+
+  private func persistShortcut(_ shortcut: KeyShortcut?, forKey key: String) {
+    if let data = try? JSONEncoder().encode(StoredShortcut(shortcut: shortcut)) {
+      defaults.set(data, forKey: key)
+    }
   }
 
   func recordSearchHintPresentation() -> Bool {
@@ -216,5 +328,10 @@ final class SettingsStore {
     static let replyClassifierOpenAIModel = SettingsStore.replyClassifierOpenAIModelKey
     static let replyClassifierDownloadSource = SettingsStore.replyClassifierDownloadSourceKey
     static let replyClassifierLocalModelPath = SettingsStore.replyClassifierLocalModelPathKey
+    static let launcherShortcut = "shortcut.launcher"
+    static let workCenterShortcut = "shortcut.workCenter"
+    static let nextWorkShortcut = "shortcut.nextWork"
+    static let modeSwitchShortcut = "shortcut.modeSwitch"
+    static let legacyNextKey = "work.nextKey"
   }
 }
