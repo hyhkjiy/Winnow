@@ -8,25 +8,35 @@ protocol BrowserTabScriptRunning: Sendable {
 /// osascript runs on a dedicated serial worker. A hung Apple Event cannot block the main thread
 /// or hold the worker indefinitely. Source and output remain in memory; pipe drains run concurrently.
 final class BrowserTabScriptRunner: BrowserTabScriptRunning, @unchecked Sendable {
-  private let queue = DispatchQueue(label: "app.winnow.browser-tabs", qos: .userInitiated)
+  private let queue: DispatchQueue
   private let timeout: TimeInterval
 
-  init(timeout: TimeInterval = 15) {
+  /// - Parameter concurrent: 标签页发现可让多个浏览器并行执行；动作类脚本保持串行。
+  init(timeout: TimeInterval = 15, concurrent: Bool = false, label: String = "app.winnow.browser-tabs")
+  {
     self.timeout = max(0.05, timeout)
+    queue = DispatchQueue(
+      label: label, qos: .userInitiated, attributes: concurrent ? .concurrent : [])
   }
 
   func execute(_ script: String) async throws -> String {
     try Task.checkCancellation()
-    return try await withCheckedThrowingContinuation { continuation in
-      queue.async { [self] in
-        do { continuation.resume(returning: try run(script)) } catch {
-          continuation.resume(throwing: error)
+    let cancellation = ProcessCancellationBox()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        queue.async { [self] in
+          do { continuation.resume(returning: try run(script, cancellation: cancellation)) } catch {
+            continuation.resume(throwing: error)
+          }
         }
       }
+    } onCancel: {
+      cancellation.cancel()
     }
   }
 
-  private func run(_ script: String) throws -> String {
+  private func run(_ script: String, cancellation: ProcessCancellationBox) throws -> String {
+    if cancellation.isCancelled { throw CancellationError() }
     let input = Pipe()
     let output = Pipe()
     let process = Process()
@@ -38,6 +48,14 @@ final class BrowserTabScriptRunner: BrowserTabScriptRunning, @unchecked Sendable
     let completed = DispatchSemaphore(value: 0)
     process.terminationHandler = { _ in completed.signal() }
     do { try process.run() } catch { throw BrowserTabError.failed }
+    guard cancellation.register(process) else {
+      process.terminate()
+      if completed.wait(timeout: .now() + 0.2) == .timedOut {
+        kill(process.processIdentifier, SIGKILL)
+      }
+      throw CancellationError()
+    }
+    defer { cancellation.clear(process) }
     // Suppress SIGPIPE when a timed-out child exits before consuming a large snapshot.
     _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
     DispatchQueue.global(qos: .userInitiated).async {
@@ -61,8 +79,10 @@ final class BrowserTabScriptRunner: BrowserTabScriptRunning, @unchecked Sendable
       if completed.wait(timeout: .now() + 0.2) == .timedOut {
         kill(process.processIdentifier, SIGKILL)
       }
+      if cancellation.isCancelled { throw CancellationError() }
       throw BrowserTabError.timedOut
     }
+    if cancellation.isCancelled { throw CancellationError() }
     guard process.terminationStatus == 0 else { throw BrowserTabError.failed }
     guard drained.wait(timeout: .now() + 1) == .success,
       let data = buffer.result(), let result = String(data: data, encoding: .utf8)
@@ -70,6 +90,44 @@ final class BrowserTabScriptRunner: BrowserTabScriptRunning, @unchecked Sendable
       throw BrowserTabError.failed
     }
     return result.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
+private final class ProcessCancellationBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var cancelled = false
+  private var process: Process?
+
+  var isCancelled: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return cancelled
+  }
+
+  func register(_ process: Process) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if cancelled { return false }
+    self.process = process
+    return true
+  }
+
+  func clear(_ process: Process) {
+    lock.lock()
+    if self.process === process {
+      self.process = nil
+    }
+    lock.unlock()
+  }
+
+  func cancel() {
+    lock.lock()
+    cancelled = true
+    let running = process
+    lock.unlock()
+    if let running, running.isRunning {
+      running.terminate()
+    }
   }
 }
 

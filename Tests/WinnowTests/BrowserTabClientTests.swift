@@ -208,6 +208,25 @@ final class BrowserTabClientTests: XCTestCase {
     XCTAssertEqual(output, "{\"ok\":true}")
   }
 
+  func testRunnerCancelsSubprocessWhenTaskCancelled() async throws {
+    let runner = BrowserTabScriptRunner(timeout: 10)
+    let start = Date()
+    let task = Task {
+      try await runner.execute("while (true) {}")
+    }
+    try await Task.sleep(nanoseconds: 100_000_000)
+    task.cancel()
+    do {
+      _ = try await task.value
+      XCTFail("Cancelled script must throw CancellationError")
+    } catch is CancellationError {
+      // Expected.
+    } catch {
+      XCTFail("Unexpected error: \(error)")
+    }
+    XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+  }
+
   private func browser(_ bundleIdentifier: String) throws -> BrowserTabScripts.Browser {
     try XCTUnwrap(
       BrowserTabScripts.supportedBrowsers.first(where: { $0.bundleIdentifier == bundleIdentifier })

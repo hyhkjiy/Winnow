@@ -28,12 +28,16 @@ enum BrowserTabScripts {
         var windows = browser.windows();
         for (var i = 0; i < windows.length; i++) {
           var w = windows[i];
-          var tabs = w.tabs();
-          var items = [];
-          for (var j = 0; j < tabs.length; j++) {
-            var t = tabs[j];
-            items.push({title: title(t), url: text(t.url()),
-              nativeIdentifier: isChromium ? String(t.id()) : null});
+          var items = batchTabs(w);
+          if (items === null) {
+            // 批量读取失败或长度不一致时，退回逐个标签页读取。
+            var tabs = w.tabs();
+            items = [];
+            for (var j = 0; j < tabs.length; j++) {
+              var t = tabs[j];
+              items.push({title: title(t), url: text(t.url()),
+                nativeIdentifier: isChromium ? String(t.id()) : null});
+            }
           }
           var b = w.bounds();
           var bounds = Array.isArray(b) ? [b[0], b[1], b[2] - b[0], b[3] - b[1]]
@@ -129,6 +133,24 @@ enum BrowserTabScripts {
       function text(value) { return value == null ? '' : String(value); }
       function title(t) { return text(isChromium ? t.title() : t.name()); }
       function fingerprint(t) { var name = title(t); return name.length + ':' + name + text(t.url()); }
+      // 每个属性一次 Apple Event 取回整列，而不是每个标签页 2–3 次往返。
+      function batchTabs(w) {
+        try {
+          var titles = isChromium ? w.tabs.title() : w.tabs.name();
+          var urls = w.tabs.url();
+          var ids = isChromium ? w.tabs.id() : null;
+          if (!Array.isArray(titles) || !Array.isArray(urls) || titles.length !== urls.length
+            || (ids !== null && (!Array.isArray(ids) || ids.length !== titles.length))) return null;
+          var items = [];
+          for (var k = 0; k < titles.length; k++) {
+            items.push({title: text(titles[k]), url: text(urls[k]),
+              nativeIdentifier: ids !== null ? String(ids[k]) : null});
+          }
+          return items;
+        } catch (_) {
+          return null;
+        }
+      }
       try {
         if (!sameProcess() || !browser.running()) return {error: 'unavailable'};
         \(body)

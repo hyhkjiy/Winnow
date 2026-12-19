@@ -33,11 +33,17 @@ final class AppleScriptBrowserTabClient: BrowserTabClient, Sendable {
   typealias RunningBrowsers = @Sendable () async -> Set<String>
 
   private let runner: any BrowserTabScriptRunning
+  private let discoveryRunner: any BrowserTabScriptRunning
   private let runningBrowsers: RunningBrowsers
   private let processIdentifiers: @Sendable () async -> [String: pid_t]
 
+  /// - Parameters:
+  ///   - runner: 激活、关闭等动作使用的执行器（串行、较长超时）。
+  ///   - discoveryRunner: 标签页发现使用的执行器；为 nil 时复用 `runner`。
+  ///     发现与动作分开后，一次卡住的发现不会让用户点击激活排队等待。
   init(
     runner: any BrowserTabScriptRunning = BrowserTabScriptRunner(),
+    discoveryRunner: (any BrowserTabScriptRunning)? = nil,
     runningBrowsers: @escaping RunningBrowsers = {
       await MainActor.run {
         Set(
@@ -57,6 +63,7 @@ final class AppleScriptBrowserTabClient: BrowserTabClient, Sendable {
     }
   ) {
     self.runner = runner
+    self.discoveryRunner = discoveryRunner ?? runner
     self.runningBrowsers = runningBrowsers
     self.processIdentifiers = processIdentifiers
   }
@@ -64,49 +71,67 @@ final class AppleScriptBrowserTabClient: BrowserTabClient, Sendable {
   func discoverTabs() async -> BrowserTabDiscoveryReport {
     let running = await runningBrowsers()
     let processes = await processIdentifiers()
+    let browsers = BrowserTabScripts.supportedBrowsers.filter {
+      running.contains($0.bundleIdentifier)
+    }
+    // 各浏览器并行发现：一个浏览器卡住不会推迟其他浏览器的结果。结果按固定顺序合并。
+    let results = await withTaskGroup(of: (Int, [BrowserTab]?).self) { group in
+      for (offset, browser) in browsers.enumerated() {
+        let processIdentifier = processes[browser.bundleIdentifier]
+        group.addTask { [self] in
+          (offset, try? await discover(browser, processIdentifier: processIdentifier))
+        }
+      }
+      var collected = [(Int, [BrowserTab]?)]()
+      for await result in group { collected.append(result) }
+      return collected.sorted { $0.0 < $1.0 }
+    }
     var tabs: [BrowserTab] = []
     var unavailable: [String] = []
-    for browser in BrowserTabScripts.supportedBrowsers
-    where running.contains(browser.bundleIdentifier) {
-      do {
-        guard let processIdentifier = processes[browser.bundleIdentifier] else {
-          throw BrowserTabError.unavailable
-        }
-        try Task.checkCancellation()
-        let output = try await runner.execute(
-          BrowserTabScripts.discovery(
-            browser: browser, processIdentifier: processIdentifier
-          ))
-        let payload = try JSONDecoder().decode(BrowserScriptResponse.self, from: Data(output.utf8))
-        try payload.checkError()
-        guard let windows = payload.windows else { throw BrowserTabError.failed }
-        for window in windows {
-          let fingerprints = window.tabs.map {
-            BrowserTab.fingerprint(title: $0.title, url: $0.url)
-          }
-          for (position, tab) in window.tabs.enumerated() {
-            if browser.dialect == .chromium && tab.nativeIdentifier == nil { continue }
-            tabs.append(
-              BrowserTab(
-                browserBundleIdentifier: browser.bundleIdentifier,
-                browserName: browser.name,
-                windowIdentifier: window.id,
-                windowTitle: window.title,
-                title: tab.title,
-                url: tab.url,
-                index: position + 1,
-                nativeIdentifier: tab.nativeIdentifier,
-                windowFrame: window.frame,
-                siblingFingerprint: fingerprints,
-                processIdentifier: processIdentifier
-              ))
-          }
-        }
-      } catch {
-        unavailable.append(browser.name)
+    for (offset, browserTabs) in results {
+      if let browserTabs {
+        tabs += browserTabs
+      } else {
+        unavailable.append(browsers[offset].name)
       }
     }
     return BrowserTabDiscoveryReport(tabs: tabs, unavailableBrowsers: unavailable)
+  }
+
+  private func discover(
+    _ browser: BrowserTabScripts.Browser, processIdentifier: pid_t?
+  ) async throws -> [BrowserTab] {
+    guard let processIdentifier else { throw BrowserTabError.unavailable }
+    try Task.checkCancellation()
+    let output = try await discoveryRunner.execute(
+      BrowserTabScripts.discovery(browser: browser, processIdentifier: processIdentifier))
+    let payload = try JSONDecoder().decode(BrowserScriptResponse.self, from: Data(output.utf8))
+    try payload.checkError()
+    guard let windows = payload.windows else { throw BrowserTabError.failed }
+    var tabs: [BrowserTab] = []
+    for window in windows {
+      let fingerprints = window.tabs.map {
+        BrowserTab.fingerprint(title: $0.title, url: $0.url)
+      }
+      for (position, tab) in window.tabs.enumerated() {
+        if browser.dialect == .chromium && tab.nativeIdentifier == nil { continue }
+        tabs.append(
+          BrowserTab(
+            browserBundleIdentifier: browser.bundleIdentifier,
+            browserName: browser.name,
+            windowIdentifier: window.id,
+            windowTitle: window.title,
+            title: tab.title,
+            url: tab.url,
+            index: position + 1,
+            nativeIdentifier: tab.nativeIdentifier,
+            windowFrame: window.frame,
+            siblingFingerprint: fingerprints,
+            processIdentifier: processIdentifier
+          ))
+      }
+    }
+    return tabs
   }
 
   func activate(_ tab: BrowserTab) async throws {
