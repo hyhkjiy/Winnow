@@ -8,7 +8,7 @@
     {
       "client": "Codex",
       "configuration": "已配置",
-      "connected": "2026-12-21T14:44:43.954978+00:00"
+      "connected": "2026-12-22T05:05:49.588938+00:00"
     },
     {
       "client": "Claude Code",
@@ -23,12 +23,12 @@
     {
       "client": "Antigravity",
       "configuration": "已配置",
-      "connected": "2026-12-21T14:45:58.607292+00:00"
+      "connected": "2026-12-22T07:08:41.867227+00:00"
     },
     {
       "client": "OpenCode",
       "configuration": "已配置",
-      "connected": "2026-12-21T14:44:53.387084+00:00"
+      "connected": "2026-12-22T07:08:52.252700+00:00"
     }
   ],
   "task_agents": [],
@@ -41,7 +41,7 @@
       "controlled_chat": true,
       "version": "0.179.0",
       "detail": "已检测到本机 Codex 登录凭据",
-      "checked_at": "2026-12-21T14:45:58.623802+00:00"
+      "checked_at": "2026-12-22T07:09:32.294409+00:00"
     },
     {
       "kind": "antigravity",
@@ -49,9 +49,9 @@
       "status": "unauthenticated",
       "supports_dispatch": true,
       "controlled_chat": true,
-      "version": "1.6.1",
+      "version": "1.6.2",
       "detail": "Antigravity 尚未登录，请先在终端运行 agy 完成登录",
-      "checked_at": "2026-12-21T14:45:58.623802+00:00"
+      "checked_at": "2026-12-22T07:09:32.294409+00:00"
     },
     {
       "kind": "opencode",
@@ -61,7 +61,7 @@
       "controlled_chat": true,
       "version": "2.5.1",
       "detail": "已检测到本机 OpenCode 登录凭据",
-      "checked_at": "2026-12-21T14:45:58.623802+00:00"
+      "checked_at": "2026-12-22T07:09:32.294409+00:00"
     },
     {
       "kind": "claude",
@@ -71,7 +71,7 @@
       "controlled_chat": true,
       "version": "2.1.331",
       "detail": "Claude Code 登录态检查失败，请先在终端运行 claude auth login",
-      "checked_at": "2026-12-21T14:45:58.623802+00:00"
+      "checked_at": "2026-12-22T07:09:32.294409+00:00"
     }
   ],
   "capabilities": [
@@ -88,8 +88,8 @@
   "active_load": {
     "active_count": 0
   },
-  "last_seen_at": "2026-12-21T14:46:07.299283+00:00",
+  "last_seen_at": "2026-12-22T07:09:32.299292+00:00",
   "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
   "short_code": "jx0",
-  "updated": "2026-12-21T14:46:07.381429+00:00"
+  "updated": "2026-12-22T07:09:32.373801+00:00"
 }
