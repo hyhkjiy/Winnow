@@ -23,6 +23,26 @@ enum AntigravitySearchMatchDecision: Equatable, Sendable {
   case none
 }
 
+struct RelativeAgeRange: Equatable, Sendable {
+  let lower: TimeInterval
+  let upper: TimeInterval
+  let margin: TimeInterval
+
+  func containsStrict(_ age: TimeInterval) -> Bool {
+    if lower == upper { return age == lower }
+    return age >= lower && age < upper
+  }
+
+  func containsTolerant(_ age: TimeInterval) -> Bool {
+    age >= lower - margin && age <= upper + margin
+  }
+
+  func distance(to age: TimeInterval) -> TimeInterval {
+    if containsStrict(age) { return 0 }
+    return min(abs(age - lower), abs(age - upper))
+  }
+}
+
 enum AntigravityNavigator {
   // MARK: - Pure Testable Helpers
 
@@ -45,11 +65,68 @@ enum AntigravityNavigator {
     return trimmed
   }
 
-  static func decideSearchMatch(
+  static func parseRelativeAgeRange(_ raw: String) -> RelativeAgeRange? {
+    let text = normalized(raw)
+    guard !text.isEmpty else { return nil }
+    switch text {
+    case "now", "just now", "<1m", "刚刚":
+      return RelativeAgeRange(lower: 0, upper: 60, margin: 35)
+    case "yesterday", "昨天":
+      return RelativeAgeRange(lower: 86_400, upper: 172_800, margin: 43_200)
+    default:
+      break
+    }
+
+    guard let regex = try? NSRegularExpression(pattern: #"^(\d+)\s*([a-z\p{Han}]+)$"#) else {
+      return nil
+    }
+    let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+    guard let match = regex.firstMatch(in: text, range: nsRange),
+      let numberRange = Range(match.range(at: 1), in: text),
+      let unitRange = Range(match.range(at: 2), in: text),
+      let value = UInt64(text[numberRange])
+    else {
+      return nil
+    }
+
+    let n = Double(value)
+    let unit = String(text[unitRange])
+    switch unit {
+    case "s", "sec", "secs", "second", "seconds", "秒", "秒前":
+      return RelativeAgeRange(lower: n, upper: n + 1, margin: 30)
+    case "m", "min", "mins", "minute", "minutes", "分", "分前", "分钟", "分钟前":
+      return RelativeAgeRange(lower: n * 60, upper: (n + 1) * 60, margin: 65)
+    case "h", "hr", "hrs", "hour", "hours", "小时", "小时前":
+      return RelativeAgeRange(lower: n * 3_600, upper: (n + 1) * 3_600, margin: 1_800)
+    case "d", "day", "days", "天", "天前":
+      return RelativeAgeRange(lower: n * 86_400, upper: (n + 1) * 86_400, margin: 43_200)
+    case "w", "wk", "wks", "week", "weeks", "周", "周前":
+      return RelativeAgeRange(lower: n * 604_800, upper: (n + 1) * 604_800, margin: 259_200)
+    case "mo", "mon", "mons", "month", "months", "个月", "个月前":
+      return RelativeAgeRange(
+        lower: n * 2_592_000, upper: (n + 1) * 2_592_000, margin: 1_296_000)
+    case "y", "yr", "yrs", "year", "years", "年", "年前":
+      return RelativeAgeRange(
+        lower: n * 31_536_000, upper: (n + 1) * 31_536_000, margin: 15_552_000)
+    default:
+      return nil
+    }
+  }
+
+  private static func trailingRelativeAgeRange(from subtitles: [String]) -> RelativeAgeRange? {
+    for subtitle in subtitles.reversed() {
+      if let range = parseRelativeAgeRange(subtitle) {
+        return range
+      }
+    }
+    return nil
+  }
+
+  private static func exactTitleAndProjectMatches(
     rows: [AntigravitySearchRow], targetTitle: String, targetProject: String
-  ) -> AntigravitySearchMatchDecision {
+  ) -> [(index: Int, remainingSubtitles: [String])] {
     let normalizedTitle = normalized(targetTitle)
-    guard !normalizedTitle.isEmpty else { return .none }
+    guard !normalizedTitle.isEmpty else { return [] }
 
     let exactMatches: [(index: Int, remainingSubtitles: [String])] = rows.indices.compactMap { idx in
       let row = rows[idx]
@@ -78,25 +155,182 @@ enum AntigravityNavigator {
       return nil
     }
 
-    if exactMatches.isEmpty {
-      return .none
-    }
-    if exactMatches.count == 1 {
-      return .unique(index: exactMatches[0].index)
-    }
+    guard exactMatches.count > 1 else { return exactMatches }
     let project = normalized(targetProject)
     if !project.isEmpty, project != "antigravity" {
       let narrowed = exactMatches.filter { match in
         match.remainingSubtitles.contains { normalized($0) == project }
       }
-      if narrowed.count == 1 {
-        return .unique(index: narrowed[0].index)
-      }
-      if narrowed.count > 1 {
-        return .ambiguous(count: narrowed.count)
+      if !narrowed.isEmpty {
+        return narrowed
       }
     }
-    return .ambiguous(count: exactMatches.count)
+    return exactMatches
+  }
+
+  static func decideSearchMatch(
+    rows: [AntigravitySearchRow],
+    targetTitle: String,
+    targetProject: String,
+    targetUpdated: Date? = nil,
+    now: Date = Date()
+  ) -> AntigravitySearchMatchDecision {
+    let pool = exactTitleAndProjectMatches(
+      rows: rows, targetTitle: targetTitle, targetProject: targetProject)
+    if pool.isEmpty {
+      return .none
+    }
+    if pool.count == 1 {
+      return .unique(index: pool[0].index)
+    }
+    if let targetUpdated {
+      let age = max(0, now.timeIntervalSince(targetUpdated))
+      let strict = pool.filter { match in
+        trailingRelativeAgeRange(from: match.remainingSubtitles)?.containsStrict(age) == true
+      }
+      if strict.count == 1 {
+        return .unique(index: strict[0].index)
+      }
+      if strict.isEmpty {
+        let tolerant = pool.filter { match in
+          trailingRelativeAgeRange(from: match.remainingSubtitles)?.containsTolerant(age) == true
+        }
+        if tolerant.count == 1 {
+          return .unique(index: tolerant[0].index)
+        }
+      }
+    }
+    return .ambiguous(count: pool.count)
+  }
+
+  static func prioritizedSearchCandidates(
+    rows: [AntigravitySearchRow],
+    targetTitle: String,
+    targetProject: String,
+    targetUpdated: Date? = nil,
+    now: Date = Date(),
+    targetSiblingRank: Int? = nil
+  ) -> [Int] {
+    let pool = exactTitleAndProjectMatches(
+      rows: rows, targetTitle: targetTitle, targetProject: targetProject)
+    guard pool.count > 1 else { return pool.map(\.index) }
+
+    let age = targetUpdated.map { max(0, now.timeIntervalSince($0)) }
+    let scored = pool.enumerated().map { position, match -> (
+      timeTier: Int, timeDistance: TimeInterval, rankDistance: Int, index: Int
+    ) in
+      let timeTier: Int
+      let timeDistance: TimeInterval
+      if let age {
+        if let range = trailingRelativeAgeRange(from: match.remainingSubtitles) {
+          if range.containsStrict(age) {
+            timeTier = 0
+            timeDistance = 0
+          } else if range.containsTolerant(age) {
+            timeTier = 1
+            timeDistance = range.distance(to: age)
+          } else {
+            timeTier = 2
+            timeDistance = range.distance(to: age)
+          }
+        } else {
+          timeTier = 2
+          timeDistance = .infinity
+        }
+      } else {
+        timeTier = 0
+        timeDistance = 0
+      }
+      let rankDistance = targetSiblingRank.map { abs(position - $0) } ?? position
+      return (timeTier, timeDistance, rankDistance, match.index)
+    }
+
+    return scored.sorted { lhs, rhs in
+      if lhs.timeTier != rhs.timeTier { return lhs.timeTier < rhs.timeTier }
+      if lhs.timeDistance != rhs.timeDistance { return lhs.timeDistance < rhs.timeDistance }
+      if lhs.rankDistance != rhs.rankDistance { return lhs.rankDistance < rhs.rankDistance }
+      return lhs.index < rhs.index
+    }.map(\.index)
+  }
+
+  static func lookupSiblingRank(
+    for item: WorkItem, home: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) -> Int? {
+    let targetTitle = normalized(item.title)
+    guard !targetTitle.isEmpty else { return nil }
+    let dbURL = home.appendingPathComponent(".gemini/antigravity/conversation_summaries.db")
+    do {
+      guard try WorkDatabase.exists(at: dbURL) else { return nil }
+      let database: WorkDatabase
+      do {
+        database = try WorkDatabase(url: dbURL)
+      } catch let failure as WorkDatabase.Failure where failure.canRetryWithSnapshot {
+        database = try WorkDatabase(snapshotOf: dbURL)
+      }
+
+      let hasParents = try !database.rows(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'conversation_parents'"
+      ).isEmpty
+      let parentFilter =
+        hasParents
+        ? "AND NOT EXISTS (SELECT 1 FROM conversation_parents p WHERE p.conversation_id = s.conversation_id AND COALESCE(p.parent_id, '') != '')"
+        : ""
+      let sql = """
+        SELECT s.conversation_id, s.workspace_uris
+        FROM conversation_summaries s
+        WHERE COALESCE(s.parent_conversation_id, '') = '' AND s.nesting_depth = 0
+          AND TRIM(COALESCE(s.conversation_id, '')) != ''
+          AND LOWER(TRIM(COALESCE(s.title, ''))) = ?
+          \(parentFilter)
+        ORDER BY julianday(s.last_modified_time) DESC, s.conversation_id ASC
+        """
+      let rows = try database.rows(sql, bindings: [targetTitle])
+      let targetProject = normalized(item.project)
+      let filterByProject = !targetProject.isEmpty && targetProject != "antigravity"
+      let targetArchived = isArchivedConversation(id: item.id, home: home)
+
+      var filteredIDs: [String] = []
+      filteredIDs.reserveCapacity(rows.count)
+      for row in rows {
+        guard let id = row["conversation_id"], !id.isEmpty else { continue }
+        if filterByProject, normalized(projectName(from: row["workspace_uris"])) != targetProject {
+          continue
+        }
+        if !targetArchived && isArchivedConversation(id: id, home: home) {
+          continue
+        }
+        filteredIDs.append(id)
+      }
+      return filteredIDs.firstIndex(of: item.id)
+    } catch {
+      return nil
+    }
+  }
+
+  private static func projectName(from value: String?) -> String {
+    guard let data = value?.data(using: .utf8),
+      let uris = try? JSONDecoder().decode([String].self, from: data)
+    else { return "Antigravity" }
+    for uri in uris {
+      if let url = URL(string: uri), url.isFileURL, !url.lastPathComponent.isEmpty,
+        url.path != "/"
+      {
+        return url.lastPathComponent
+      }
+    }
+    return "Antigravity"
+  }
+
+  private static func isArchivedConversation(id: String, home: URL) -> Bool {
+    guard !id.isEmpty, !id.contains("/"), !id.contains("\\"), id != ".", id != ".." else {
+      return false
+    }
+    let file =
+      home
+      .appendingPathComponent(".gemini/antigravity/annotations", isDirectory: true)
+      .appendingPathComponent("\(id).pbtxt")
+    guard let content = try? String(contentsOf: file, encoding: .utf8) else { return false }
+    return content.range(of: #"\barchived:\s*true\b"#, options: .regularExpression) != nil
   }
 
   static func isSearchConversationsButton(description: String, title: String) -> Bool {
@@ -172,19 +406,99 @@ enum AntigravityNavigator {
 
       guard let query = searchQuery(for: item) else { return .fallback(reason: nil) }
 
-      // Tier 3: Search Conversations modal fallback
+      // Tier 3: Search Conversations modal fallback with relative-time + UUID-verified probing
       await activate(runningApp)
       _ = AXUIElementPerformAction(targetWindow.element, kAXRaiseAction as CFString)
       _ = await waitUntilFrontmost(pid: pid, timeoutMs: 250)
 
-      guard let dialog = await openSearchDialog(in: targetWindow.hubWebArea, pid: pid) else {
-        return .fallback(reason: "未唤起会话搜索弹窗")
-      }
-      guard let searchBox = findSearchComboBox(in: dialog) else {
-        return .fallback(reason: "未找到会话搜索输入框")
+      let siblingRank = lookupSiblingRank(for: item)
+      let maxProbes = 5
+      var triedIndices: Set<Int> = []
+      var lastMatchCount = 0
+      var exhausted = false
+
+      for attempt in 0..<maxProbes {
+        let session = await openAndPopulateSearch(
+          query: query, item: item, siblingRank: siblingRank,
+          in: targetWindow.hubWebArea, pid: pid)
+        switch session {
+        case .failed(let reason):
+          if attempt == 0 {
+            return .fallback(reason: reason)
+          }
+          return .fallback(reason: reason)
+        case .ready(_, let elements, let candidates):
+          lastMatchCount = candidates.count
+          if candidates.isEmpty {
+            return .searchNeedsConfirmation(query: query, matchCount: 0)
+          }
+          guard let nextIndex = candidates.first(where: { !triedIndices.contains($0) }) else {
+            return .searchNeedsConfirmation(query: query, matchCount: candidates.count)
+          }
+          triedIndices.insert(nextIndex)
+          guard nextIndex < elements.count else {
+            return .searchNeedsConfirmation(query: query, matchCount: candidates.count)
+          }
+          let previousIDs = parseCascadeIDs(from: axURL(targetWindow.hubWebArea))
+          _ = AXUIElementPerformAction(elements[nextIndex], kAXPressAction as CFString)
+          switch waitForSearchNavigation(
+            targetID: item.id, previousIDs: previousIDs,
+            in: targetWindow.hubWebArea, timeoutMs: 1200)
+          {
+          case .matchedTarget:
+            return .searchSelected
+          case .navigatedToOther:
+            let hasMoreUntried = candidates.contains { !triedIndices.contains($0) }
+            if hasMoreUntried && attempt + 1 < maxProbes {
+              continue
+            }
+            exhausted = true
+          case .timedOut:
+            if findSearchDialog(in: targetWindow.hubWebArea) != nil {
+              return .searchNeedsConfirmation(query: query, matchCount: lastMatchCount)
+            }
+            return .fallback(reason: nil)
+          }
+        }
+        if exhausted { break }
       }
 
-      let normalizedQuery = normalized(query)
+      if exhausted {
+        _ = await openAndPopulateSearch(
+          query: query, item: item, siblingRank: siblingRank,
+          in: targetWindow.hubWebArea, pid: pid)
+      }
+      return .searchNeedsConfirmation(query: query, matchCount: lastMatchCount)
+    }.value
+  }
+
+  private enum SearchSessionResult {
+    case ready(rows: [AntigravitySearchRow], elements: [AXUIElement], candidates: [Int])
+    case failed(String)
+  }
+
+  private enum SearchNavigationOutcome {
+    case matchedTarget
+    case navigatedToOther
+    case timedOut
+  }
+
+  private static func openAndPopulateSearch(
+    query: String,
+    item: WorkItem,
+    siblingRank: Int?,
+    in hubWebArea: AXUIElement,
+    pid: pid_t
+  ) async -> SearchSessionResult {
+    guard let dialog = await openSearchDialog(in: hubWebArea, pid: pid) else {
+      return .failed("未唤起会话搜索弹窗")
+    }
+    guard let searchBox = findSearchComboBox(in: dialog) else {
+      return .failed("未找到会话搜索输入框")
+    }
+
+    let normalizedQuery = normalized(query)
+    if normalized(axString(searchBox, kAXValueAttribute)) != normalizedQuery {
       var queryEntered = false
       let directErr = AXUIElementSetAttributeValue(
         searchBox, kAXValueAttribute as CFString, query as CFString)
@@ -205,61 +519,79 @@ enum AntigravityNavigator {
           }
           sendUnicodeText(query, targetPID: pid)
         } else {
-          return .fallback(reason: "未能将 Antigravity 切到前台以输入搜索词")
+          return .failed("未能将 Antigravity 切到前台以输入搜索词")
         }
       }
+    }
 
-      // Wait for Antigravity's 150ms debounce and SearchConversations RPC
-      let searchStart = nowMs()
-      waitMs(280)
+    // Wait for Antigravity's 150ms debounce and SearchConversations RPC
+    let searchStart = nowMs()
+    waitMs(280)
 
-      var finalDecision: AntigravitySearchMatchDecision = .none
-      var finalElements: [AXUIElement] = []
-      var stabilityChecked = false
+    var finalRows: [AntigravitySearchRow] = []
+    var finalElements: [AXUIElement] = []
+    var finalCandidates: [Int] = []
+    var stabilityChecked = false
 
-      while nowMs() - searchStart < 1500 {
-        let elapsed = nowMs() - searchStart
-        let boxValue = normalized(axString(searchBox, kAXValueAttribute))
-        let queryReady = boxValue.contains(normalizedQuery) || elapsed >= 450
+    while nowMs() - searchStart < 1500 {
+      let elapsed = nowMs() - searchStart
+      let boxValue = normalized(axString(searchBox, kAXValueAttribute))
+      let queryReady = boxValue.contains(normalizedQuery) || elapsed >= 450
 
-        if queryReady {
-          let extracted = extractSearchRows(in: dialog)
-          let decision = decideSearchMatch(
-            rows: extracted.rows, targetTitle: item.title, targetProject: item.project)
-          finalDecision = decision
-          finalElements = extracted.elements
-          if decision != .none {
-            if !stabilityChecked && elapsed < 420 {
-              // Ensure async RPC finished replacing the initial default list
-              stabilityChecked = true
-              waitMs(140)
-              continue
-            }
-            break
+      if queryReady {
+        let extracted = extractSearchRows(in: dialog)
+        let candidates = prioritizedSearchCandidates(
+          rows: extracted.rows,
+          targetTitle: item.title,
+          targetProject: item.project,
+          targetUpdated: item.updated,
+          now: Date(),
+          targetSiblingRank: siblingRank)
+        finalRows = extracted.rows
+        finalElements = extracted.elements
+        finalCandidates = candidates
+        if !candidates.isEmpty {
+          if !stabilityChecked && elapsed < 420 {
+            // Ensure async RPC finished replacing the initial default list
+            stabilityChecked = true
+            waitMs(140)
+            continue
           }
+          break
         }
-        waitMs(70)
       }
+      waitMs(70)
+    }
 
-      switch finalDecision {
-      case .unique(let idx):
-        guard idx < finalElements.count else {
-          return .searchNeedsConfirmation(query: query, matchCount: 1)
-        }
-        _ = AXUIElementPerformAction(finalElements[idx], kAXPressAction as CFString)
-        if waitForCascadeID(item.id, in: targetWindow.hubWebArea, timeoutMs: 1200) {
-          return .searchSelected
-        }
-        if findSearchDialog(in: targetWindow.hubWebArea) != nil {
-          return .searchNeedsConfirmation(query: query, matchCount: 1)
-        }
-        return .fallback(reason: nil)
-      case .ambiguous(let count):
-        return .searchNeedsConfirmation(query: query, matchCount: count)
-      case .none:
-        return .searchNeedsConfirmation(query: query, matchCount: 0)
+    return .ready(rows: finalRows, elements: finalElements, candidates: finalCandidates)
+  }
+
+  private static func waitForSearchNavigation(
+    targetID: String, previousIDs: [String], in hubWebArea: AXUIElement, timeoutMs: Int
+  ) -> SearchNavigationOutcome {
+    let start = nowMs()
+    var dialogClosedAt: Double?
+    while nowMs() - start < Double(timeoutMs) {
+      let elapsed = nowMs() - start
+      let currentIDs = parseCascadeIDs(from: axURL(hubWebArea))
+      if currentIDs.contains(targetID) {
+        return .matchedTarget
       }
-    }.value
+      if !currentIDs.isEmpty && currentIDs != previousIDs {
+        return .navigatedToOther
+      }
+      if elapsed >= 200, findSearchDialog(in: hubWebArea) == nil {
+        if let closedAt = dialogClosedAt {
+          if elapsed - closedAt >= 380 {
+            return .navigatedToOther
+          }
+        } else {
+          dialogClosedAt = elapsed
+        }
+      }
+      waitMs(40)
+    }
+    return .timedOut
   }
 
   // MARK: - AX Tree Traversal
