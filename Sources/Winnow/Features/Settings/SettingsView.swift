@@ -415,14 +415,7 @@ struct SettingsView: View {
           badge: model.antigravityDetected ? "自动监听中（无需配置）" : "未检测到数据",
           badgeColor: model.antigravityDetected ? .green : .secondary
         )
-        Picker("会话直达方式", selection: $settings.antigravityNavigationMode) {
-          ForEach(AntigravityNavigationMode.allCases) { mode in
-            Text(mode.displayName).tag(mode)
-          }
-        }
-        if settings.antigravityNavigationMode.enablesDirectNavigation
-          && !model.permissions.isAccessibilityGranted
-        {
+        if !model.permissions.isAccessibilityGranted {
           HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
               .foregroundStyle(.orange)
@@ -439,7 +432,7 @@ struct SettingsView: View {
       } header: {
         Text("Antigravity")
       } footer: {
-        Text("Winnow 自动监听 Antigravity 本地数据库变更，无需安装插件或修改配置。\(settings.antigravityNavigationMode.detail)")
+        Text("Winnow 自动监听 Antigravity 本地数据库变更，无需安装插件或修改配置。点击会话时依次尝试已开窗口、侧栏精确链接与会话搜索兜底，遇到同名歧义时停留在搜索弹窗供确认。")
       }
 
       Section {

@@ -92,11 +92,7 @@ struct WorkItem: Equatable, Sendable {
   var isCLI: Bool = false
   var terminalHint: WorkHookTerminalHint? = nil
 
-  var canNavigateDirectly: Bool { url != nil || terminalHint != nil }
-
-  func canNavigateDirectly(antigravityMode: AntigravityNavigationMode) -> Bool {
-    canNavigateDirectly || (source == .antigravity && antigravityMode.enablesDirectNavigation)
-  }
+  var canNavigateDirectly: Bool { url != nil || terminalHint != nil || source == .antigravity }
 
   var resumeCommand: String? {
     guard isCLI else { return nil }

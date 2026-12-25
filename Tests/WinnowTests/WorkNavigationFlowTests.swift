@@ -195,10 +195,7 @@ final class WorkNavigationFlowTests: XCTestCase {
     let agItem = WorkItem(
       source: .antigravity, id: "ag-1", project: "winnow", title: "AG Task",
       status: .waiting, updated: Date(timeIntervalSince1970: 10))
-    XCTAssertFalse(agItem.canNavigateDirectly)
-    XCTAssertTrue(agItem.canNavigateDirectly(antigravityMode: .fullWithSearch))
-    XCTAssertTrue(agItem.canNavigateDirectly(antigravityMode: .windowAndSidebar))
-    XCTAssertFalse(agItem.canNavigateDirectly(antigravityMode: .appOnly))
+    XCTAssertTrue(agItem.canNavigateDirectly)
 
     let harness = Harness()
     harness.result = .antigravityFocused

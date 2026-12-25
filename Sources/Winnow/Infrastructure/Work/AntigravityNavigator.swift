@@ -110,10 +110,7 @@ enum AntigravityNavigator {
 
   // MARK: - Live Navigation
 
-  static func navigate(
-    to item: WorkItem, mode: AntigravityNavigationMode
-  ) async -> AntigravityNavigationResult {
-    guard mode.enablesDirectNavigation else { return .fallback(reason: nil) }
+  static func navigate(to item: WorkItem) async -> AntigravityNavigationResult {
     guard AXIsProcessTrusted() else { return .fallback(reason: "未授予辅助功能权限") }
     let runningApp = await MainActor.run {
       NSRunningApplication.runningApplications(
@@ -152,24 +149,27 @@ enum AntigravityNavigator {
 
       // Select target window for Tier 2 / Tier 3
       let targetWindow = pickTargetWindow(appEl: appEl, candidates: windowInfos)
+      let sidebarCandidates =
+        [targetWindow] + windowInfos.filter { !CFEqual($0.element, targetWindow.element) }
 
-      // Tier 2: Visible sidebar AXLink exact-ID AXPress
-      if let link = findSidebarLink(in: targetWindow.hubWebArea, targetID: item.id) {
-        await activate(runningApp)
-        _ = AXUIElementPerformAction(targetWindow.element, kAXRaiseAction as CFString)
-        _ = AXUIElementPerformAction(link, kAXPressAction as CFString)
-        if waitForCascadeID(item.id, in: targetWindow.hubWebArea, timeoutMs: 600) {
-          return .sidebarSelected
-        }
-        _ = AXUIElementPerformAction(link, "AXScrollToVisible" as CFString)
-        waitMs(100)
-        _ = AXUIElementPerformAction(link, kAXPressAction as CFString)
-        if waitForCascadeID(item.id, in: targetWindow.hubWebArea, timeoutMs: 800) {
-          return .sidebarSelected
+      // Tier 2: Visible sidebar AXLink exact-ID AXPress across open windows
+      for candidate in sidebarCandidates {
+        if let link = findSidebarLink(in: candidate.hubWebArea, targetID: item.id) {
+          await activate(runningApp)
+          _ = AXUIElementPerformAction(candidate.element, kAXRaiseAction as CFString)
+          _ = AXUIElementPerformAction(link, kAXPressAction as CFString)
+          if waitForCascadeID(item.id, in: candidate.hubWebArea, timeoutMs: 600) {
+            return .sidebarSelected
+          }
+          _ = AXUIElementPerformAction(link, "AXScrollToVisible" as CFString)
+          waitMs(100)
+          _ = AXUIElementPerformAction(link, kAXPressAction as CFString)
+          if waitForCascadeID(item.id, in: candidate.hubWebArea, timeoutMs: 800) {
+            return .sidebarSelected
+          }
         }
       }
 
-      guard mode == .fullWithSearch else { return .fallback(reason: nil) }
       guard let query = searchQuery(for: item) else { return .fallback(reason: nil) }
 
       // Tier 3: Search Conversations modal fallback

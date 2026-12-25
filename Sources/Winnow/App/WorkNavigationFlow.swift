@@ -44,7 +44,6 @@ final class WorkNavigationFlow {
   private let captureOrigin: () -> WorkNavigationOrigin?
   private let restoreOrigin: (WorkNavigationOrigin) async -> WorkWindowReturnResult
   private let openItem: (WorkItem) async -> WorkOpenResult
-  private let canNavigateDirectly: (WorkItem) -> Bool
   private let showCenter: (WorkCenterSection, String?) -> Void
   private let hide: () -> Void
   private let present: (WorkNavigationFeedback) -> Void
@@ -53,7 +52,6 @@ final class WorkNavigationFlow {
     captureOrigin: @escaping () -> WorkNavigationOrigin?,
     restoreOrigin: @escaping (WorkNavigationOrigin) async -> WorkWindowReturnResult,
     openItem: @escaping (WorkItem) async -> WorkOpenResult,
-    canNavigateDirectly: @escaping (WorkItem) -> Bool = { $0.canNavigateDirectly },
     showCenter: @escaping (WorkCenterSection, String?) -> Void,
     hide: @escaping () -> Void,
     present: @escaping (WorkNavigationFeedback) -> Void
@@ -61,7 +59,6 @@ final class WorkNavigationFlow {
     self.captureOrigin = captureOrigin
     self.restoreOrigin = restoreOrigin
     self.openItem = openItem
-    self.canNavigateDirectly = canNavigateDirectly
     self.showCenter = showCenter
     self.hide = hide
     self.present = present
@@ -93,7 +90,7 @@ final class WorkNavigationFlow {
       isActive = true
     }
     skip(item)
-    if !canNavigateDirectly(item) {
+    if !item.canNavigateDirectly {
       showCenter(.attention, item.key)
       present(
         WorkNavigationFeedback(

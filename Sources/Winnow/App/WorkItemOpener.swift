@@ -43,8 +43,7 @@ struct WorkItemOpener {
         await WorkTerminalNavigator.focus(hint)
       },
       openAntigravity: { item in
-        let mode = SettingsStore.shared.antigravityNavigationMode
-        return await AntigravityNavigator.navigate(to: item, mode: mode)
+        await AntigravityNavigator.navigate(to: item)
       },
       copyText: { text in
         let pasteboard = NSPasteboard.general

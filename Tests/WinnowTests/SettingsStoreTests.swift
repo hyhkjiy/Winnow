@@ -229,41 +229,6 @@ final class SettingsStoreTests: XCTestCase {
     }
   }
 
-  func testAntigravityNavigationModeDefaultsPersistsAndNotifies() throws {
-    try withDefaults { defaults in
-      let settings = SettingsStore(defaults: defaults)
-      XCTAssertEqual(settings.antigravityNavigationMode, .fullWithSearch)
-
-      var notifications = 0
-      let token = NotificationCenter.default.addObserver(
-        forName: SettingsStore.antigravityNavigationModeDidChangeNotification,
-        object: settings,
-        queue: nil
-      ) { _ in
-        notifications += 1
-      }
-      defer { NotificationCenter.default.removeObserver(token) }
-
-      settings.antigravityNavigationMode = .windowAndSidebar
-      XCTAssertEqual(notifications, 1)
-      XCTAssertEqual(
-        SettingsStore(defaults: defaults).antigravityNavigationMode, .windowAndSidebar)
-
-      // Redundant assignment does not notify
-      settings.antigravityNavigationMode = .windowAndSidebar
-      XCTAssertEqual(notifications, 1)
-
-      settings.antigravityNavigationMode = .appOnly
-      XCTAssertEqual(notifications, 2)
-      XCTAssertEqual(SettingsStore(defaults: defaults).antigravityNavigationMode, .appOnly)
-
-      // Unknown persisted value falls back to default
-      defaults.set("unknown_mode", forKey: SettingsStore.antigravityNavigationModeKey)
-      XCTAssertEqual(
-        SettingsStore(defaults: defaults).antigravityNavigationMode, .fullWithSearch)
-    }
-  }
-
   private func withDefaults(_ body: (UserDefaults) -> Void) throws {
     let suiteName = "WinnowTests.SettingsStore.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
