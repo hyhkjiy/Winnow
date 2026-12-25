@@ -92,7 +92,9 @@ struct WorkItem: Equatable, Sendable {
   var isCLI: Bool = false
   var terminalHint: WorkHookTerminalHint? = nil
 
-  var canNavigateDirectly: Bool { url != nil || terminalHint != nil || source == .antigravity }
+  var canNavigateDirectly: Bool {
+    url != nil || terminalHint != nil || (source == .antigravity && !isCLI)
+  }
 
   var resumeCommand: String? {
     guard isCLI else { return nil }
@@ -107,7 +109,8 @@ struct WorkItem: Equatable, Sendable {
     case .codex: return "codex resume \(trimmed)"
     case .claudeCode: return "claude --resume \(trimmed)"
     case .geminiCLI: return "gemini --resume \(trimmed)"
-    case .openCode, .antigravity, .bosun: return nil
+    case .antigravity: return "agy --resume \(trimmed)"
+    case .openCode, .bosun: return nil
     }
   }
 

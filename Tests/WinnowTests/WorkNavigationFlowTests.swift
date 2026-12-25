@@ -216,6 +216,30 @@ final class WorkNavigationFlowTests: XCTestCase {
     await harness.settle()
     XCTAssertEqual(harness.feedback.count, 2)
     XCTAssertTrue(harness.feedback.last?.message.contains("未确认唯一匹配项") == true)
+
+    // Desktop fallback with real title
+    harness.result = .applicationOpened
+    harness.flow.open(agItem)
+    await harness.settle()
+    XCTAssertTrue(harness.feedback.last?.title.contains("已复制标题") == true)
+    XCTAssertTrue(harness.feedback.last?.message.contains("未能自动定位到该会话") == true)
+    XCTAssertFalse(harness.feedback.last?.message.contains("暂不支持直达会话") ?? true)
+
+    // Desktop fallback with placeholder title copies session ID
+    let agPlaceholder = WorkItem(
+      source: .antigravity, id: "ag-uuid-42", project: "winnow", title: "Antigravity 会话",
+      status: .waiting, updated: Date(timeIntervalSince1970: 10))
+    harness.flow.open(agPlaceholder)
+    await harness.settle()
+    XCTAssertTrue(harness.feedback.last?.title.contains("已复制会话 ID") == true)
+    XCTAssertTrue(harness.feedback.last?.message.contains("ag-uuid-42") == true)
+    XCTAssertFalse(harness.feedback.last?.message.contains("暂不支持直达会话") ?? true)
+
+    // CLI item without terminal hint is not directly navigable
+    let agCLI = WorkItem(
+      source: .antigravity, id: "ag-cli-1", project: "winnow", title: "CLI Task",
+      status: .waiting, updated: Date(timeIntervalSince1970: 10), isCLI: true)
+    XCTAssertFalse(agCLI.canNavigateDirectly)
   }
 }
 

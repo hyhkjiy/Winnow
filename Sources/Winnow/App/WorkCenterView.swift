@@ -1345,9 +1345,16 @@ private struct WorkDetailView: View {
         .buttonStyle(.borderedProminent)
         .help(navigationHint)
 
-        if let clue = WorkItemOpener.clipboardClue(for: item) {
-          CopyFeedbackButton(title: "复制标题", help: "复制标题线索") {
-            copyToClipboard(clue)
+        if let clue = WorkItemOpener.clipboardClueDetail(for: item) {
+          switch clue {
+          case .title(let value):
+            CopyFeedbackButton(title: "复制标题", help: "复制标题线索") {
+              copyToClipboard(value)
+            }
+          case .identifier(let id):
+            CopyFeedbackButton(title: "复制 ID", help: "复制会话 ID") {
+              copyToClipboard(id)
+            }
           }
         }
 
@@ -1468,6 +1475,15 @@ private struct WorkDetailView: View {
   private var navigationHint: String {
     if let url = item.url, let scheme = url.scheme, !scheme.isEmpty {
       return "支持直达链接定位（\(scheme)://）"
+    }
+    if item.terminalHint != nil {
+      return "已绑定活动终端，点击将尝试直达原终端标签页"
+    }
+    if item.isCLI {
+      if let command = item.resumeCommand {
+        return "CLI 会话暂无活动终端绑定，点击将复制恢复命令（\(command)）"
+      }
+      return "CLI 会话暂无活动终端绑定，请在终端中恢复"
     }
     if item.source == .antigravity {
       return "支持直达会话（已开窗口 → 侧栏链接 → 会话搜索兜底）"

@@ -107,18 +107,37 @@ final class WorkItemOpenerTests: XCTestCase {
 
     // CLI without terminal hint copies resume command without opening any app
     copied.removeAll()
+    let cliOpener = WorkItemOpener(
+      applicationURL: { _ in nil },
+      openLink: { _, _ in XCTFail() },
+      openApplication: { _ in XCTFail("CLI 会话不应打开桌面应用") },
+      openTerminal: { _ in
+        XCTFail("无终端绑定不应调用终端定位")
+        return .failed("unexpected")
+      },
+      openAntigravity: { _ in
+        XCTFail("Antigravity CLI 会话不应走桌面直达")
+        return .fallback(reason: nil)
+      },
+      copyText: { copied.append($0) })
     for (source, expected) in [
       (WorkSource.codex, "codex resume ses-123"),
       (WorkSource.claudeCode, "claude --resume ses-123"),
       (WorkSource.geminiCLI, "gemini --resume ses-123"),
+      (WorkSource.antigravity, "agy --resume ses-123"),
     ] {
       let noHintCLI = WorkItem(
         source: source, id: "ses-123", project: "winnow", title: "History",
         status: .ended, updated: Date(), isCLI: true)
-      let res = await focusOpener.open(noHintCLI)
+      let res = await cliOpener.open(noHintCLI)
       XCTAssertEqual(res, .resumeCommandCopied(expected))
     }
-    XCTAssertEqual(copied, ["codex resume ses-123", "claude --resume ses-123", "gemini --resume ses-123"])
+    XCTAssertEqual(
+      copied,
+      [
+        "codex resume ses-123", "claude --resume ses-123", "gemini --resume ses-123",
+        "agy --resume ses-123",
+      ])
 
     // Unsafe session ID rejects resumeCommand
     let unsafeCLI = WorkItem(

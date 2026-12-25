@@ -60,12 +60,17 @@ enum AntigravityWorkSource {
       : ""
     let statusColumn = columns.contains("status") ? "s.status" : "'' AS status"
     let killedColumn = columns.contains("killed") ? "s.killed" : "0 AS killed"
+    let sourceColumn = columns.contains("source") ? "s.source" : "'' AS source"
+    let previewColumn = columns.contains("preview") ? "s.preview" : "'' AS preview"
     let select = """
-      SELECT conversation_id, title, workspace_uris, last_modified_time, \(statusColumn), \(killedColumn)
+      SELECT conversation_id, title, workspace_uris, last_modified_time, \(statusColumn), \(killedColumn), \(sourceColumn), \(previewColumn)
       FROM conversation_summaries s
       WHERE COALESCE(parent_conversation_id, '') = '' AND nesting_depth = 0
         AND TRIM(COALESCE(conversation_id, '')) != ''
         AND julianday(last_modified_time) IS NOT NULL
+        AND LOWER(COALESCE(s.workspace_uris, '')) NOT LIKE '%/bosun/chat/harness%'
+        AND LOWER(COALESCE(s.workspace_uris, '')) NOT LIKE '%/bosun-agy-%'
+        AND LOWER(COALESCE(s.workspace_uris, '')) NOT LIKE '%/bosun-opencode-test-%'
         \(parentFilter)
       """
     let rows =
@@ -90,21 +95,50 @@ enum AntigravityWorkSource {
       else {
         return nil
       }
+      let workspaces =
+        row["workspace_uris"]?.data(using: .utf8).flatMap {
+          try? JSONDecoder().decode([String].self, from: $0)
+        } ?? []
+      if !workspaces.isEmpty && workspaces.allSatisfy(WorkProjectResolver.isNoisePath) {
+        return nil
+      }
+      let isCLI =
+        row["source"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        == "CORTEX_TRAJECTORY_SOURCE_CLI"
       let title = row["title"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      let resolvedTitle: String
+      if !title.isEmpty {
+        resolvedTitle = title
+      } else if isCLI, let previewTitle = sanitizePreviewTitle(row["preview"]) {
+        resolvedTitle = previewTitle
+      } else {
+        resolvedTitle = "Antigravity 会话"
+      }
       let status = resolveStatus(
         rawStatus: row["status"], killed: row["killed"], updated: updated, home: home, id: id,
         now: now)
       var item = WorkItem(
         source: .antigravity, id: id,
         project: projectName(row["workspace_uris"]),
-        title: title.isEmpty ? "Antigravity 会话" : title,
+        title: resolvedTitle,
         status: status, updated: updated, reply: nil, url: nil,
-        workspaces: row["workspace_uris"]?.data(using: .utf8).flatMap {
-          try? JSONDecoder().decode([String].self, from: $0)
-        } ?? [])
+        workspaces: workspaces,
+        isCLI: isCLI)
       item.hasUnreadResult = status == .unread
       return item
     }
+  }
+
+  private static func sanitizePreviewTitle(_ raw: String?) -> String? {
+    guard let raw else { return nil }
+    let collapsed = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    guard !collapsed.isEmpty,
+      collapsed.unicodeScalars.contains(where: { CharacterSet.alphanumerics.contains($0) })
+    else { return nil }
+    if collapsed.count > 80 {
+      return String(collapsed.prefix(80)) + "…"
+    }
+    return collapsed
   }
 
   private static func resolveStatus(

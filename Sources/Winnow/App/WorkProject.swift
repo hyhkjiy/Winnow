@@ -76,18 +76,26 @@ enum WorkProjectResolver {
     if isNoisePathComponent(ref.name) {
       return true
     }
-    if let path = ref.canonicalPath {
-      let loweredPath = path.lowercased()
-      if loweredPath.contains("/bosun/chat/harness/")
-        || loweredPath.hasSuffix("/bosun/chat/harness")
-      {
-        return true
-      }
-      if path.split(separator: "/").contains(where: { isNoisePathComponent(String($0)) }) {
-        return true
-      }
+    if let path = ref.canonicalPath, isNoisePath(path) {
+      return true
     }
     return false
+  }
+
+  static func isNoisePath(_ raw: String) -> Bool {
+    let path: String
+    if let url = URL(string: raw), url.isFileURL {
+      path = url.path
+    } else {
+      path = raw
+    }
+    let loweredPath = path.lowercased()
+    if loweredPath.contains("/bosun/chat/harness/")
+      || loweredPath.hasSuffix("/bosun/chat/harness")
+    {
+      return true
+    }
+    return path.split(separator: "/").contains(where: { isNoisePathComponent(String($0)) })
   }
 
   private static func isNoisePathComponent(_ component: String) -> Bool {

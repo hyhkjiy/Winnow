@@ -156,17 +156,30 @@ final class WorkNavigationFlow {
             message: "该 CLI 会话暂无活动终端绑定，已复制 `\(command)`，请在终端中粘贴继续。",
             item: item))
       case .applicationOpened:
-        if let clue = WorkItemOpener.clipboardClue(for: item) {
+        switch WorkItemOpener.clipboardClueDetail(for: item) {
+        case .title(let clue):
           present(
             WorkNavigationFeedback(
               title: "已打开 \(item.source.rawValue)（已复制标题）",
-              message: "暂不支持直达会话，已复制「\(clue)」，可在应用侧栏搜索定位。",
+              message: item.source == .antigravity
+                ? "未能自动定位到该会话，已复制标题「\(clue)」，可在应用内搜索定位。"
+                : "暂不支持直达会话，已复制「\(clue)」，可在应用侧栏搜索定位。",
               item: item))
-        } else {
+        case .identifier(let id):
+          present(
+            WorkNavigationFeedback(
+              title: "已打开 \(item.source.rawValue)（已复制会话 ID）",
+              message: item.source == .antigravity
+                ? "该会话缺少标题或未能自动定位，已复制会话 ID「\(id)」，请在应用内手动查找。"
+                : "暂不支持直达会话，已复制会话 ID「\(id)」，请在应用内定位该会话。",
+              item: item))
+        case nil:
           present(
             WorkNavigationFeedback(
               title: "已打开 \(item.source.rawValue)",
-              message: "暂不支持直达会话，请在应用内定位该会话。",
+              message: item.source == .antigravity
+                ? "未能自动定位到该会话，请在应用内手动查找。"
+                : "暂不支持直达会话，请在应用内定位该会话。",
               item: item))
         }
       case .failed(let reason):

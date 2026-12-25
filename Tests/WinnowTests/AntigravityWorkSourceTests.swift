@@ -49,6 +49,61 @@ final class AntigravityWorkSourceTests: XCTestCase {
     }
   }
 
+  func testCLISessionsUseResumeCommandPreviewFallbackAndFilterBosunNoise() throws {
+    try createDatabase()
+    try execute("ALTER TABLE conversation_summaries ADD COLUMN source TEXT DEFAULT '';")
+    let timestamp = "2026-12-14 02:00:00+00:00"
+    try execute(
+      """
+      INSERT INTO conversation_summaries VALUES
+      ('cli-real', '  ', '["file:///Users/alice/work/demo"]', '\(timestamp)', '', 0,
+       'CASCADE_RUN_STATUS_IDLE', '  Fix   auth\nbug  ', 'CORTEX_TRAJECTORY_SOURCE_CLI'),
+      ('cli-punct', '', '["file:///Users/alice/work/bosun"]', '\(timestamp)', '', 0,
+       'CASCADE_RUN_STATUS_IDLE', '---', 'CORTEX_TRAJECTORY_SOURCE_CLI'),
+      ('desktop-empty', '', '["file:///Users/alice/work/demo"]', '\(timestamp)', '', 0,
+       'CASCADE_RUN_STATUS_IDLE', 'Private desktop preview', ''),
+      ('noise-harness', '', '["file:///Users/alice/Library/Application%20Support/Bosun/chat/harness/run-1"]', '\(timestamp)', '', 0,
+       'CASCADE_RUN_STATUS_IDLE', 'Internal harness', 'CORTEX_TRAJECTORY_SOURCE_CLI'),
+      ('noise-agy', '', '["file:///private/var/folders/x/T/bosun-agy-1234"]', '\(timestamp)', '', 0,
+       'CASCADE_RUN_STATUS_IDLE', 'Temp agy', 'CORTEX_TRAJECTORY_SOURCE_CLI'),
+      ('noise-oc', '', '["file:///tmp/bosun-opencode-test-xyz"]', '\(timestamp)', '', 0,
+       'CASCADE_RUN_STATUS_IDLE', 'Temp oc', 'CORTEX_TRAJECTORY_SOURCE_CLI');
+      """)
+
+    let items = try AntigravityWorkSource.load(home: home, includeReplies: false)
+    let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+    XCTAssertEqual(Set(byID.keys), ["cli-real", "cli-punct", "desktop-empty"])
+
+    let cliReal = try XCTUnwrap(byID["cli-real"])
+    XCTAssertTrue(cliReal.isCLI)
+    XCTAssertFalse(cliReal.canNavigateDirectly)
+    XCTAssertEqual(cliReal.title, "Fix auth bug")
+    XCTAssertEqual(cliReal.resumeCommand, "agy --resume cli-real")
+
+    let cliPunct = try XCTUnwrap(byID["cli-punct"])
+    XCTAssertTrue(cliPunct.isCLI)
+    XCTAssertEqual(cliPunct.project, "bosun")
+    XCTAssertEqual(cliPunct.title, "Antigravity 会话")
+    XCTAssertEqual(cliPunct.resumeCommand, "agy --resume cli-punct")
+
+    let desktopEmpty = try XCTUnwrap(byID["desktop-empty"])
+    XCTAssertFalse(desktopEmpty.isCLI)
+    XCTAssertTrue(desktopEmpty.canNavigateDirectly)
+    XCTAssertEqual(desktopEmpty.title, "Antigravity 会话")
+    XCTAssertNil(desktopEmpty.reply)
+
+    let noiseQuery = try XCTUnwrap(WorkHistoryQuery("s noise-harness", scope: .all))
+    let noiseHistory = try AntigravityWorkSource.load(
+      home: home, includeReplies: false, history: noiseQuery)
+    XCTAssertTrue(noiseHistory.isEmpty)
+
+    let demoQuery = try XCTUnwrap(WorkHistoryQuery("s cli-real", scope: .all))
+    let demoHistory = try AntigravityWorkSource.load(
+      home: home, includeReplies: false, history: demoQuery)
+    XCTAssertEqual(demoHistory.map(\.id), ["cli-real"])
+    XCTAssertEqual(demoHistory.first?.title, "Fix auth bug")
+  }
+
   func testResolvesRunKilledUnreadAndHistoryStatuses() throws {
     try createDatabase()
     try execute("ALTER TABLE conversation_summaries ADD COLUMN killed INTEGER DEFAULT 0;")

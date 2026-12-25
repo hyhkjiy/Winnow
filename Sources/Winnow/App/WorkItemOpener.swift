@@ -52,16 +52,31 @@ struct WorkItemOpener {
       })
   }
 
-  static func clipboardClue(for item: WorkItem) -> String? {
+  enum WorkClipboardClue: Equatable, Sendable {
+    case title(String)
+    case identifier(String)
+
+    var text: String {
+      switch self {
+      case .title(let value), .identifier(let value): value
+      }
+    }
+  }
+
+  static func clipboardClueDetail(for item: WorkItem) -> WorkClipboardClue? {
     let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
     let fallbacks: Set<String> = [
       "Antigravity 会话", "OpenCode", "Codex", "Claude Code", "Gemini CLI",
     ]
     if !title.isEmpty, !fallbacks.contains(title) {
-      return title
+      return .title(title)
     }
     let native = item.nativeID.trimmingCharacters(in: .whitespacesAndNewlines)
-    return native.isEmpty ? nil : native
+    return native.isEmpty ? nil : .identifier(native)
+  }
+
+  static func clipboardClue(for item: WorkItem) -> String? {
+    clipboardClueDetail(for: item)?.text
   }
 
   func open(_ item: WorkItem) async -> WorkOpenResult {
