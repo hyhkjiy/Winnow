@@ -240,6 +240,17 @@ final class WorkAssociationTests: XCTestCase {
         .isEmpty)
   }
 
+  func testWorkAssociationFormattingParsesISO8601LastSeen() {
+    let standard = WorkAssociationFormatting.formatLastSeen("2026-12-14T08:30:00Z")
+    XCTAssertNotEqual(standard, "2026-12-14T08:30:00Z")
+    XCTAssertFalse(standard.contains("T08:30:00Z"))
+
+    let fractional = WorkAssociationFormatting.formatLastSeen("2026-12-14T08:30:00.123Z")
+    XCTAssertNotEqual(fractional, "2026-12-14T08:30:00.123Z")
+
+    XCTAssertEqual(WorkAssociationFormatting.formatLastSeen("unknown-time"), "unknown-time")
+  }
+
   private func makeTask(path: String = "project", workspace: String = "workspace:test") throws
     -> WorkItem
   {

@@ -15,6 +15,65 @@ enum WorkRelativeTime {
   }
 }
 
+enum WorkPathFormatter {
+  static func abbreviated(
+    _ raw: String,
+    home: String = FileManager.default.homeDirectoryForCurrentUser.path
+  ) -> String {
+    let path: String
+    if raw.hasPrefix("file://"), let url = URL(string: raw), url.isFileURL {
+      path = url.path
+    } else {
+      path = raw
+    }
+    if path == home { return "~" }
+    if path.hasPrefix(home + "/") {
+      return "~" + String(path.dropFirst(home.count))
+    }
+    return path
+  }
+}
+
+enum WorkExcerptFormatter {
+  private static let fileLinkPattern = try? NSRegularExpression(
+    pattern: #"\[([^\[\]]+)\]\(file://[^)\s]*\)"#,
+    options: []
+  )
+
+  static func simplifyFileLinks(in text: String) -> String {
+    guard let regex = fileLinkPattern else { return text }
+    let range = NSRange(text.startIndex..<text.endIndex, in: text)
+    return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "$1")
+  }
+
+  static func attributedString(from raw: String) -> AttributedString {
+    let simplified = simplifyFileLinks(in: raw)
+    if let attributed = try? AttributedString(
+      markdown: simplified,
+      options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    ) {
+      return attributed
+    }
+    return AttributedString(simplified)
+  }
+}
+
+extension View {
+  fileprivate func bottomScrollFade(height: CGFloat = 20) -> some View {
+    mask(
+      VStack(spacing: 0) {
+        Color.black
+        LinearGradient(
+          colors: [.black, .clear],
+          startPoint: .top,
+          endPoint: .bottom
+        )
+        .frame(height: height)
+      }
+    )
+  }
+}
+
 @MainActor
 struct WorkCenterView: View {
   @ObservedObject var model: WorkCenterModel
@@ -174,8 +233,9 @@ struct WorkCenterView: View {
               }
             }
             .padding(.horizontal, 8)
-            .padding(.bottom, 12)
+            .padding(.bottom, 20)
           }
+          .bottomScrollFade(height: 20)
         }
       }
       Spacer(minLength: 0)
@@ -359,16 +419,18 @@ struct WorkCenterView: View {
     VStack(alignment: .leading, spacing: 11) {
       HStack(spacing: 10) {
         if wide {
-          VStack(alignment: .leading, spacing: 2) {
-            Text(destinationTitle)
-              .font(.title3.weight(.semibold))
-            if let path = model.activeProjectSummary?.canonicalPath {
-              Text(abbreviatedPath(path))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            }
+          Text(destinationTitle)
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .layoutPriority(1)
+          if let path = model.activeProjectSummary?.canonicalPath {
+            let shortPath = abbreviatedPath(path)
+            Text(shortPath)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+              .truncationMode(.middle)
+              .help(shortPath)
           }
         } else {
           Picker("工作视图", selection: compactDestinationBinding) {
@@ -379,12 +441,14 @@ struct WorkCenterView: View {
             if !model.projectSummaries.isEmpty {
               Divider()
               ForEach(model.projectSummaries) { summary in
-                Text("项目 · \(summary.name)").tag(WorkCenterDestination.project(summary.id))
+                Text(compactProjectLabel(summary.name)).tag(
+                  WorkCenterDestination.project(summary.id)
+                )
               }
             }
           }
           .labelsHidden()
-          .fixedSize()
+          .frame(maxWidth: 220, alignment: .leading)
         }
         Text("\(model.displayedCount) 条")
           .font(.callout.monospacedDigit())
@@ -394,10 +458,11 @@ struct WorkCenterView: View {
             value: model.displayedCount
           )
           .foregroundStyle(.secondary)
+          .fixedSize()
         Spacer(minLength: 0)
         Button {
           if !reduceMotion {
-            withAnimation(.spring(duration: 0.42, bounce: 0.12)) {
+            withAnimation(.spring(duration: 0.26, bounce: 0)) {
               refreshSpinAngle += 360
             }
           }
@@ -407,9 +472,11 @@ struct WorkCenterView: View {
             .rotationEffect(.degrees(refreshSpinAngle))
         }
         .buttonStyle(.borderless)
+        .fixedSize()
         .help("刷新工作动态与窗口")
         .accessibilityLabel("刷新")
       }
+      .frame(height: 26)
 
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass")
@@ -418,6 +485,14 @@ struct WorkCenterView: View {
           .textFieldStyle(.plain)
           .focused($isSearchFocused)
           .accessibilityLabel("搜索工作")
+        if hasNonQueryFilters {
+          Button("清除筛选", action: clearFilters)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.accentColor)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("清除全部筛选条件")
+        }
         if !model.query.isEmpty {
           Button {
             withAnimation(WinnowMotion.swiftUIExit(.fast, reduceMotion: reduceMotion)) {
@@ -437,6 +512,7 @@ struct WorkCenterView: View {
           .accessibilityLabel("清除搜索")
         }
       }
+      .frame(height: 18)
       .padding(8)
       .background(
         Color(nsColor: .textBackgroundColor),
@@ -458,32 +534,20 @@ struct WorkCenterView: View {
       .animation(WinnowMotion.swiftUI(.fast, reduceMotion: reduceMotion), value: isSearchFocused)
       .animation(
         WinnowMotion.swiftUI(.fast, reduceMotion: reduceMotion), value: model.query.isEmpty)
-
-      if model.destination == .needsAttention {
-        attentionChips
-      } else if case .project = model.destination {
-        projectContextBars
-      } else if model.destination == .allSessions {
-        sourceChips(sources: WorkSource.allCases.filter { $0 != .bosun })
-      }
-
-      if hasActiveFilters {
-        HStack(spacing: 6) {
-          Image(systemName: "line.3.horizontal.decrease.circle")
-          Text("已应用筛选")
-          Spacer()
-          Button("清除筛选", action: clearFilters)
-            .buttonStyle(.link)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      }
     }
     .padding(16)
     .onChange(of: model.destination) { _, _ in showsDetail = false }
     .onChange(of: model.attentionFilter) { _, _ in showsDetail = false }
     .onChange(of: model.source) { _, _ in showsDetail = false }
     .onChange(of: model.query) { _, _ in showsDetail = false }
+  }
+
+  private func compactProjectLabel(_ name: String) -> String {
+    let maxNameLength = 20
+    guard name.count > maxNameLength else { return "项目 · \(name)" }
+    let prefixCount = 10
+    let suffixCount = maxNameLength - prefixCount - 1
+    return "项目 · \(name.prefix(prefixCount))…\(name.suffix(suffixCount))"
   }
 
   private var compactDestinationBinding: Binding<WorkCenterDestination> {
@@ -611,7 +675,7 @@ struct WorkCenterView: View {
             .foregroundStyle(selected ? Color.accentColor : .secondary)
         }
       }
-      .font(.caption.weight(selected ? .semibold : .regular))
+      .font(.caption.weight(.medium))
       .padding(.horizontal, 9)
       .padding(.vertical, 4)
       .foregroundStyle(selected ? Color.accentColor : Color.primary)
@@ -633,9 +697,38 @@ struct WorkCenterView: View {
     .buttonStyle(TactilePressButtonStyle())
   }
 
+  private var hasNonQueryFilters: Bool {
+    model.project != nil || model.source != nil || model.period != .all
+      || model.attentionFilter != nil
+  }
+
   private var hasActiveFilters: Bool {
-    model.project != nil || model.source != nil || !model.query.isEmpty
-      || model.period != .all || model.attentionFilter != nil
+    hasNonQueryFilters || !model.query.isEmpty
+  }
+
+  private var hasListFilterBar: Bool {
+    switch model.destination {
+    case .needsAttention, .allSessions:
+      true
+    case .project:
+      model.activeProjectSources.count > 1 || model.source != nil
+        || !model.activeProjectWindows.isEmpty
+    case .running, .snoozed:
+      false
+    }
+  }
+
+  @ViewBuilder
+  private var listFilterBar: some View {
+    if model.destination == .needsAttention {
+      attentionChips
+    } else if case .project = model.destination {
+      VStack(alignment: .leading, spacing: 8) {
+        projectContextBars
+      }
+    } else if model.destination == .allSessions {
+      sourceChips(sources: WorkSource.allCases.filter { $0 != .bosun })
+    }
   }
 
   private func clearFilters() {
@@ -644,70 +737,90 @@ struct WorkCenterView: View {
 
   @ViewBuilder
   private func workList(wide: Bool) -> some View {
-    if model.destination == .snoozed {
-      deferredList(wide: wide)
-    } else {
-      ZStack {
-        // Keep this List mounted beneath compact details so returning retains its scroll position.
-        List(selection: $model.selection) {
-          ForEach(model.groupedItems) { group in
-            Section {
-              ForEach(group.items, id: \.key) { item in
-                workRow(item)
-                  .equatable()
-                  .tag(item.key)
-                  .modifier(
-                    CompactRowTapModifier(enabled: !wide) {
-                      model.selection = item.key
-                      showsDetail = true
-                    }
-                  )
-                  .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
+    VStack(spacing: 0) {
+      if hasListFilterBar {
+        listFilterBar
+          .padding(.horizontal, 12)
+          .padding(.vertical, 8)
+        Divider()
+      }
+      if model.destination == .snoozed {
+        deferredList(wide: wide)
+      } else {
+        ZStack {
+          // Keep this List mounted beneath compact details so returning retains its scroll position.
+          List(selection: $model.selection) {
+            ForEach(model.groupedItems) { group in
+              Section {
+                ForEach(group.items, id: \.key) { item in
+                  workRow(item)
+                    .equatable()
+                    .tag(item.key)
+                    .modifier(
+                      CompactRowTapModifier(enabled: !wide) {
+                        model.selection = item.key
+                        showsDetail = true
+                      }
+                    )
+                    .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
+                }
+              } header: {
+                HStack {
+                  Text(group.title)
+                  Spacer()
+                  Text("\(group.items.count)")
+                    .monospacedDigit()
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
               }
-            } header: {
-              HStack {
-                Text(group.title)
-                Spacer()
-                Text("\(group.items.count)")
-                  .monospacedDigit()
-              }
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(.secondary)
             }
           }
-        }
-        .listStyle(.inset)
-        .transaction { $0.animation = nil }
-        .onChange(of: model.selection) { _, key in
-          if !wide && key != nil { showsDetail = true }
-        }
-        if model.items.isEmpty {
-          VStack(spacing: 12) {
-            Image(systemName: emptySymbol)
-              .font(.system(size: 30, weight: .light))
-              .foregroundStyle(.secondary)
-            Text(emptyTitle)
-              .font(.headline)
-            Text(emptySubtitle)
-              .font(.callout)
-              .foregroundStyle(.secondary)
-              .multilineTextAlignment(.center)
-            if hasActiveFilters {
-              Button("清除筛选", action: clearFilters)
-            }
+          .listStyle(.inset)
+          .transaction { $0.animation = nil }
+          .onChange(of: model.selection) { _, key in
+            if !wide && key != nil { showsDetail = true }
           }
-          .padding(28)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .background(Color(nsColor: .controlBackgroundColor))
+          if model.items.isEmpty {
+            emptyStateView(
+              symbol: emptySymbol,
+              title: emptyTitle,
+              subtitle: emptySubtitle,
+              showsClearFilters: hasActiveFilters
+            )
+          }
         }
       }
     }
+  }
+
+  private func emptyStateView(
+    symbol: String, title: String, subtitle: String, showsClearFilters: Bool
+  ) -> some View {
+    VStack(spacing: 12) {
+      Image(systemName: symbol)
+        .font(.system(size: 30, weight: .light))
+        .foregroundStyle(.secondary)
+      Text(title)
+        .font(.headline)
+      Text(subtitle)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+      if showsClearFilters {
+        Button("清除筛选", action: clearFilters)
+      }
+    }
+    .padding(28)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color(nsColor: .controlBackgroundColor))
   }
 
   private var emptySymbol: String {
     switch model.destination {
     case .needsAttention: "checkmark.circle"
     case .running: "play.slash"
+    case .snoozed: "clock"
     default: "tray"
     }
   }
@@ -731,40 +844,42 @@ struct WorkCenterView: View {
   }
 
   private func deferredList(wide: Bool) -> some View {
-    List(selection: $model.selection) {
-      if model.deferred.isEmpty {
-        VStack(alignment: .leading, spacing: 8) {
-          Label("没有稍后处理的请求", systemImage: "clock")
-            .font(.headline)
-          Text("在请求详情中选择“稍后处理”，到期后会重新核实来源。")
-            .foregroundStyle(.secondary)
-        }.padding(.vertical, 16)
-      }
-      ForEach(model.deferred) { record in
-        VStack(alignment: .leading, spacing: 7) {
-          Text(model.item(for: record)?.title ?? record.identity.resourceID)
-            .font(.system(size: 13, weight: .semibold)).lineLimit(2, reservesSpace: true)
-          Text(record.identity.source.rawValue + " · " + record.state(at: Date()).label)
-            .font(.caption).foregroundStyle(.secondary)
-          if let until = record.snoozedUntil {
-            Text(until, format: .dateTime.month().day().hour().minute())
+    ZStack {
+      List(selection: $model.selection) {
+        ForEach(model.deferred) { record in
+          VStack(alignment: .leading, spacing: 7) {
+            Text(model.item(for: record)?.title ?? record.identity.resourceID)
+              .font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            Text(record.identity.source.rawValue + " · " + record.state(at: Date()).label)
               .font(.caption).foregroundStyle(.secondary)
+            if let until = record.snoozedUntil {
+              Text(until, format: .dateTime.month().day().hour().minute())
+                .font(.caption).foregroundStyle(.secondary)
+            }
           }
+          .padding(.vertical, 6)
+          .tag(record.id)
+          .modifier(
+            CompactRowTapModifier(enabled: !wide) {
+              model.selection = record.id
+              showsDetail = true
+            }
+          )
         }
-        .padding(.vertical, 6)
-        .tag(record.id)
-        .modifier(
-          CompactRowTapModifier(enabled: !wide) {
-            model.selection = record.id
-            showsDetail = true
-          }
+      }
+      .listStyle(.inset)
+      .transaction { $0.animation = nil }
+      .onChange(of: model.selection) { _, selection in
+        if !wide && selection != nil { showsDetail = true }
+      }
+      if model.deferred.isEmpty {
+        emptyStateView(
+          symbol: "clock",
+          title: "没有稍后处理的请求",
+          subtitle: "在请求详情中选择“稍后处理”，到期后会重新核实来源。",
+          showsClearFilters: false
         )
       }
-    }
-    .listStyle(.inset)
-    .transaction { $0.animation = nil }
-    .onChange(of: model.selection) { _, selection in
-      if !wide && selection != nil { showsDetail = true }
     }
   }
 
@@ -834,15 +949,22 @@ struct WorkCenterView: View {
         )
       } else {
         VStack(spacing: 12) {
-          Image(systemName: "rectangle.and.text.magnifyingglass")
-            .font(.system(size: 36, weight: .light))
-            .foregroundStyle(.tertiary)
-          Text("选择一条工作")
+          Image(
+            systemName: model.displayedCount == 0
+              ? emptySymbol : "rectangle.and.text.magnifyingglass"
+          )
+          .font(.system(size: 36, weight: .light))
+          .foregroundStyle(.tertiary)
+          Text(model.displayedCount == 0 ? "当前没有可查看的工作" : "选择一条工作")
             .font(.headline)
-          Text("查看最近输出、报错原因、工作区路径和关联窗口。")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
+          Text(
+            model.displayedCount == 0
+              ? "有符合条件的工作或切换其他视图后，这里会显示详情。"
+              : "查看最近输出、报错原因、工作区路径和关联窗口。"
+          )
+          .font(.callout)
+          .foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -851,12 +973,7 @@ struct WorkCenterView: View {
   }
 
   private func abbreviatedPath(_ path: String) -> String {
-    let home = FileManager.default.homeDirectoryForCurrentUser.path
-    if path == home { return "~" }
-    if path.hasPrefix(home + "/") {
-      return "~" + String(path.dropFirst(home.count))
-    }
-    return path
+    WorkPathFormatter.abbreviated(path)
   }
 
   private func copyToClipboard(_ text: String) {
@@ -933,19 +1050,14 @@ struct WorkCenterView: View {
         .buttonStyle(.link)
         .fixedSize()
         .popover(isPresented: $showsCoverage) {
-          ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-              Label("覆盖范围", systemImage: "info.circle")
-                .font(.headline)
-              Text(coverageText)
-                .font(.callout)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+          ViewThatFits(in: .vertical) {
+            coveragePopoverContent
+            ScrollView {
+              coveragePopoverContent
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
           }
-          .frame(width: 340, height: 240)
+          .frame(width: 320)
+          .frame(maxHeight: 260)
         }
     }
     .font(.caption)
@@ -953,6 +1065,20 @@ struct WorkCenterView: View {
     .padding(.horizontal, 16)
     .padding(.vertical, 10)
     .background(.bar)
+  }
+
+  private var coveragePopoverContent: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Label("覆盖范围", systemImage: "info.circle")
+        .font(.headline)
+      Text(coverageText)
+        .font(.callout)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .foregroundStyle(.primary)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(20)
   }
 
   private var coverageText: String {
@@ -1007,7 +1133,7 @@ private struct WorkRowView: View, Equatable {
       }
       Text(title)
         .font(.system(size: 13, weight: .semibold))
-        .lineLimit(2, reservesSpace: true)
+        .lineLimit(2)
         .frame(maxWidth: .infinity, alignment: .leading)
       HStack(spacing: 6) {
         WorkStatusBadge(
@@ -1042,7 +1168,7 @@ private struct WorkRowView: View, Equatable {
         Spacer(minLength: 0)
       }
     }
-    .frame(height: 90, alignment: .center)
+    .padding(.vertical, 4)
     .accessibilityElement(children: .combine)
   }
 }
@@ -1144,29 +1270,10 @@ private struct WorkDetailView: View {
         .frame(maxWidth: 700, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(22)
+        .padding(.bottom, 20)
       }
+      .bottomScrollFade(height: 20)
       .id(item.key)
-
-      Divider()
-      HStack {
-        Text(
-          item.url == nil
-            ? "未提供会话直达链接，点击将打开 \(item.source.rawValue) 并复制标题"
-            : "支持直达链接定位（\(item.url?.scheme ?? "")://）"
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .truncationMode(.middle)
-        Spacer(minLength: 12)
-        Button {
-          open(item)
-        } label: {
-          Label(primaryOpenLabel, systemImage: "arrow.up.forward")
-        }
-        .buttonStyle(.borderedProminent)
-      }
-      .padding(14)
     }
     .task(id: taskKey) {
       let currentKey = taskKey
@@ -1213,7 +1320,7 @@ private struct WorkDetailView: View {
       }
     } else if let excerpt = detail?.excerpt, !excerpt.isEmpty {
       detailCard(detail?.excerptLabel ?? "最近输出", symbol: "text.bubble") {
-        Text(excerpt)
+        Text(WorkExcerptFormatter.attributedString(from: excerpt))
           .font(.callout)
           .textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
@@ -1236,6 +1343,7 @@ private struct WorkDetailView: View {
           Label(primaryOpenLabel, systemImage: "arrow.up.forward")
         }
         .buttonStyle(.borderedProminent)
+        .help(navigationHint)
 
         if let clue = WorkItemOpener.clipboardClue(for: item) {
           CopyFeedbackButton(title: "复制标题", help: "复制标题线索") {
@@ -1294,6 +1402,11 @@ private struct WorkDetailView: View {
         detailMetadata("标识", value: item.nativeID)
       }
 
+      Text(navigationHint)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+
       if !relatedWindows.isEmpty {
         Divider().padding(.vertical, 2)
         Text("同项目已开窗口")
@@ -1349,13 +1462,15 @@ private struct WorkDetailView: View {
     return "打开 \(item.source.rawValue)"
   }
 
-  private func abbreviatedPath(_ path: String) -> String {
-    let home = FileManager.default.homeDirectoryForCurrentUser.path
-    if path == home { return "~" }
-    if path.hasPrefix(home + "/") {
-      return "~" + String(path.dropFirst(home.count))
+  private var navigationHint: String {
+    if let url = item.url, let scheme = url.scheme, !scheme.isEmpty {
+      return "支持直达链接定位（\(scheme)://）"
     }
-    return path
+    return "未提供会话直达链接，点击将打开 \(item.source.rawValue) 并复制标题"
+  }
+
+  private func abbreviatedPath(_ path: String) -> String {
+    WorkPathFormatter.abbreviated(path)
   }
 
   private func detailCard<Content: View>(

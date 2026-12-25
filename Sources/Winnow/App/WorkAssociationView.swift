@@ -1,5 +1,21 @@
 import SwiftUI
 
+enum WorkAssociationFormatting {
+  static func formatLastSeen(_ raw: String) -> String {
+    let withFractional = ISO8601DateFormatter()
+    withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = withFractional.date(from: raw) {
+      return date.formatted(date: .abbreviated, time: .shortened)
+    }
+    let standard = ISO8601DateFormatter()
+    standard.formatOptions = [.withInternetDateTime]
+    if let date = standard.date(from: raw) {
+      return date.formatted(date: .abbreviated, time: .shortened)
+    }
+    return raw
+  }
+}
+
 @MainActor
 struct WorkAssociationView: View {
   let task: WorkItem
@@ -94,31 +110,21 @@ struct WorkAssociationView: View {
           .font(.callout.weight(.semibold))
           .textSelection(.enabled)
       }
-      Text(
-        association.reference.source?.rawValue
-          ?? (association.reference.provider.isEmpty ? "提供方未知" : association.reference.provider)
-      )
-      .font(.caption.weight(.medium))
-      Text(association.reference.nativeID)
-        .font(.caption.monospaced())
-        .textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true)
-      Text(association.reference.evidence)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-      if let seen = association.reference.lastSeen {
-        Text("线索记录时间：" + seen)
-          .font(.caption)
-          .foregroundStyle(.secondary)
+      HStack(spacing: 8) {
+        Text(
+          association.reference.source?.rawValue
+            ?? (association.reference.provider.isEmpty ? "提供方未知" : association.reference.provider)
+        )
+        .font(.caption.weight(.medium))
+        if let target = association.target {
+          Text("·")
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+          Text("会话状态：" + target.factStatus.label)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
       }
-      if let target = association.target {
-        Text("会话状态：" + target.factStatus.label)
-          .font(.caption)
-      }
-      Text(association.limitation)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
       if let target = association.target {
         Button {
           guard !request.disabled.contains(.bosun), !request.disabled.contains(target.source) else {
@@ -132,6 +138,30 @@ struct WorkAssociationView: View {
         }
         .disabled(request.disabled.contains(.bosun) || request.disabled.contains(target.source))
       }
+      DisclosureGroup("核实线索详情") {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(association.reference.nativeID)
+            .font(.caption.monospaced())
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+          Text(association.reference.evidence)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+          if let seen = association.reference.lastSeen {
+            Text("线索记录时间：" + WorkAssociationFormatting.formatLastSeen(seen))
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
+          Text(association.limitation)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

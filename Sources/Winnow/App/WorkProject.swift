@@ -72,6 +72,29 @@ enum WorkProjectResolver {
     return [WorkProjectRef(id: "name:\(fallbackName.lowercased())", name: fallbackName, canonicalPath: nil)]
   }
 
+  static func isNoiseProject(_ ref: WorkProjectRef) -> Bool {
+    if isNoisePathComponent(ref.name) {
+      return true
+    }
+    if let path = ref.canonicalPath {
+      let loweredPath = path.lowercased()
+      if loweredPath.contains("/bosun/chat/harness/")
+        || loweredPath.hasSuffix("/bosun/chat/harness")
+      {
+        return true
+      }
+      if path.split(separator: "/").contains(where: { isNoisePathComponent(String($0)) }) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private static func isNoisePathComponent(_ component: String) -> Bool {
+    let lowered = component.lowercased()
+    return lowered.hasPrefix("bosun-agy-") || lowered.hasPrefix("bosun-opencode-test-")
+  }
+
   static func buildIndex(for items: [WorkItem], at now: Date = Date()) -> Index {
     let activeItems = items.filter { !$0.personalState.defersAction }
     var summariesByID: [String: WorkProjectSummary] = [:]
@@ -79,7 +102,8 @@ enum WorkProjectResolver {
     var pathIDByName: [String: String] = [:]
 
     for item in activeItems {
-      let refs = projectRefs(for: item)
+      let refs = projectRefs(for: item).filter { !isNoiseProject($0) }
+      guard !refs.isEmpty else { continue }
       rawRefsByItem.append((item, refs))
       for ref in refs where ref.canonicalPath != nil {
         if summariesByID[ref.id] == nil {

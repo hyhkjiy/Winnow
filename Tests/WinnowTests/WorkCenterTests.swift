@@ -297,4 +297,68 @@ final class WorkCenterTests: XCTestCase {
     // 只有清空后的最终一次 filter() 可能触发变化，而不是每个属性各过滤一次。
     XCTAssertLessThanOrEqual(changes - changesBeforeClear, 6)
   }
+
+  func testProjectResolverFiltersHarnessAndTempNoiseProjects() throws {
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let normalRepo = temp.appendingPathComponent("winnow")
+    let agyTemp = temp.appendingPathComponent("bosun-agy-1234")
+    let opencodeTemp = temp.appendingPathComponent("bosun-opencode-test-xyz")
+    let harnessRepo = temp.appendingPathComponent("Bosun/chat/harness/run-9")
+    for dir in [normalRepo, agyTemp, opencodeTemp, harnessRepo] {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+    defer { try? FileManager.default.removeItem(at: temp) }
+
+    let now = Date()
+    let items = [
+      WorkItem(
+        source: .codex, id: "normal", project: "winnow", title: "正常任务", status: .running,
+        updated: now, workspaces: [normalRepo.path]),
+      WorkItem(
+        source: .antigravity, id: "agy", project: "bosun-agy-1234", title: "噪声 AGY",
+        status: .running, updated: now, workspaces: [agyTemp.path]),
+      WorkItem(
+        source: .openCode, id: "oc", project: "bosun-opencode-test-xyz", title: "噪声 OpenCode",
+        status: .running, updated: now, workspaces: [opencodeTemp.path]),
+      WorkItem(
+        source: .codex, id: "harness", project: "run-9", title: "噪声 Harness", status: .waiting,
+        updated: now, workspaces: [harnessRepo.path]),
+      WorkItem(
+        source: .bosun, id: "name-noise", project: "bosun-agy-name-only", title: "噪声名称",
+        status: .review, updated: now),
+    ]
+
+    let index = WorkProjectResolver.buildIndex(for: items, at: now)
+    XCTAssertEqual(index.summaries.map(\.name), ["winnow"])
+  }
+
+  func testWorkPathFormatterDecodesFileURLsAndAbbreviatesHome() {
+    let home = "/Users/alice"
+    XCTAssertEqual(
+      WorkPathFormatter.abbreviated("file:///Users/alice/my%20repo", home: home),
+      "~/my repo"
+    )
+    XCTAssertEqual(
+      WorkPathFormatter.abbreviated("file:///Users/alice", home: home),
+      "~"
+    )
+    XCTAssertEqual(
+      WorkPathFormatter.abbreviated("/Users/alice/work/winnow", home: home),
+      "~/work/winnow"
+    )
+    XCTAssertEqual(
+      WorkPathFormatter.abbreviated("/opt/shared/repo", home: home),
+      "/opt/shared/repo"
+    )
+  }
+
+  func testWorkExcerptFormatterSimplifiesFileLinksAndRendersMarkdown() {
+    let raw = "已更新 [WorkCenterView.swift](file:///Users/alice/WorkCenterView.swift) 并完成 **验收**\n第二行"
+    let simplified = WorkExcerptFormatter.simplifyFileLinks(in: raw)
+    XCTAssertEqual(simplified, "已更新 WorkCenterView.swift 并完成 **验收**\n第二行")
+    XCTAssertFalse(simplified.contains("file://"))
+
+    let rendered = WorkExcerptFormatter.attributedString(from: raw)
+    XCTAssertEqual(String(rendered.characters), "已更新 WorkCenterView.swift 并完成 验收\n第二行")
+  }
 }
