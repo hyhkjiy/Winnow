@@ -56,18 +56,18 @@ struct WorkAssociationView: View {
         }
       } else {
         HStack(spacing: 8) {
-          ProgressView().controlSize(.small)
+          AgentThinkingOrbView(size: 14, tint: .secondary)
           Text("正在核实关联会话…").font(.callout).foregroundStyle(.secondary)
         }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(16)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.05)))
+    .winnowCard(cornerRadius: WinnowMotion.cardCornerRadius)
     .task(id: request) {
       let current = request
-      if loadedRequest?.task.key != current.task.key || loadedRequest?.disabled != current.disabled {
+      if loadedRequest?.task.key != current.task.key || loadedRequest?.disabled != current.disabled
+      {
         result = nil
         loadedRequest = nil
       }

@@ -16,6 +16,7 @@ final class WorkCenterWindowController: NSWindowController {
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     window.title = "Winnow 工作中心"
+    window.titlebarSeparatorStyle = .none
     window.isReleasedWhenClosed = false
     super.init(window: window)
     let host = NSHostingController(

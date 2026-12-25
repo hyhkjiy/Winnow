@@ -38,6 +38,7 @@ final class OverlayCoordinator {
   private let cachedWindowsMaximumAge: TimeInterval
   private let visibleRefreshDebounceInterval: TimeInterval
   private let uptime: () -> TimeInterval
+  private var closingPanels: [SearchPanel] = []
   private(set) var isVisible = false
   var visiblePanels: [SearchPanel] { Array(panels.values.map(\.panel)) }
 
@@ -174,10 +175,40 @@ final class OverlayCoordinator {
     }
 
     let primaryScreen = screenContainingMouse(in: screens) ?? screens[0]
+    let shouldAnimateEntrance = shouldDiscoverWindows && !WinnowMotion.reduceMotion
     for screen in screens {
       let entry = makePanel(for: screen)
       panels[screen.displayID] = entry
+      if shouldAnimateEntrance {
+        entry.panel.alphaValue = 0
+        if let layer = entry.controller.view.layer {
+          let bounds = layer.bounds
+          var transform = CATransform3DIdentity
+          transform = CATransform3DTranslate(transform, bounds.midX, bounds.midY + 6, 0)
+          transform = CATransform3DScale(transform, 0.985, 0.985, 1)
+          transform = CATransform3DTranslate(transform, -bounds.midX, -bounds.midY, 0)
+          layer.transform = transform
+        }
+      }
       entry.panel.orderFrontRegardless()
+      if shouldAnimateEntrance {
+        let panel = entry.panel
+        let layer = entry.controller.view.layer
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = WinnowMotion.appKitPanelEnter
+          context.timingFunction = WinnowMotion.easeOut
+          panel.animator().alphaValue = 1
+          if let layer {
+            let animation = CABasicAnimation(keyPath: "transform")
+            animation.fromValue = layer.transform
+            animation.toValue = CATransform3DIdentity
+            animation.duration = WinnowMotion.appKitPanelEnter
+            animation.timingFunction = WinnowMotion.easeOut
+            layer.add(animation, forKey: "winnow.enter")
+            layer.transform = CATransform3DIdentity
+          }
+        }
+      }
     }
 
     promotePrimary(displayID: primaryScreen.displayID)
@@ -308,17 +339,65 @@ final class OverlayCoordinator {
     )
   }
 
-  private func hidePanels(resetSession: Bool) {
-    for entry in panels.values {
-      entry.panel.orderOut(nil)
-      entry.panel.close()
+  private func cancelClosingPanels() {
+    let stale = closingPanels
+    closingPanels.removeAll()
+    for panel in stale {
+      panel.orderOut(nil)
+      panel.close()
     }
+  }
+
+  private func hidePanels(resetSession: Bool) {
+    cancelClosingPanels()
+    let departing = Array(panels.values)
     panels.removeAll()
     primaryDisplayID = nil
     isVisible = false
 
     if resetSession {
       session.reset()
+    }
+
+    if !resetSession || WinnowMotion.reduceMotion || departing.isEmpty {
+      for entry in departing {
+        entry.panel.orderOut(nil)
+        entry.panel.close()
+      }
+      return
+    }
+
+    let departingPanels = departing.map(\.panel)
+    closingPanels.append(contentsOf: departingPanels)
+    for entry in departing {
+      let panel = entry.panel
+      let layer = entry.controller.view.layer
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = WinnowMotion.appKitPanelExit
+        context.timingFunction = WinnowMotion.easeOut
+        panel.animator().alphaValue = 0
+        if let layer {
+          let bounds = layer.bounds
+          var target = CATransform3DIdentity
+          target = CATransform3DTranslate(target, bounds.midX, bounds.midY + 4, 0)
+          target = CATransform3DScale(target, 0.99, 0.99, 1)
+          target = CATransform3DTranslate(target, -bounds.midX, -bounds.midY, 0)
+          let animation = CABasicAnimation(keyPath: "transform")
+          animation.fromValue = layer.presentation()?.transform ?? layer.transform
+          animation.toValue = target
+          animation.duration = WinnowMotion.appKitPanelExit
+          animation.timingFunction = WinnowMotion.easeOut
+          layer.add(animation, forKey: "winnow.exit")
+          layer.transform = target
+        }
+      } completionHandler: { [weak self, weak panel] in
+        Task { @MainActor in
+          guard let panel else { return }
+          panel.orderOut(nil)
+          panel.close()
+          self?.closingPanels.removeAll { $0 === panel }
+        }
+      }
     }
   }
 

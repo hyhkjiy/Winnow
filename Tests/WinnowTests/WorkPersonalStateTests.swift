@@ -337,7 +337,7 @@ final class WorkPersonalStateTests: XCTestCase {
     center.model.selection = nil
     try await Task.sleep(for: .milliseconds(30))
     center.model.selection = a.key
-    try await Task.sleep(for: .milliseconds(100))
+    try await Task.sleep(for: .milliseconds(250))
     try capture("460-detail")
     center.model.markViewed(a)
     XCTAssertEqual(center.model.selected?.factStatus, .waiting)

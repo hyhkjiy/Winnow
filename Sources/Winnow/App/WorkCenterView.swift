@@ -25,6 +25,13 @@ struct WorkCenterView: View {
   @State private var showsDetail = false
   @State private var showsCoverage = false
   @State private var relativeNow = Date()
+  @State private var hoveredDestination: WorkCenterDestination?
+  @State private var refreshSpinAngle: Double = 0
+  @FocusState private var isSearchFocused: Bool
+  @Namespace private var sidebarSelectionNS
+  @Namespace private var sidebarHoverNS
+  @Namespace private var filterChipNS
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     GeometryReader { geometry in
@@ -36,28 +43,42 @@ struct WorkCenterView: View {
           Divider()
         }
         VStack(spacing: 0) {
-          if wide || !showsDetail {
-            header(wide: wide)
+          if wide {
+            header(wide: true)
             Divider()
-          }
-          ZStack {
             HStack(spacing: 0) {
-              workList(wide: wide)
-                .frame(width: wide ? min(390, max(300, geometry.size.width * 0.33)) : nil)
-                .opacity(!wide && showsDetail ? 0 : 1)
-                .allowsHitTesting(wide || !showsDetail)
-                .accessibilityHidden(!wide && showsDetail)
-              if wide {
+              workList(wide: true)
+                .frame(width: min(390, max(300, geometry.size.width * 0.33)))
+              Divider()
+              detailPane(compact: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+          } else {
+            ZStack {
+              VStack(spacing: 0) {
+                header(wide: false)
                 Divider()
-                detailPane(compact: false)
+                workList(wide: false)
+              }
+              .offset(x: reduceMotion ? 0 : (showsDetail ? -18 : 0))
+              .allowsHitTesting(!showsDetail)
+              .accessibilityHidden(showsDetail)
+
+              if showsDetail {
+                detailPane(compact: true)
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  .background(Color(nsColor: .windowBackgroundColor))
+                  .shadow(color: .black.opacity(0.08), radius: 10, x: -3, y: 0)
+                  .transition(
+                    reduceMotion
+                      ? .opacity
+                      : .move(edge: .trailing)
+                  )
+                  .zIndex(2)
               }
             }
-            if !wide && showsDetail {
-              detailPane(compact: true)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .windowBackgroundColor))
-            }
+            .clipped()
+            .animation(WinnowMotion.swiftUI(.fast, reduceMotion: reduceMotion), value: showsDetail)
           }
           Divider()
           coverageFooter
@@ -95,38 +116,40 @@ struct WorkCenterView: View {
         sidebarButton(
           title: "需你介入",
           symbol: "exclamationmark.circle",
+          destination: .needsAttention,
           isSelected: model.destination == .needsAttention,
-          badge: model.attentionTotalCount > 0 ? "\(model.attentionTotalCount)" : nil,
+          badge: model.attentionTotalCount > 0 ? cappedBadgeCount(model.attentionTotalCount) : nil,
           badgeColor: model.blockedTotalCount > 0 ? .orange : .accentColor
         ) {
-          model.openDestination(.needsAttention)
-          showsDetail = false
+          selectDestination(.needsAttention)
         }
         sidebarButton(
           title: "运行中",
           symbol: "play.circle",
+          destination: .running,
           isSelected: model.destination == .running,
-          badge: model.runningTotalCount > 0 ? "\(model.runningTotalCount)" : nil,
-          badgeColor: model.stalledRunningCount > 0 ? .orange : .green
+          badge: model.runningTotalCount > 0 ? cappedBadgeCount(model.runningTotalCount) : nil,
+          badgeColor: model.stalledRunningCount > 0 ? .orange : .green,
+          usesOrbIndicator: model.runningTotalCount > 0,
+          orbPaused: !model.isWindowVisible || model.stalledRunningCount == model.runningTotalCount
         ) {
-          model.openDestination(.running)
-          showsDetail = false
+          selectDestination(.running)
         }
         sidebarButton(
           title: "全部会话",
           symbol: "square.stack",
+          destination: .allSessions,
           isSelected: model.destination == .allSessions
         ) {
-          model.openDestination(.allSessions)
-          showsDetail = false
+          selectDestination(.allSessions)
         }
         sidebarButton(
           title: "稍后处理",
           symbol: "clock",
+          destination: .snoozed,
           isSelected: model.destination == .snoozed
         ) {
-          model.openDestination(.snoozed)
-          showsDetail = false
+          selectDestination(.snoozed)
         }
       }
       .padding(.horizontal, 8)
@@ -160,6 +183,17 @@ struct WorkCenterView: View {
     .background(.bar)
   }
 
+  private func cappedBadgeCount(_ count: Int) -> String {
+    count > 99 ? "99+" : "\(count)"
+  }
+
+  private func selectDestination(_ destination: WorkCenterDestination) {
+    withAnimation(WinnowMotion.swiftUI(.moderate, reduceMotion: reduceMotion)) {
+      model.openDestination(destination)
+      showsDetail = false
+    }
+  }
+
   private func sidebarGroupTitle(_ text: String) -> some View {
     Text(text)
       .font(.caption2.weight(.semibold))
@@ -168,24 +202,55 @@ struct WorkCenterView: View {
       .padding(.bottom, 2)
   }
 
+  private func sidebarRowBackground(destination: WorkCenterDestination, isSelected: Bool)
+    -> some View
+  {
+    let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+    return ZStack {
+      if isSelected {
+        shape
+          .fill(Color.accentColor.opacity(0.13))
+          .matchedGeometryEffect(id: "sidebar-selected", in: sidebarSelectionNS)
+      } else if hoveredDestination == destination {
+        shape
+          .fill(Color.primary.opacity(0.055))
+          .matchedGeometryEffect(id: "sidebar-hover", in: sidebarHoverNS)
+      }
+    }
+  }
+
   private func sidebarButton(
     title: String,
     symbol: String,
+    destination: WorkCenterDestination,
     isSelected: Bool,
     badge: String? = nil,
     badgeColor: Color = .secondary,
+    usesOrbIndicator: Bool = false,
+    orbPaused: Bool = false,
     action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
       HStack(spacing: 8) {
-        Image(systemName: symbol)
-          .frame(width: 16)
+        if usesOrbIndicator {
+          AgentThinkingOrbView(
+            size: 14,
+            tint: badgeColor == .orange ? .orange : (isSelected ? .accentColor : .primary),
+            paused: orbPaused
+          )
+          .frame(width: 16, height: 16)
+        } else {
+          Image(systemName: symbol)
+            .frame(width: 16)
+        }
         Text(title)
           .lineLimit(1)
         Spacer(minLength: 4)
         if let badge {
           Text(badge)
             .font(.caption2.weight(.semibold).monospacedDigit())
+            .contentTransition(.numericText())
+            .animation(WinnowMotion.swiftUI(.moderate, reduceMotion: reduceMotion), value: badge)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .foregroundStyle(badgeColor)
@@ -196,21 +261,31 @@ struct WorkCenterView: View {
       .padding(.horizontal, 10)
       .padding(.vertical, 7)
       .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-      .background(
-        isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
-        in: RoundedRectangle(cornerRadius: 7)
-      )
+      .background(sidebarRowBackground(destination: destination, isSelected: isSelected))
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TactilePressButtonStyle())
+    .onHover { hovering in
+      withAnimation(
+        hovering
+          ? WinnowMotion.swiftUI(.fast, reduceMotion: reduceMotion)
+          : WinnowMotion.swiftUIExit(.fast, reduceMotion: reduceMotion)
+      ) {
+        if hovering {
+          hoveredDestination = destination
+        } else if hoveredDestination == destination {
+          hoveredDestination = nil
+        }
+      }
+    }
     .accessibilityAddTraits(isSelected ? .isSelected : [])
   }
 
   private func projectSidebarRow(_ summary: WorkProjectSummary) -> some View {
-    let selected = model.destination == .project(summary.id)
+    let destination = WorkCenterDestination.project(summary.id)
+    let selected = model.destination == destination
     return Button {
-      model.openDestination(.project(summary.id))
-      showsDetail = false
+      selectDestination(destination)
     } label: {
       HStack(spacing: 6) {
         Image(systemName: "folder")
@@ -224,17 +299,22 @@ struct WorkCenterView: View {
         HStack(spacing: 4) {
           if summary.attentionCount > 0 {
             compactCountBadge(
-              "\(summary.attentionCount)",
+              cappedBadgeCount(summary.attentionCount),
               color: summary.blockedCount > 0 ? .orange : .accentColor)
           }
           if summary.runningCount > 0 {
             compactCountBadge(
-              "\(summary.runningCount)",
+              cappedBadgeCount(summary.runningCount),
               color: summary.stalledCount > 0 ? .orange : .green)
           }
           if summary.attentionCount == 0 && summary.runningCount == 0 {
-            Text("\(summary.totalCount)")
+            Text(cappedBadgeCount(summary.totalCount))
               .font(.caption2.monospacedDigit())
+              .contentTransition(.numericText())
+              .animation(
+                WinnowMotion.swiftUI(.moderate, reduceMotion: reduceMotion),
+                value: summary.totalCount
+              )
               .foregroundStyle(.secondary)
           }
         }
@@ -243,13 +323,23 @@ struct WorkCenterView: View {
       .padding(.horizontal, 10)
       .padding(.vertical, 6)
       .foregroundStyle(selected ? Color.accentColor : Color.primary)
-      .background(
-        selected ? Color.accentColor.opacity(0.12) : Color.clear,
-        in: RoundedRectangle(cornerRadius: 7)
-      )
+      .background(sidebarRowBackground(destination: destination, isSelected: selected))
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TactilePressButtonStyle())
+    .onHover { hovering in
+      withAnimation(
+        hovering
+          ? WinnowMotion.swiftUI(.fast, reduceMotion: reduceMotion)
+          : WinnowMotion.swiftUIExit(.fast, reduceMotion: reduceMotion)
+      ) {
+        if hovering {
+          hoveredDestination = destination
+        } else if hoveredDestination == destination {
+          hoveredDestination = nil
+        }
+      }
+    }
     .help(summary.canonicalPath ?? summary.name)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
@@ -257,6 +347,8 @@ struct WorkCenterView: View {
   private func compactCountBadge(_ text: String, color: Color) -> some View {
     Text(text)
       .font(.caption2.weight(.semibold).monospacedDigit())
+      .contentTransition(.numericText())
+      .animation(WinnowMotion.swiftUI(.moderate, reduceMotion: reduceMotion), value: text)
       .padding(.horizontal, 5)
       .padding(.vertical, 1)
       .foregroundStyle(color)
@@ -296,10 +388,23 @@ struct WorkCenterView: View {
         }
         Text("\(model.displayedCount) 条")
           .font(.callout.monospacedDigit())
+          .contentTransition(.numericText())
+          .animation(
+            WinnowMotion.swiftUI(.moderate, reduceMotion: reduceMotion),
+            value: model.displayedCount
+          )
           .foregroundStyle(.secondary)
         Spacer(minLength: 0)
-        Button(action: refresh) {
+        Button {
+          if !reduceMotion {
+            withAnimation(.spring(duration: 0.42, bounce: 0.12)) {
+              refreshSpinAngle += 360
+            }
+          }
+          refresh()
+        } label: {
           Image(systemName: "arrow.clockwise")
+            .rotationEffect(.degrees(refreshSpinAngle))
         }
         .buttonStyle(.borderless)
         .help("刷新工作动态与窗口")
@@ -308,25 +413,51 @@ struct WorkCenterView: View {
 
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(isSearchFocused ? Color.accentColor : .secondary)
         TextField("搜索标题、项目、分支或原因", text: $model.query)
           .textFieldStyle(.plain)
+          .focused($isSearchFocused)
           .accessibilityLabel("搜索工作")
         if !model.query.isEmpty {
           Button {
-            model.query = ""
+            withAnimation(WinnowMotion.swiftUIExit(.fast, reduceMotion: reduceMotion)) {
+              model.query = ""
+            }
           } label: {
             Image(systemName: "xmark.circle.fill")
               .foregroundStyle(.secondary)
           }
           .buttonStyle(.plain)
+          .transition(
+            reduceMotion
+              ? .opacity
+              : .scale(scale: 0.85).combined(with: .opacity)
+          )
           .help("清除搜索")
           .accessibilityLabel("清除搜索")
         }
       }
       .padding(8)
-      .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-      .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)))
+      .background(
+        Color(nsColor: .textBackgroundColor),
+        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .strokeBorder(
+            isSearchFocused ? Color.accentColor.opacity(0.50) : .primary.opacity(0.08),
+            lineWidth: isSearchFocused ? 1 : 0.75
+          )
+      )
+      .shadow(
+        color: isSearchFocused ? Color.accentColor.opacity(0.10) : .clear,
+        radius: isSearchFocused ? 3 : 0,
+        x: 0,
+        y: 0
+      )
+      .animation(WinnowMotion.swiftUI(.fast, reduceMotion: reduceMotion), value: isSearchFocused)
+      .animation(
+        WinnowMotion.swiftUI(.fast, reduceMotion: reduceMotion), value: model.query.isEmpty)
 
       if model.destination == .needsAttention {
         attentionChips
@@ -432,11 +563,14 @@ struct WorkCenterView: View {
               .padding(.vertical, 4)
               .frame(maxWidth: 220)
               .background(
-                Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                Color.primary.opacity(0.045),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+              )
               .overlay(
-                RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.08)))
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                  .strokeBorder(.primary.opacity(0.06), lineWidth: 0.75))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactilePressButtonStyle())
             .help("切换到 \(window.applicationName) — \(window.title)")
           }
         }
@@ -462,12 +596,18 @@ struct WorkCenterView: View {
   private func filterChip(
     title: String, count: Int?, selected: Bool, action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) {
+    Button {
+      withAnimation(WinnowMotion.swiftUI(.moderate, reduceMotion: reduceMotion)) {
+        action()
+      }
+    } label: {
       HStack(spacing: 4) {
         Text(title)
         if let count {
           Text("\(count)")
             .font(.caption2.monospacedDigit())
+            .contentTransition(.numericText())
+            .animation(WinnowMotion.swiftUI(.moderate, reduceMotion: reduceMotion), value: count)
             .foregroundStyle(selected ? Color.accentColor : .secondary)
         }
       }
@@ -475,15 +615,22 @@ struct WorkCenterView: View {
       .padding(.horizontal, 9)
       .padding(.vertical, 4)
       .foregroundStyle(selected ? Color.accentColor : Color.primary)
-      .background(
-        selected ? Color.accentColor.opacity(0.14) : Color(nsColor: .controlBackgroundColor),
-        in: Capsule()
-      )
-      .overlay(
-        Capsule().strokeBorder(
-          selected ? Color.accentColor.opacity(0.35) : .primary.opacity(0.08)))
+      .background {
+        ZStack {
+          if selected {
+            Capsule()
+              .fill(Color.accentColor.opacity(0.14))
+              .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.32), lineWidth: 0.75))
+              .matchedGeometryEffect(id: "active-chip", in: filterChipNS)
+          } else {
+            Capsule()
+              .fill(Color.primary.opacity(0.048))
+          }
+        }
+      }
+      .contentShape(Capsule())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(TactilePressButtonStyle())
   }
 
   private var hasActiveFilters: Bool {
@@ -644,6 +791,7 @@ struct WorkCenterView: View {
       factStatus: item.factStatus,
       stalledText: stalledLabel(for: item),
       isPossible: item.status == .possible,
+      isWindowVisible: model.isWindowVisible,
       personalStateLabel: item.personalState != .none ? item.personalState.label : nil,
       statusReason: item.statusReason
     )
@@ -676,6 +824,7 @@ struct WorkCenterView: View {
           supportsPersonalActions: model.supportsPersonalActions,
           actionMessage: model.actionMessage,
           stalledText: stalledLabel(for: item),
+          isWindowVisible: model.isWindowVisible,
           badgeHex: SettingsStore.shared.sourceBadgeHex(for: item.source),
           open: open,
           activateWindow: activateWindow,
@@ -835,6 +984,7 @@ private struct WorkRowView: View, Equatable {
   let factStatus: WorkStatus
   let stalledText: String?
   let isPossible: Bool
+  var isWindowVisible: Bool = true
   let personalStateLabel: String?
   let statusReason: String?
 
@@ -860,7 +1010,11 @@ private struct WorkRowView: View, Equatable {
         .lineLimit(2, reservesSpace: true)
         .frame(maxWidth: .infinity, alignment: .leading)
       HStack(spacing: 6) {
-        WorkStatusBadge(status: factStatus)
+        WorkStatusBadge(
+          status: factStatus,
+          isStalled: stalledText != nil,
+          isWindowVisible: isWindowVisible
+        )
         if let stalledText {
           Text(stalledText)
             .font(.caption2.weight(.medium))
@@ -901,6 +1055,7 @@ private struct WorkDetailView: View {
   let supportsPersonalActions: Bool
   let actionMessage: String
   let stalledText: String?
+  var isWindowVisible: Bool = true
   let badgeHex: String
   let open: (WorkItem) -> Void
   let activateWindow: (WindowItem) -> Void
@@ -944,7 +1099,11 @@ private struct WorkDetailView: View {
               .textSelection(.enabled)
               .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-              WorkStatusBadge(status: item.factStatus)
+              WorkStatusBadge(
+                status: item.factStatus,
+                isStalled: stalledText != nil,
+                isWindowVisible: isWindowVisible
+              )
               if let stalledText {
                 Label(stalledText, systemImage: "hourglass")
                   .font(.caption.weight(.medium))
@@ -1041,11 +1200,12 @@ private struct WorkDetailView: View {
 
   @ViewBuilder
   private var recentOutputCard: some View {
-    let isLoadingInitial = detailItemKey != item.key || (detail == nil && loadedDetailKey != taskKey)
+    let isLoadingInitial =
+      detailItemKey != item.key || (detail == nil && loadedDetailKey != taskKey)
     if isLoadingInitial {
       detailCard("最近输出", symbol: "text.bubble") {
         HStack(spacing: 8) {
-          ProgressView().controlSize(.small)
+          AgentThinkingOrbView(size: 14, tint: .secondary, paused: !isWindowVisible)
           Text("正在读取最近输出…")
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -1078,10 +1238,8 @@ private struct WorkDetailView: View {
         .buttonStyle(.borderedProminent)
 
         if let clue = WorkItemOpener.clipboardClue(for: item) {
-          Button {
+          CopyFeedbackButton(title: "复制标题", help: "复制标题线索") {
             copyToClipboard(clue)
-          } label: {
-            Label("复制标题", systemImage: "doc.on.doc")
           }
         }
 
@@ -1123,14 +1281,9 @@ private struct WorkDetailView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
               Spacer(minLength: 4)
-              Button {
+              CopyFeedbackButton(help: "复制完整路径") {
                 copyToClipboard(path)
-              } label: {
-                Image(systemName: "doc.on.doc")
-                  .font(.caption)
               }
-              .buttonStyle(.borderless)
-              .help("复制完整路径")
             }
           }
         }
@@ -1169,11 +1322,14 @@ private struct WorkDetailView: View {
               .padding(.horizontal, 10)
               .padding(.vertical, 7)
               .background(
-                Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+                Color.primary.opacity(0.045),
+                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+              )
               .overlay(
-                RoundedRectangle(cornerRadius: 7).strokeBorder(.primary.opacity(0.06)))
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                  .strokeBorder(.primary.opacity(0.06), lineWidth: 0.75))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactilePressButtonStyle())
           }
         }
       }
@@ -1213,13 +1369,7 @@ private struct WorkDetailView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(15)
-    .background(
-      (accent?.opacity(0.06) ?? Color(nsColor: .controlBackgroundColor)),
-      in: RoundedRectangle(cornerRadius: 12)
-    )
-    .overlay(
-      RoundedRectangle(cornerRadius: 12).strokeBorder(
-        accent?.opacity(0.28) ?? .primary.opacity(0.05)))
+    .winnowCard(accent: accent, cornerRadius: WinnowMotion.cardCornerRadius)
   }
 
   private func detailMetadata(_ label: String, value: String) -> some View {
@@ -1237,22 +1387,33 @@ private struct WorkDetailView: View {
 
 private struct WorkStatusBadge: View, Equatable {
   let status: WorkStatus
+  var isStalled: Bool = false
+  var isWindowVisible: Bool = true
 
   var body: some View {
-    Text(status == .unread ? "已结束 · 未读" : status.label)
-      .font(.caption2.weight(.medium))
-      .lineLimit(1)
-      .padding(.horizontal, 7)
-      .padding(.vertical, 3)
-      .foregroundStyle(color)
-      .background(color.opacity(0.1), in: Capsule())
+    HStack(spacing: 4) {
+      if status == .running {
+        AgentThinkingOrbView(
+          size: 11,
+          tint: isStalled ? .orange : .green,
+          paused: !isWindowVisible || isStalled
+        )
+      }
+      Text(status == .unread ? "已结束 · 未读" : status.label)
+        .font(.caption2.weight(.medium))
+        .lineLimit(1)
+    }
+    .padding(.horizontal, 7)
+    .padding(.vertical, 3)
+    .foregroundStyle(color)
+    .background(color.opacity(0.11), in: Capsule())
   }
 
   private var color: Color {
     switch status {
     case .waiting, .blocked, .possible: .orange
     case .review, .unread: .accentColor
-    case .running: .green
+    case .running: isStalled ? .orange : .green
     case .ended, .unknown: .secondary
     }
   }

@@ -245,6 +245,16 @@ private final class WindowResultsClipView: NSClipView {
 private final class SearchSurfaceView: NSView {
   var onCloseShortcut: ((NSEvent) -> Bool)?
   var onScopeShortcut: ((NSEvent) -> Bool)?
+  private let topHighlightLayer = CALayer()
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    layer?.addSublayer(topHighlightLayer)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     onCloseShortcut?(event) == true || onScopeShortcut?(event) == true
@@ -253,14 +263,44 @@ private final class SearchSurfaceView: NSView {
 
   override var wantsUpdateLayer: Bool { true }
 
+  override func layout() {
+    super.layout()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    topHighlightLayer.frame = CGRect(
+      x: WinnowMotion.launcherCornerRadius * 0.5,
+      y: bounds.height - 1,
+      width: max(0, bounds.width - WinnowMotion.launcherCornerRadius),
+      height: 1)
+    CATransaction.commit()
+  }
+
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     needsDisplay = true
   }
 
   override func updateLayer() {
-    layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-    layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+    let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    layer?.backgroundColor = NSColor.clear.cgColor
+    layer?.borderColor =
+      (isDark
+      ? NSColor.white.withAlphaComponent(0.14)
+      : NSColor.black.withAlphaComponent(0.10)).cgColor
+    topHighlightLayer.backgroundColor =
+      (isDark
+      ? NSColor.white.withAlphaComponent(0.12)
+      : NSColor.white.withAlphaComponent(0.45)).cgColor
+    invalidateAppearanceSublayers(in: self)
+  }
+
+  private func invalidateAppearanceSublayers(in view: NSView) {
+    for subview in view.subviews {
+      if subview is SlidingPillView || subview is ScopePillButton || subview is ModeSwitcherView {
+        subview.needsDisplay = true
+      }
+      invalidateAppearanceSublayers(in: subview)
+    }
   }
 }
 
@@ -295,8 +335,17 @@ private final class SearchResultRowView: NSTableRowView {
 
   override func drawSelection(in dirtyRect: NSRect) {
     guard selectionHighlightStyle != .none else { return }
-    NSColor.controlAccentColor.withAlphaComponent(0.12).setFill()
-    NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 8, yRadius: 8).fill()
+    let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    let rect = bounds.insetBy(dx: 2, dy: 1)
+    let path = NSBezierPath(
+      roundedRect: rect,
+      xRadius: WinnowMotion.launcherRowCornerRadius,
+      yRadius: WinnowMotion.launcherRowCornerRadius)
+    NSColor.controlAccentColor.withAlphaComponent(isDark ? 0.22 : 0.11).setFill()
+    path.fill()
+    NSColor.controlAccentColor.withAlphaComponent(isDark ? 0.26 : 0.10).setStroke()
+    path.lineWidth = 0.5
+    path.stroke()
   }
 }
 
@@ -433,10 +482,74 @@ private final class SearchResultCell: NSTableCellView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
+private final class SlidingPillView: NSView {
+  enum Style {
+    case modeActive
+    case scopeActive
+    case scopeHover
+  }
+
+  private let style: Style
+
+  override var wantsUpdateLayer: Bool { true }
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+  init(style: Style) {
+    self.style = style
+    super.init(frame: .zero)
+    wantsLayer = true
+    layer?.cornerRadius = WinnowMotion.pillCornerRadius
+    layer?.cornerCurve = .continuous
+    layer?.masksToBounds = false
+    setAccessibilityElement(false)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+  }
+
+  override func updateLayer() {
+    let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    switch style {
+    case .modeActive:
+      if isDark {
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        layer?.borderWidth = 0.5
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        layer?.shadowOpacity = 0
+      } else {
+        layer?.backgroundColor = NSColor.white.withAlphaComponent(0.95).cgColor
+        layer?.borderWidth = 0.5
+        layer?.borderColor = NSColor.black.withAlphaComponent(0.06).cgColor
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.08
+        layer?.shadowRadius = 2.5
+        layer?.shadowOffset = CGSize(width: 0, height: -1)
+      }
+    case .scopeActive:
+      layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.14 : 0.095).cgColor
+      layer?.borderWidth = 0.5
+      layer?.borderColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.10 : 0.06).cgColor
+      layer?.shadowOpacity = 0
+    case .scopeHover:
+      layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isDark ? 0.065 : 0.048).cgColor
+      layer?.borderWidth = 0
+      layer?.shadowOpacity = 0
+    }
+  }
+}
+
 private final class ScopePillButton: NSButton {
   private var isHovered = false
   private var isSelectedPill = false
   private var isDimmedEmpty = false
+  var isSelectedState: Bool { isSelectedPill }
+  var usesSharedPillHighlight = false
+  var onHoverChange: ((ScopePillButton, Bool) -> Void)?
   private var hoverTrackingArea: NSTrackingArea?
 
   override var wantsUpdateLayer: Bool { true }
@@ -446,7 +559,8 @@ private final class ScopePillButton: NSButton {
     isBordered = false
     setButtonType(.momentaryChange)
     wantsLayer = true
-    layer?.cornerRadius = 6
+    layer?.cornerRadius = WinnowMotion.pillCornerRadius
+    layer?.cornerCurve = .continuous
     setContentHuggingPriority(.required, for: .horizontal)
     setContentCompressionResistancePriority(.required, for: .horizontal)
   }
@@ -471,11 +585,13 @@ private final class ScopePillButton: NSButton {
 
   override func mouseEntered(with event: NSEvent) {
     isHovered = true
+    onHoverChange?(self, true)
     needsDisplay = true
   }
 
   override func mouseExited(with event: NSEvent) {
     isHovered = false
+    onHoverChange?(self, false)
     needsDisplay = true
   }
 
@@ -485,6 +601,10 @@ private final class ScopePillButton: NSButton {
   }
 
   override func updateLayer() {
+    if usesSharedPillHighlight {
+      layer?.backgroundColor = NSColor.clear.cgColor
+      return
+    }
     if isSelectedPill {
       layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.085).cgColor
     } else if isHovered {
@@ -548,19 +668,53 @@ private final class ScopePillButton: NSButton {
 }
 
 private final class ModeSwitcherView: NSView {
+  let activePillView = SlidingPillView(style: .modeActive)
+  private weak var currentTargetButton: NSButton?
+  private var hasPlacedPill = false
+
   override var wantsUpdateLayer: Bool { true }
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     wantsLayer = true
-    layer?.cornerRadius = 8
+    layer?.cornerRadius = WinnowMotion.modeSwitcherCornerRadius
+    layer?.cornerCurve = .continuous
     layer?.borderWidth = 1
+    activePillView.isHidden = true
+    addSubview(activePillView)
     setAccessibilityRole(.radioGroup)
     setAccessibilityLabel("面板模式")
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func layout() {
+    super.layout()
+    if let currentTargetButton {
+      updateActivePill(targetButton: currentTargetButton, animated: false)
+    }
+  }
+
+  func updateActivePill(targetButton: NSButton, animated: Bool) {
+    let targetChanged = currentTargetButton !== targetButton
+    currentTargetButton = targetButton
+    let targetFrame = convert(targetButton.bounds, from: targetButton)
+    guard targetFrame.width > 0, targetFrame.height > 0 else { return }
+    let shouldAnimate = animated && hasPlacedPill && targetChanged && !WinnowMotion.reduceMotion
+    activePillView.isHidden = false
+    if shouldAnimate {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = WinnowMotion.appKitModerate
+        context.timingFunction = WinnowMotion.easeOut
+        context.allowsImplicitAnimation = true
+        activePillView.animator().frame = targetFrame
+      }
+    } else {
+      activePillView.frame = targetFrame
+    }
+    hasPlacedPill = true
+  }
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
@@ -593,10 +747,16 @@ final class SearchPanelViewController: NSViewController,
   var onPreferredHeightChange: ((CGFloat) -> Void)?
 
   private let session: SearchSession
+  private let visualEffectView = NSVisualEffectView()
   private let searchField = WindowSearchField()
   private let modeSwitcher = ModeSwitcherView()
   private var modeButtons: [LauncherMode: ScopePillButton] = [:]
   private let scopeBar = NSStackView()
+  private let scopeActivePillView = SlidingPillView(style: .scopeActive)
+  private let scopeHoverPillView = SlidingPillView(style: .scopeHover)
+  private weak var hoveredScopeButton: ScopePillButton?
+  private var lastScopeModeWasWork: Bool?
+  private var hasPlacedScopePill = false
   private var topLevelScopeButtons: [SearchScope: ScopePillButton] = [:]
   private var workFilterButtons: [WorkScopeFilter: ScopePillButton] = [:]
   private var showsCommandShortcuts = false
@@ -665,9 +825,22 @@ final class SearchPanelViewController: NSViewController,
       self?.handleScopeShortcut(event) == true
     }
     rootView.wantsLayer = true
-    rootView.layer?.cornerRadius = 16
+    rootView.layer?.cornerRadius = WinnowMotion.launcherCornerRadius
+    rootView.layer?.cornerCurve = .continuous
     rootView.layer?.masksToBounds = true
     rootView.layer?.borderWidth = 1
+
+    visualEffectView.material = .popover
+    visualEffectView.blendingMode = .behindWindow
+    visualEffectView.state = .active
+    visualEffectView.translatesAutoresizingMaskIntoConstraints = false
+    rootView.addSubview(visualEffectView)
+    NSLayoutConstraint.activate([
+      visualEffectView.leadingAnchor.constraint(equalTo: rootView.leadingAnchor),
+      visualEffectView.trailingAnchor.constraint(equalTo: rootView.trailingAnchor),
+      visualEffectView.topAnchor.constraint(equalTo: rootView.topAnchor),
+      visualEffectView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor),
+    ])
 
     configureSearchField()
     configureOutlineView()
@@ -678,6 +851,11 @@ final class SearchPanelViewController: NSViewController,
     rootView.addSubview(modeSwitcher)
     configureScopeBar()
     rootView.addSubview(scopeBar)
+    scopeActivePillView.isHidden = true
+    scopeHoverPillView.isHidden = true
+    scopeHoverPillView.alphaValue = 0
+    rootView.addSubview(scopeActivePillView, positioned: .below, relativeTo: scopeBar)
+    rootView.addSubview(scopeHoverPillView, positioned: .below, relativeTo: scopeActivePillView)
     permissionButton.bezelStyle = .inline
     permissionButton.font = .systemFont(ofSize: 11)
     permissionButton.target = self
@@ -819,7 +997,16 @@ final class SearchPanelViewController: NSViewController,
     }
     self.isPrimary = isPrimary
     searchField.isEnabled = isPrimary
-    searchField.alphaValue = isPrimary ? 1 : 0.72
+    let targetAlpha: CGFloat = isPrimary ? 1 : 0.72
+    if !WinnowMotion.reduceMotion, view.window?.isVisible == true {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = WinnowMotion.appKitFast
+        context.timingFunction = WinnowMotion.easeOut
+        searchField.animator().alphaValue = targetAlpha
+      }
+    } else {
+      searchField.alphaValue = targetAlpha
+    }
     updateShortcutHint()
     updateScopeBar()
   }
@@ -1115,7 +1302,7 @@ final class SearchPanelViewController: NSViewController,
   private func configureSearchField() {
     searchField.placeholderString = "搜索或粘贴网址，w 搜窗口，tb 搜标签，bm 搜书签…"
     searchField.delegate = self
-    searchField.font = .systemFont(ofSize: 18)
+    searchField.font = .systemFont(ofSize: 15.5, weight: .regular)
     searchField.isBezeled = true
     searchField.drawsBackground = false
     searchField.focusRingType = .none
@@ -1156,6 +1343,7 @@ final class SearchPanelViewController: NSViewController,
 
     for mode in LauncherMode.allCases {
       let button = ScopePillButton()
+      button.usesSharedPillHighlight = true
       button.identifier = NSUserInterfaceItemIdentifier("mode.\(mode.rawValue)")
       button.target = self
       button.action = #selector(selectModeAction(_:))
@@ -1183,22 +1371,127 @@ final class SearchPanelViewController: NSViewController,
 
     for scope in SearchScope.topLevelScopes {
       let button = ScopePillButton()
+      button.usesSharedPillHighlight = true
       button.identifier = NSUserInterfaceItemIdentifier("scope.\(scope.rawValue)")
       button.target = self
       button.action = #selector(selectTopLevelScope(_:))
+      button.onHoverChange = { [weak self] btn, hovered in
+        self?.handleScopeButtonHover(btn, hovered: hovered)
+      }
       topLevelScopeButtons[scope] = button
       scopeBar.addArrangedSubview(button)
     }
 
     for filter in WorkScopeFilter.allCases {
       let button = ScopePillButton()
+      button.usesSharedPillHighlight = true
       button.identifier = NSUserInterfaceItemIdentifier("work.\(filter.rawValue)")
       button.target = self
       button.action = #selector(selectWorkFilter(_:))
+      button.onHoverChange = { [weak self] btn, hovered in
+        self?.handleScopeButtonHover(btn, hovered: hovered)
+      }
       button.isHidden = true
       workFilterButtons[filter] = button
       scopeBar.addArrangedSubview(button)
     }
+  }
+
+  private func handleScopeButtonHover(_ button: ScopePillButton, hovered: Bool) {
+    if hovered {
+      if button.isSelectedState {
+        // Never stack the hover highlight underneath the active selection pill.
+        hoveredScopeButton = nil
+        hideScopeHoverPill()
+        return
+      }
+      let wasHidden = hoveredScopeButton == nil || scopeHoverPillView.isHidden
+      hoveredScopeButton = button
+      let targetFrame = view.convert(button.bounds, from: button)
+      guard targetFrame.width > 0, targetFrame.height > 0 else { return }
+      scopeHoverPillView.isHidden = false
+      if wasHidden || WinnowMotion.reduceMotion {
+        // First entry fades in right where the pointer landed (no fly-in from origin).
+        scopeHoverPillView.frame = targetFrame
+        if WinnowMotion.reduceMotion {
+          scopeHoverPillView.alphaValue = 1
+        } else {
+          NSAnimationContext.runAnimationGroup { context in
+            context.duration = WinnowMotion.appKitFast
+            context.timingFunction = WinnowMotion.easeOut
+            scopeHoverPillView.animator().alphaValue = 1
+          }
+        }
+      } else {
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = WinnowMotion.appKitFast
+          context.timingFunction = WinnowMotion.easeOut
+          context.allowsImplicitAnimation = true
+          scopeHoverPillView.animator().frame = targetFrame
+          scopeHoverPillView.animator().alphaValue = 1
+        }
+      }
+    } else if hoveredScopeButton === button {
+      hoveredScopeButton = nil
+      hideScopeHoverPill()
+    }
+  }
+
+  private func hideScopeHoverPill() {
+    if WinnowMotion.reduceMotion {
+      scopeHoverPillView.alphaValue = 0
+      scopeHoverPillView.isHidden = true
+    } else {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = WinnowMotion.appKitFastExit
+        context.timingFunction = WinnowMotion.easeOut
+        scopeHoverPillView.animator().alphaValue = 0
+      } completionHandler: { [weak self] in
+        Task { @MainActor in
+          guard let self, self.hoveredScopeButton == nil else { return }
+          self.scopeHoverPillView.isHidden = true
+        }
+      }
+    }
+  }
+
+  private func updateScopeActivePill(targetButton: ScopePillButton?, animated: Bool) {
+    guard let targetButton, !targetButton.isHidden else {
+      scopeActivePillView.isHidden = true
+      return
+    }
+    if hoveredScopeButton === targetButton {
+      hoveredScopeButton = nil
+      hideScopeHoverPill()
+    }
+    let targetFrame = view.convert(targetButton.bounds, from: targetButton)
+    guard targetFrame.width > 0, targetFrame.height > 0 else { return }
+    let shouldAnimate = animated && hasPlacedScopePill && !WinnowMotion.reduceMotion
+    scopeActivePillView.isHidden = false
+    if shouldAnimate {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = WinnowMotion.appKitModerate
+        context.timingFunction = WinnowMotion.easeOut
+        context.allowsImplicitAnimation = true
+        scopeActivePillView.animator().frame = targetFrame
+      }
+    } else {
+      scopeActivePillView.frame = targetFrame
+    }
+    hasPlacedScopePill = true
+  }
+
+  override func viewDidLayout() {
+    super.viewDidLayout()
+    let inWorkCenter = session.isInWorkCenterView
+    if let modeButton = modeButtons[inWorkCenter ? .workCenter : .switcher] {
+      modeSwitcher.updateActivePill(targetButton: modeButton, animated: false)
+    }
+    let activeScopeButton: ScopePillButton? =
+      inWorkCenter
+      ? workFilterButtons[session.activeWorkFilter]
+      : topLevelScopeButtons[session.effectiveScope]
+    updateScopeActivePill(targetButton: activeScopeButton, animated: false)
   }
 
   private func updateScopeBar() {
@@ -1221,7 +1514,7 @@ final class SearchPanelViewController: NSViewController,
       dimmed: false)
 
     if inWorkCenter {
-      searchField.placeholderString = "筛选会话或任务，@wait / @review / @run，w/tb/bm 转切换…"
+      searchField.placeholderString = "筛选会话或任务，@wait / @review / @run…"
       let counts = session.workFilterCounts()
       let activeFilter = session.activeWorkFilter
       for scope in SearchScope.topLevelScopes {
@@ -1237,7 +1530,7 @@ final class SearchPanelViewController: NSViewController,
           selected: filter == activeFilter, dimmed: count == 0)
       }
     } else {
-      searchField.placeholderString = "搜索或粘贴网址，w 窗口、tb 标签、bm 书签、wk/s/t/@ 转工作…"
+      searchField.placeholderString = "搜索或粘贴网址，w/tb/bm/wk/@ 前缀切换…"
       let counts = session.topLevelFacetCounts()
       let activeScope = session.effectiveScope
       for filter in WorkScopeFilter.allCases {
@@ -1253,6 +1546,26 @@ final class SearchPanelViewController: NSViewController,
           selected: scope == activeScope, dimmed: count == 0)
       }
     }
+
+    let modeSwitched = lastScopeModeWasWork != nil && lastScopeModeWasWork != inWorkCenter
+    lastScopeModeWasWork = inWorkCenter
+    let animatePills = view.window?.isVisible == true && !WinnowMotion.reduceMotion
+    if modeSwitched {
+      hoveredScopeButton = nil
+      scopeHoverPillView.alphaValue = 0
+      scopeHoverPillView.isHidden = true
+    }
+    modeSwitcher.layoutSubtreeIfNeeded()
+    scopeBar.layoutSubtreeIfNeeded()
+    if let modeButton = modeButtons[inWorkCenter ? .workCenter : .switcher] {
+      modeSwitcher.updateActivePill(
+        targetButton: modeButton, animated: animatePills && modeSwitched)
+    }
+    let activeScopeButton: ScopePillButton? =
+      inWorkCenter
+      ? workFilterButtons[session.activeWorkFilter]
+      : topLevelScopeButtons[session.effectiveScope]
+    updateScopeActivePill(targetButton: activeScopeButton, animated: animatePills && !modeSwitched)
   }
 
   private func applyScope(_ scope: SearchScope) {
@@ -1868,12 +2181,12 @@ final class SearchPanelViewController: NSViewController,
         focusSearchField()
         return true
       }
-      if (event.keyCode == 36 || event.keyCode == 76), canOpenStandaloneWorkCenter {
+      if event.keyCode == 36 || event.keyCode == 76, canOpenStandaloneWorkCenter {
         session.showWorkCenter?()
         return true
       }
     case .shift:
-      if (event.keyCode == 36 || event.keyCode == 76), canOpenStandaloneWorkCenter {
+      if event.keyCode == 36 || event.keyCode == 76, canOpenStandaloneWorkCenter {
         session.showWorkCenter?()
         return true
       }

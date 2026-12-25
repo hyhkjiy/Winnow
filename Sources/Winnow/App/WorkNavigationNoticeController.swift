@@ -7,6 +7,8 @@ final class WorkNavigationNoticeController {
   private let dismissDelay: Duration
   private var panel: NSPanel?
   private var dismissTask: Task<Void, Never>?
+  private var presentationToken = 0
+  private var targetOrigin: NSPoint?
 
   init(dismissDelay: Duration = .seconds(4)) {
     self.dismissDelay = dismissDelay
@@ -18,12 +20,31 @@ final class WorkNavigationNoticeController {
   func close() {
     dismissTask?.cancel()
     dismissTask = nil
-    panel?.orderOut(nil)
+    guard let panel, panel.isVisible else { return }
+    let token = presentationToken
+    if WinnowMotion.reduceMotion {
+      panel.orderOut(nil)
+      return
+    }
+    let exitOrigin = targetOrigin.map { NSPoint(x: $0.x, y: $0.y + 6) } ?? panel.frame.origin
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = WinnowMotion.appKitToastExit
+      context.timingFunction = WinnowMotion.easeOut
+      panel.animator().alphaValue = 0
+      panel.animator().setFrameOrigin(exitOrigin)
+    } completionHandler: { [weak self, weak panel] in
+      Task { @MainActor in
+        guard let self, let panel, self.presentationToken == token else { return }
+        panel.orderOut(nil)
+      }
+    }
   }
 
   func show(_ feedback: WorkNavigationFeedback, retry: (() -> Void)? = nil) {
     dismissTask?.cancel()
     dismissTask = nil
+    presentationToken += 1
+    let token = presentationToken
 
     let panel: NSPanel
     if let existing = self.panel {
@@ -60,20 +81,36 @@ final class WorkNavigationNoticeController {
     panel.contentView = hosting
     panel.setContentSize(size)
 
+    var finalOrigin = panel.frame.origin
     if let screen = NSScreen.main ?? NSScreen.screens.first {
       let frame = screen.visibleFrame
-      panel.setFrameOrigin(
-        NSPoint(
-          x: round(frame.midX - size.width / 2),
-          y: round(frame.maxY - size.height - 16)))
+      finalOrigin = NSPoint(
+        x: round(frame.midX - size.width / 2),
+        y: round(frame.maxY - size.height - 16))
     }
-    panel.orderFrontRegardless()
+    targetOrigin = finalOrigin
+
+    if WinnowMotion.reduceMotion {
+      panel.setFrameOrigin(finalOrigin)
+      panel.alphaValue = 1
+      panel.orderFrontRegardless()
+    } else {
+      panel.setFrameOrigin(NSPoint(x: finalOrigin.x, y: finalOrigin.y + 8))
+      panel.alphaValue = 0
+      panel.orderFrontRegardless()
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = WinnowMotion.appKitToastEnter
+        context.timingFunction = WinnowMotion.easeOut
+        panel.animator().setFrameOrigin(finalOrigin)
+        panel.animator().alphaValue = 1
+      }
+    }
 
     let delay = dismissDelay
     dismissTask = Task { [weak self] in
       try? await Task.sleep(for: delay)
-      guard !Task.isCancelled else { return }
-      self?.close()
+      guard !Task.isCancelled, let self, self.presentationToken == token else { return }
+      self.close()
     }
   }
 }
@@ -82,6 +119,9 @@ private struct WorkNavigationNotice: View {
   let feedback: WorkNavigationFeedback
   let retry: (() -> Void)?
   let dismiss: () -> Void
+
+  @State private var isDismissHovered = false
+  @Environment(\.colorScheme) private var colorScheme
 
   private var isError: Bool {
     feedback.canRetry
@@ -96,6 +136,7 @@ private struct WorkNavigationNotice: View {
       Image(systemName: isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
         .foregroundStyle(isError ? Color.orange : Color.accentColor)
         .font(.system(size: 15, weight: .semibold))
+        .symbolEffect(.bounce, value: feedback.title)
       VStack(alignment: .leading, spacing: 2) {
         Text(feedback.title)
           .font(.subheadline.weight(.semibold))
@@ -110,22 +151,35 @@ private struct WorkNavigationNotice: View {
       if feedback.canRetry, let retry {
         Button("重试", action: retry)
           .controlSize(.small)
+          .buttonStyle(.bordered)
       }
       Button(action: dismiss) {
         Image(systemName: "xmark")
           .font(.caption2.weight(.semibold))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(isDismissHovered ? Color.primary : Color.secondary)
+          .frame(width: 20, height: 20)
+          .background(
+            isDismissHovered ? Color.primary.opacity(0.08) : Color.clear,
+            in: Circle()
+          )
       }
-      .buttonStyle(.plain)
+      .buttonStyle(TactilePressButtonStyle())
+      .onHover { isDismissHovered = $0 }
       .accessibilityLabel("关闭提示")
     }
     .padding(.horizontal, 14)
     .padding(.vertical, 10)
     .frame(maxWidth: 380, alignment: .leading)
     .fixedSize(horizontal: false, vertical: true)
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .background(
+      .regularMaterial,
+      in: RoundedRectangle(cornerRadius: WinnowMotion.cardCornerRadius, style: .continuous)
+    )
     .overlay(
-      RoundedRectangle(cornerRadius: 12, style: .continuous)
-        .strokeBorder(.primary.opacity(0.12), lineWidth: 0.5))
+      RoundedRectangle(cornerRadius: WinnowMotion.cardCornerRadius, style: .continuous)
+        .strokeBorder(
+          colorScheme == .dark ? .white.opacity(0.14) : .black.opacity(0.08),
+          lineWidth: 0.75
+        ))
   }
 }
