@@ -184,8 +184,8 @@ final class OverlayCoordinator {
         if let layer = entry.controller.view.layer {
           let bounds = layer.bounds
           var transform = CATransform3DIdentity
-          transform = CATransform3DTranslate(transform, bounds.midX, bounds.midY + 6, 0)
-          transform = CATransform3DScale(transform, 0.985, 0.985, 1)
+          transform = CATransform3DTranslate(transform, bounds.midX, bounds.midY + 3, 0)
+          transform = CATransform3DScale(transform, 0.99, 0.99, 1)
           transform = CATransform3DTranslate(transform, -bounds.midX, -bounds.midY, 0)
           layer.transform = transform
         }

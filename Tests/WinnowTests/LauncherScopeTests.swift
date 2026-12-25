@@ -58,7 +58,7 @@ final class LauncherScopeTests: XCTestCase {
         try XCTUnwrap(workModeButton.action), to: workModeButton.target))
     await drainRendering()
     XCTAssertTrue(session.isWorkCenterOpen)
-    XCTAssertEqual(workModeButton.attributedTitle.string, "工作")
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作 6")
     XCTAssertEqual(opens, 0)
     let shiftReturn = try XCTUnwrap(
       NSEvent.keyEvent(
@@ -389,7 +389,7 @@ final class LauncherScopeTests: XCTestCase {
     XCTAssertEqual(session.contentState, .accessibilityPermissionRequired)
     let button = try XCTUnwrap(
       allButtons(in: controller.view)
-        .first { $0.title == "Request Accessibility Permission" })
+        .first { $0.title == "授予辅助功能权限" })
     XCTAssertFalse(button.isHidden)
     var permissionRequests = 0
     controller.onRequestAccessibility = { permissionRequests += 1 }

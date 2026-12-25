@@ -63,10 +63,10 @@ final class BrowserTabPanelTests: XCTestCase {
     }
     XCTAssertTrue(
       controller.view.subviews.compactMap { $0 as? NSTextField }
-        .contains { $0.stringValue.contains("Ctrl+Q Close tab") })
+        .contains { $0.stringValue.contains("Ctrl+Q 关闭标签") })
     XCTAssertTrue(
       controller.view.subviews.compactMap { $0 as? NSTextField }
-        .contains { $0.stringValue.contains("Tabs unavailable: Safari") && !$0.isHidden })
+        .contains { $0.stringValue.contains("标签页暂不可用：Safari") && !$0.isHidden })
 
     outline.collapseItem(app.children[0])
     XCTAssertEqual(session.selectedNodeID, app.children[0].id)

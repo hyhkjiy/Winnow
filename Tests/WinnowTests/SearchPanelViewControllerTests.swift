@@ -144,7 +144,7 @@ final class SearchPanelViewControllerTests: XCTestCase {
           cell.layoutSubtreeIfNeeded()
           let count = try XCTUnwrap(
             cell.subviews.compactMap { $0 as? NSTextField }
-              .first { $0.stringValue == "3 windows" })
+              .first { $0.stringValue == "3 个窗口" })
           XCTAssertGreaterThanOrEqual(count.frame.width, count.intrinsicContentSize.width)
           XCTAssertLessThanOrEqual(
             count.convert(count.bounds, to: outline).maxX,
@@ -250,7 +250,7 @@ final class SearchPanelViewControllerTests: XCTestCase {
     cell.layoutSubtreeIfNeeded()
     let countLabel = try XCTUnwrap(
       cell.subviews.compactMap { $0 as? NSTextField }
-        .first { $0.stringValue == "2 windows" })
+        .first { $0.stringValue == "2 个窗口" })
     XCTAssertGreaterThanOrEqual(countLabel.frame.width, countLabel.intrinsicContentSize.width)
     XCTAssertLessThanOrEqual(
       countLabel.convert(countLabel.bounds, to: outline).maxX,
@@ -592,7 +592,7 @@ final class SearchPanelViewControllerTests: XCTestCase {
     XCTAssertTrue(closed[2] === selected)
     XCTAssertTrue(
       controller.view.subviews.compactMap { $0 as? NSTextField }
-        .contains { $0.stringValue.contains("Ctrl+Q Close window") })
+        .contains { $0.stringValue.contains("Ctrl+Q 关闭窗口") })
 
     for modifiers: NSEvent.ModifierFlags in [
       .command, .option, .shift, [.control, .command], [.control, .option], [.control, .shift],
@@ -1123,6 +1123,119 @@ final class SearchPanelViewControllerTests: XCTestCase {
     panel.sendEvent(
       try keyEvent("p", code: 35, modifiers: .control, ignoringModifiers: "p", in: panel))
     XCTAssertEqual(session.selectedNodeID, firstID)
+  }
+
+  @MainActor
+  func testModeSwitchKeepsSearchFieldXStableAndLocalizesWorkMetadataAndFooter() async throws {
+    let home = NSHomeDirectory()
+    let encodedWorkspace = "file://\(home)/my%20project"
+    let session = SearchSession()
+    session.replaceWindows(
+      with: (0..<16).map { index in
+        WindowItem(
+          processIdentifier: pid_t(index + 10),
+          applicationName: "App \(index)",
+          title: "Window \(index)")
+      })
+    session.replaceSites(with: [
+      SiteItem(title: "Example Docs", url: "https://example.com/docs", source: .user)
+    ])
+    session.replaceWork([
+      WorkItem(
+        source: .codex,
+        id: "w1",
+        project: "winnow",
+        title: "检查路径与时间",
+        status: .waiting,
+        updated: Date().addingTimeInterval(-120),
+        workspaces: [encodedWorkspace])
+    ])
+    let controller = SearchPanelViewController(
+      session: session,
+      recordSearchHint: { false },
+      modeSwitchShortcut: { .defaultModeSwitch })
+    let panel = SearchPanel(
+      contentRect: NSRect(x: -10_000, y: 0, width: 640, height: 280),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    panel.contentViewController = controller
+    panel.setContentSize(NSSize(width: 640, height: 280))
+    defer {
+      panel.orderOut(nil)
+      panel.makeFirstResponder(nil)
+      panel.contentViewController = nil
+    }
+    controller.setPrimary(true)
+    panel.orderFront(nil)
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+
+    func findButton(id: String, in view: NSView) -> NSButton? {
+      if let button = view as? NSButton, button.identifier?.rawValue == id { return button }
+      return view.subviews.lazy.compactMap { findButton(id: id, in: $0) }.first
+    }
+
+    let search = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSSearchField }.first)
+    let workModeButton = try XCTUnwrap(findButton(id: "mode.workCenter", in: controller.view))
+    let searchXSwitcher = search.frame.minX
+    let workButtonTitleSwitcher = workModeButton.attributedTitle.string
+    XCTAssertEqual(workButtonTitleSwitcher, "工作 1")
+
+    // Empty tabs scope pill should use readable 0.68 alpha
+    let tabsScopeButton = try XCTUnwrap(findButton(id: "scope.tabs", in: controller.view))
+    XCTAssertEqual(tabsScopeButton.alphaValue, 0.68, accuracy: 0.01)
+
+    // Overflowing results should show bottom fade mask at top and remove it at bottom
+    session.setScope(.windows)
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+    let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? NSScrollView }.first)
+    let outline = try XCTUnwrap(scroll.documentView as? NSOutlineView)
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: 0))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    controller.view.layoutSubtreeIfNeeded()
+    XCTAssertGreaterThan(outline.bounds.height, scroll.contentView.bounds.height)
+    XCTAssertNotNil(
+      scroll.contentView.layer?.mask,
+      "Expected bottom fade mask: clipLayer=\(String(describing: scroll.contentView.layer)) visible=\(scroll.contentView.bounds) doc=\(outline.bounds) isFlipped=\(outline.isFlipped)"
+    )
+    let bottomY = max(0, outline.bounds.maxY - scroll.contentView.bounds.height)
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: bottomY))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    controller.view.layoutSubtreeIfNeeded()
+    XCTAssertNil(scroll.contentView.layer?.mask)
+
+    // Selecting a site (no closeAction) must not leave an 8-space gap in footer hints
+    session.setScope(.sites)
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+    let siteFooter = try XCTUnwrap(
+      controller.view.subviews.compactMap { $0 as? NSTextField }
+        .first { $0.stringValue.contains("↵ 打开") && !$0.isHidden })
+    XCTAssertFalse(siteFooter.stringValue.contains("        "))
+    XCTAssertTrue(siteFooter.stringValue.contains("esc 关闭"))
+
+    // Switch to Work Center mode and verify Δx = 0 and count preserved
+    session.setMode(.workCenter, preserveQuery: false)
+    await drainScheduledRendering()
+    controller.view.layoutSubtreeIfNeeded()
+    XCTAssertEqual(workModeButton.attributedTitle.string, "工作 1")
+    XCTAssertEqual(search.frame.minX, searchXSwitcher, accuracy: 0.01)
+
+    // Verify work row decodes file:// URL, abbreviates home directory to ~, and formats Chinese relative time
+    func allLabels(in view: NSView) -> [NSTextField] {
+      view.subviews.compactMap { $0 as? NSTextField }
+        + view.subviews.flatMap { allLabels(in: $0) }
+    }
+    var workRowTexts: [String] = []
+    for row in 0..<outline.numberOfRows {
+      if let cell = outline.view(atColumn: 0, row: row, makeIfNecessary: true) {
+        workRowTexts += allLabels(in: cell).map(\.stringValue)
+      }
+    }
+    let detailText = workRowTexts.joined(separator: " ")
+    XCTAssertFalse(detailText.contains("file://"), "Got: \(detailText)")
+    XCTAssertTrue(detailText.contains("~/my project"), "Got: \(detailText)")
+    XCTAssertTrue(detailText.contains("2 分钟前"), "Got: \(detailText)")
   }
 
   @MainActor

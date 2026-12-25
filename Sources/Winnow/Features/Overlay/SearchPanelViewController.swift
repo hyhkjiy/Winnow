@@ -212,9 +212,20 @@ private final class WindowResultsOutlineView: NSOutlineView {
 }
 
 private final class WindowResultsScrollView: NSScrollView {
+  private let bottomFadeMask = CAGradientLayer()
+  private let fadeHeight: CGFloat = 24
+  private weak var observedClipView: NSClipView?
+  private weak var observedDocumentView: NSView?
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
   override func tile() {
     super.tile()
     syncDocumentWidth()
+    syncFadeObservers()
+    updateBottomFadeMask()
   }
 
   func syncDocumentWidth() {
@@ -227,6 +238,98 @@ private final class WindowResultsScrollView: NSScrollView {
     if table.frame.width != width {
       table.setFrameSize(NSSize(width: width, height: table.frame.height))
     }
+  }
+
+  func updateBottomFadeMask() {
+    syncFadeObservers()
+    contentView.wantsLayer = true
+    guard let documentView, let clipLayer = contentView.layer else {
+      contentView.layer?.mask = nil
+      return
+    }
+    let visibleBounds = contentView.bounds
+    let documentBounds = documentView.bounds
+    let visibleHeight = visibleBounds.height
+    let documentHeight = documentBounds.height
+    guard visibleHeight > 0, documentHeight > visibleHeight + 0.5 else {
+      clipLayer.mask = nil
+      return
+    }
+    let remainingBottom =
+      documentView.isFlipped
+      ? (documentBounds.maxY - visibleBounds.maxY)
+      : visibleBounds.minY
+    guard remainingBottom > 1.0 else {
+      clipLayer.mask = nil
+      return
+    }
+    let effectiveFade = min(fadeHeight, visibleHeight * 0.25)
+    let fadeFraction = min(1.0, remainingBottom / max(effectiveFade, 1.0))
+    let startFraction = max(0.0, (visibleHeight - effectiveFade) / visibleHeight)
+    let bottomAlpha = CGFloat(1.0 - fadeFraction)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    bottomFadeMask.frame = clipLayer.bounds
+    bottomFadeMask.colors = [
+      NSColor.black.cgColor,
+      NSColor.black.cgColor,
+      NSColor.black.withAlphaComponent(bottomAlpha).cgColor,
+    ]
+    bottomFadeMask.locations = [
+      0.0,
+      NSNumber(value: Double(startFraction)),
+      1.0,
+    ]
+    if contentView.isFlipped || clipLayer.isGeometryFlipped {
+      bottomFadeMask.startPoint = CGPoint(x: 0.5, y: 0.0)
+      bottomFadeMask.endPoint = CGPoint(x: 0.5, y: 1.0)
+    } else {
+      bottomFadeMask.startPoint = CGPoint(x: 0.5, y: 1.0)
+      bottomFadeMask.endPoint = CGPoint(x: 0.5, y: 0.0)
+    }
+    if clipLayer.mask !== bottomFadeMask {
+      clipLayer.mask = bottomFadeMask
+    }
+    CATransaction.commit()
+  }
+
+  private func syncFadeObservers() {
+    if observedClipView !== contentView {
+      if let observedClipView {
+        NotificationCenter.default.removeObserver(
+          self, name: NSView.boundsDidChangeNotification, object: observedClipView)
+        NotificationCenter.default.removeObserver(
+          self, name: NSView.frameDidChangeNotification, object: observedClipView)
+      }
+      observedClipView = contentView
+      contentView.wantsLayer = true
+      contentView.postsBoundsChangedNotifications = true
+      contentView.postsFrameChangedNotifications = true
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(handleScrollOrResize),
+        name: NSView.boundsDidChangeNotification, object: contentView)
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(handleScrollOrResize),
+        name: NSView.frameDidChangeNotification, object: contentView)
+    }
+    if observedDocumentView !== documentView {
+      if let observedDocumentView {
+        NotificationCenter.default.removeObserver(
+          self, name: NSView.frameDidChangeNotification, object: observedDocumentView)
+      }
+      observedDocumentView = documentView
+      if let documentView {
+        documentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(handleScrollOrResize),
+          name: NSView.frameDidChangeNotification, object: documentView)
+      }
+    }
+  }
+
+  @objc
+  private func handleScrollOrResize() {
+    updateBottomFadeMask()
   }
 }
 
@@ -549,6 +652,8 @@ private final class ScopePillButton: NSButton {
   private var isDimmedEmpty = false
   var isSelectedState: Bool { isSelectedPill }
   var usesSharedPillHighlight = false
+  var locksWidthToBold = false
+  private var reservedTitleWidth: CGFloat = 0
   var onHoverChange: ((ScopePillButton, Bool) -> Void)?
   private var hoverTrackingArea: NSTrackingArea?
 
@@ -570,7 +675,8 @@ private final class ScopePillButton: NSButton {
 
   override var intrinsicContentSize: NSSize {
     let textSize = attributedTitle.size()
-    return NSSize(width: ceil(textSize.width) + 18, height: 24)
+    let width = locksWidthToBold ? max(textSize.width, reservedTitleWidth) : textSize.width
+    return NSSize(width: ceil(width) + 18, height: 24)
   }
 
   override func updateTrackingAreas() {
@@ -658,7 +764,16 @@ private final class ScopePillButton: NSButton {
           ]))
     }
     attributedTitle = result
-    alphaValue = (dimmed && !selected) ? (shortcutHint == nil ? 0.45 : 0.75) : 1
+    if locksWidthToBold {
+      let bold = NSMutableAttributedString(attributedString: result)
+      bold.addAttribute(
+        .font, value: NSFont.systemFont(ofSize: 12, weight: .semibold),
+        range: NSRange(location: 0, length: title.utf16.count))
+      reservedTitleWidth = bold.size().width
+    } else {
+      reservedTitleWidth = 0
+    }
+    alphaValue = (dimmed && !selected) ? (shortcutHint == nil ? 0.68 : 0.75) : 1
     setAccessibilityRole(role)
     setAccessibilityLabel(count.map { "\(title)，\($0) 项" } ?? title)
     setAccessibilityValue(role == .radioButton ? (selected ? 1 : 0) : nil)
@@ -1214,8 +1329,8 @@ final class SearchPanelViewController: NSViewController,
         details.append(String(taskID))
       }
       if work.status == .possible { details.append("模型推测") }
-      details += work.workspaces
-      details.append(work.updated.formatted(.relative(presentation: .named)))
+      details += work.workspaces.map(Self.formattedWorkspacePath)
+      details.append(WorkRelativeTime.string(from: work.updated, now: Date()))
       details.append(
         work.url != nil
           ? (work.source == .bosun ? "直达任务" : "直达会话")
@@ -1242,16 +1357,16 @@ final class SearchPanelViewController: NSViewController,
       details.append(window.applicationName)
     }
     if let window = node.window {
-      if window.isMinimized { details.append("Minimized") }
-      if case .stale = window.discoveryFreshness { details.append("Last known") }
-      if window.discoveryConfidence == .probable { details.append("Likely match") }
-      if window.discoveryConfidence == .inventoryOnly { details.append("Limited access") }
+      if window.isMinimized { details.append("已最小化") }
+      if case .stale = window.discoveryFreshness { details.append("上次记录") }
+      if window.discoveryConfidence == .probable { details.append("可能匹配") }
+      if window.discoveryConfidence == .inventoryOnly { details.append("权限受限") }
     }
     cell.setDetailText(details.joined(separator: " · "))
     cell.countLabel.stringValue =
       node.isApplication
-      ? "\(node.children.count) windows"
-      : (node.isExpandable ? "\(node.children.count) tabs" : "")
+      ? "\(node.children.count) 个窗口"
+      : (node.isExpandable ? "\(node.children.count) 个标签页" : "")
     cell.icon.image =
       window.flatMap { applicationIcon(for: $0) }
       ?? (node.tab ?? node.descendants.lazy.compactMap(\.tab).first).flatMap { tab in
@@ -1259,7 +1374,7 @@ final class SearchPanelViewController: NSViewController,
       }
       ?? NSImage(
         systemSymbolName: iconName(for: node),
-        accessibilityDescription: node.site == nil ? "Window" : "Website")
+        accessibilityDescription: node.site == nil ? "窗口" : "网站")
     cell.toolTip =
       node.work.map { "\($0.title)\n\(details.joined(separator: " · "))" }
       ?? node.site.map { "\($0.title)\n\($0.url)" }
@@ -1269,9 +1384,24 @@ final class SearchPanelViewController: NSViewController,
     if let window = node.window, case .stale = window.discoveryFreshness {
       cell.toolTip =
         (cell.toolTip ?? "")
-        + "\nThis app did not respond to the latest refresh. Showing its last known window."
+        + "\n此应用未响应最近一次刷新，当前显示上次记录的窗口。"
     }
     return cell
+  }
+
+  private static func formattedWorkspacePath(_ rawPath: String) -> String {
+    let decoded: String
+    if rawPath.hasPrefix("file://"), let url = URL(string: rawPath), url.isFileURL {
+      decoded = url.path
+    } else {
+      decoded = rawPath
+    }
+    let home = NSHomeDirectory()
+    if decoded == home { return "~" }
+    if decoded.hasPrefix(home + "/") {
+      return "~" + decoded.dropFirst(home.count)
+    }
+    return decoded
   }
 
   private func iconName(for node: WindowSearchNode) -> String {
@@ -1344,6 +1474,7 @@ final class SearchPanelViewController: NSViewController,
     for mode in LauncherMode.allCases {
       let button = ScopePillButton()
       button.usesSharedPillHighlight = true
+      button.locksWidthToBold = true
       button.identifier = NSUserInterfaceItemIdentifier("mode.\(mode.rawValue)")
       button.target = self
       button.action = #selector(selectModeAction(_:))
@@ -1492,6 +1623,7 @@ final class SearchPanelViewController: NSViewController,
       ? workFilterButtons[session.activeWorkFilter]
       : topLevelScopeButtons[session.effectiveScope]
     updateScopeActivePill(targetButton: activeScopeButton, animated: false)
+    scrollView.updateBottomFadeMask()
   }
 
   private func updateScopeBar() {
@@ -1509,7 +1641,7 @@ final class SearchPanelViewController: NSViewController,
       dimmed: false)
     modeButtons[.workCenter]?.configure(
       title: LauncherMode.workCenter.label,
-      count: (!inWorkCenter && workCount > 0) ? workCount : nil,
+      count: workCount > 0 ? workCount : nil,
       selected: inWorkCenter,
       dimmed: false)
 
@@ -1844,6 +1976,7 @@ final class SearchPanelViewController: NSViewController,
     }
     synchronizeExpansion(renderedEntries)
     scrollView.syncDocumentWidth()
+    scrollView.updateBottomFadeMask()
     synchronizeSelection()
     isSynchronizingOutline = false
     updateScopeBar()
@@ -1897,11 +2030,11 @@ final class SearchPanelViewController: NSViewController,
     }
     if session.unavailableApplicationCount > 0 {
       discoveryWarnings.append(
-        "\(session.unavailableApplicationCount) app(s) could not be refreshed.")
+        "\(session.unavailableApplicationCount) 个应用刷新失败")
     }
     if !session.unavailableBrowsers.isEmpty {
       discoveryWarnings.append(
-        "Tabs unavailable: \(session.unavailableBrowsers.joined(separator: ", ")).")
+        "标签页暂不可用：\(session.unavailableBrowsers.joined(separator: ", "))")
     }
     freshnessLabel.stringValue = discoveryWarnings.joined(separator: " ")
 
@@ -1916,13 +2049,12 @@ final class SearchPanelViewController: NSViewController,
       }
     }
     if session.unavailableApplicationCount > 0 {
-      tooltipParts.append("\(session.unavailableApplicationCount) app(s) could not be refreshed.")
+      tooltipParts.append("\(session.unavailableApplicationCount) 个应用刷新失败")
     }
     if !session.unavailableBrowsers.isEmpty {
       tooltipParts.append(
-        "Tabs unavailable: \(session.unavailableBrowsers.joined(separator: ", ")).\n"
-          + "Reopen search to retry. Check System Settings > Privacy & Security > Automation "
-          + "if browser access is not enabled. Browser tabs can also be unavailable when a browser does not respond."
+        "标签页暂不可用：\(session.unavailableBrowsers.joined(separator: ", "))。\n"
+          + "重新打开搜索可重试。若未启用浏览器控制权限，请在“系统设置 > 隐私与安全性 > 自动化”中检查。浏览器无响应时标签页也可能暂不可用。"
       )
     }
     let tooltip = tooltipParts.joined(separator: "\n")
@@ -1933,6 +2065,9 @@ final class SearchPanelViewController: NSViewController,
     scrollView.isHidden = !showsResults
     bottomSeparator.isHidden = !showsResults
     statusContainer.isHidden = showsResults
+    if showsResults {
+      scrollView.updateBottomFadeMask()
+    }
 
     progressIndicator.stopAnimation(nil)
     progressIndicator.isHidden = true
@@ -1940,27 +2075,26 @@ final class SearchPanelViewController: NSViewController,
 
     switch contentState {
     case .idle:
-      statusLabel.stringValue = "Ready"
+      statusLabel.stringValue = "就绪"
     case .loading:
-      statusLabel.stringValue = "Finding windows…"
+      statusLabel.stringValue = "正在查找窗口…"
       progressIndicator.isHidden = false
       progressIndicator.startAnimation(nil)
     case .results:
       break
     case .emptyWindows:
-      statusLabel.stringValue = "No switchable windows or tabs found"
+      statusLabel.stringValue = "未找到可切换的窗口或标签页"
     case .noMatches:
       statusLabel.stringValue =
         session.isWorkScope
         ? "已接入的工作来源中没有匹配项" : webSearchQuery.map { "没有匹配；↵ 用默认浏览器搜索 “\($0)”" } ?? "没有匹配"
     case .accessibilityPermissionRequired:
-      statusLabel.stringValue =
-        "Accessibility permission is required to find windows."
-      statusButton.title = "Request Accessibility Permission"
+      statusLabel.stringValue = "需要辅助功能权限才能查找窗口"
+      statusButton.title = "授予辅助功能权限"
       statusButton.isHidden = false
     case .failed:
-      statusLabel.stringValue = "Window discovery failed"
-      statusButton.title = "Try Again"
+      statusLabel.stringValue = "窗口发现失败"
+      statusButton.title = "重试"
       statusButton.isHidden = false
     }
   }
@@ -2057,40 +2191,48 @@ final class SearchPanelViewController: NSViewController,
     if node.flatMap({ CloseCommandTarget(node: $0) }) == nil {
       closeAction = ""
     } else if node?.tab != nil {
-      closeAction = "Ctrl+Q Close tab"
+      closeAction = "Ctrl+Q 关闭标签"
     } else if node?.isApplication == true {
-      closeAction = "Ctrl+Q Quit app"
+      closeAction = "Ctrl+Q 退出应用"
     } else if node?.window != nil {
-      closeAction = "Ctrl+Q Close window"
+      closeAction = "Ctrl+Q 关闭窗口"
     } else {
       closeAction = ""
     }
     if resultsHaveFocus, isPrimary {
       let confirmAction = confirmActionLabel(for: node)
-      shortcutLabel.stringValue = "↑↓ Navigate    \(confirmAction)    \(closeAction)"
+      shortcutLabel.stringValue =
+        ["↑↓ 选择", confirmAction, closeAction]
+        .filter { !$0.isEmpty }
+        .joined(separator: "    ")
       return
     }
     if let node, node.isApplication || (node.window == nil && node.isExpandable) {
+      let hierarchyAction = session.isExpanded(node) ? "← 收起" : "→ 展开"
       shortcutLabel.stringValue =
-        session.isExpanded(node)
-        ? "← Collapse    ↵ Toggle    \(closeAction)    esc Close"
-        : "→ Expand    ↵ Toggle    \(closeAction)    esc Close"
+        [hierarchyAction, "↵ 展开/收起", closeAction, "esc 关闭"]
+        .filter { !$0.isEmpty }
+        .joined(separator: "    ")
     } else if let node, let parent = session.parentNode(of: node.id), !parent.isSection {
       shortcutLabel.stringValue =
-        "← Collapse group    \(confirmActionLabel(for: node))    \(closeAction)"
+        ["← 收起分组", confirmActionLabel(for: node), closeAction]
+        .filter { !$0.isEmpty }
+        .joined(separator: "    ")
     } else {
       shortcutLabel.stringValue =
-        "↑↓ Navigate    \(confirmActionLabel(for: node))    \(closeAction)    esc Close"
+        ["↑↓ 选择", confirmActionLabel(for: node), closeAction, "esc 关闭"]
+        .filter { !$0.isEmpty }
+        .joined(separator: "    ")
     }
   }
 
   private func confirmActionLabel(for node: WindowSearchNode?) -> String {
     if node?.kind == .modeSwitch { return "↵ 切换模式" }
-    if node?.site != nil || node?.linkURL != nil { return "↵ Open" }
+    if node?.site != nil || node?.linkURL != nil { return "↵ 打开" }
     if node?.isApplication == true || (node?.window == nil && node?.isExpandable == true) {
-      return "↵ Toggle"
+      return "↵ 展开/收起"
     }
-    return "↵ Switch"
+    return "↵ 切换"
   }
 
   private func activateSelectedWindow() {

@@ -125,19 +125,59 @@ final class WinnowMotionTests: XCTestCase {
 
     // Running view showing both active orb and stalled frozen orange orb
     center.model.openDestination(.running)
-    window.appearance = NSAppearance(named: .darkAqua)
-    try await Task.sleep(for: .milliseconds(220))
-    try savePNG(try XCTUnwrap(window.contentView), name: "workcenter-running-dark")
+    for (name, appearance) in [
+      ("workcenter-running-light", NSAppearance.Name.aqua),
+      ("workcenter-running-dark", NSAppearance.Name.darkAqua),
+    ] {
+      window.appearance = NSAppearance(named: appearance)
+      try await Task.sleep(for: .milliseconds(220))
+      try savePNG(try XCTUnwrap(window.contentView), name: name)
+    }
 
-    // Compact 460x420 detail view
+    // Project + filtered view
+    if let projectID = center.model.projectSummaries.first?.id {
+      center.model.openDestination(.project(projectID))
+      center.model.source = .codex
+      for (name, appearance) in [
+        ("workcenter-project-filtered-light", NSAppearance.Name.aqua),
+        ("workcenter-project-filtered-dark", NSAppearance.Name.darkAqua),
+      ] {
+        window.appearance = NSAppearance(named: appearance)
+        try await Task.sleep(for: .milliseconds(220))
+        try savePNG(try XCTUnwrap(window.contentView), name: name)
+      }
+      center.model.source = nil
+    }
+
+    // Snoozed empty state
+    center.model.openDestination(.snoozed)
+    for (name, appearance) in [
+      ("workcenter-snoozed-empty-light", NSAppearance.Name.aqua),
+      ("workcenter-snoozed-empty-dark", NSAppearance.Name.darkAqua),
+    ] {
+      window.appearance = NSAppearance(named: appearance)
+      try await Task.sleep(for: .milliseconds(220))
+      try savePNG(try XCTUnwrap(window.contentView), name: name)
+    }
+
+    // Compact 460x420 detail & list view
     center.model.openDestination(.needsAttention)
     center.model.selection = sampleItems[2].key
     window.appearance = NSAppearance(named: .aqua)
     window.setContentSize(NSSize(width: 460, height: 420))
     try await Task.sleep(for: .milliseconds(220))
     try savePNG(try XCTUnwrap(window.contentView), name: "workcenter-compact-detail")
+    center.model.selection = nil
+    for (name, appearance) in [
+      ("workcenter-compact-list-light", NSAppearance.Name.aqua),
+      ("workcenter-compact-list-dark", NSAppearance.Name.darkAqua),
+    ] {
+      window.appearance = NSAppearance(named: appearance)
+      try await Task.sleep(for: .milliseconds(200))
+      try savePNG(try XCTUnwrap(window.contentView), name: name)
+    }
 
-    // 2. Launcher switcher light & dark + work mode dark
+    // 2. Launcher switcher light & dark + work mode light & dark + overflowing bottom fade
     let session = SearchSession()
     session.replaceWindows(with: [
       WindowItem(processIdentifier: 10, applicationName: "Xcode", title: "WinnowMotion.swift"),
@@ -168,12 +208,76 @@ final class WinnowMotionTests: XCTestCase {
     for (name, mode, appearance) in [
       ("launcher-switcher-light", LauncherMode.switcher, NSAppearance.Name.aqua),
       ("launcher-switcher-dark", LauncherMode.switcher, NSAppearance.Name.darkAqua),
+      ("launcher-work-light", LauncherMode.workCenter, NSAppearance.Name.aqua),
       ("launcher-work-dark", LauncherMode.workCenter, NSAppearance.Name.darkAqua),
     ] {
       session.setMode(mode, preserveQuery: false)
       launcherPanel.appearance = NSAppearance(named: appearance)
       try await Task.sleep(for: .milliseconds(200))
       try savePNG(launcherVC.view, name: name)
+    }
+
+    session.replaceWindows(
+      with: (0..<14).map {
+        WindowItem(
+          processIdentifier: pid_t(100 + $0),
+          applicationName: "App \($0)",
+          title: "Overflow Window \($0)")
+      })
+    session.setMode(.switcher, preserveQuery: false)
+    launcherPanel.setContentSize(NSSize(width: 640, height: 290))
+    for (name, appearance) in [
+      ("launcher-overflow-light", NSAppearance.Name.aqua),
+      ("launcher-overflow-dark", NSAppearance.Name.darkAqua),
+    ] {
+      launcherPanel.appearance = NSAppearance(named: appearance)
+      try await Task.sleep(for: .milliseconds(200))
+      try savePNG(launcherVC.view, name: name)
+    }
+
+    // 3. Settings tabs (general / websites / integrations) in light & dark
+    let settingsRoot = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: settingsRoot) }
+    let settingsSuite = "WinnowMotionSnapshot.\(UUID().uuidString)"
+    let settingsDefaults = try XCTUnwrap(UserDefaults(suiteName: settingsSuite))
+    defer { settingsDefaults.removePersistentDomain(forName: settingsSuite) }
+    let settingsStore = SettingsStore(defaults: settingsDefaults)
+    settingsStore.siteCatalogURL = settingsRoot.appendingPathComponent("sites.json")
+    let siteLibrary = SiteLibrary(settings: settingsStore)
+    let permissions = PermissionStatusMonitor(
+      accessibilityClient: AccessibilityPermissionClient(),
+      screenCaptureClient: ScreenCapturePermissionClient())
+    let settingsController = SettingsWindowController(
+      permissionStatus: permissions,
+      settings: settingsStore,
+      siteLibrary: siteLibrary)
+    if let settingsWindow = settingsController.window {
+      defer { settingsWindow.close() }
+      settingsWindow.orderFront(nil)
+      func findTabView(in view: NSView) -> NSTabView? {
+        if let tabView = view as? NSTabView { return tabView }
+        return view.subviews.lazy.compactMap { findTabView(in: $0) }.first
+      }
+      let tabView = settingsWindow.contentView.flatMap { findTabView(in: $0) }
+      let tabs: [(String, Int)] = [("general", 0), ("websites", 1), ("integrations", 3)]
+      for (tabName, tabIndex) in tabs {
+        if let tabView, tabIndex < tabView.numberOfTabViewItems {
+          tabView.selectTabViewItem(at: tabIndex)
+        } else if tabIndex != 0 {
+          continue
+        }
+        for (modeName, appearance) in [
+          ("light", NSAppearance.Name.aqua),
+          ("dark", NSAppearance.Name.darkAqua),
+        ] {
+          settingsWindow.appearance = NSAppearance(named: appearance)
+          try await Task.sleep(for: .milliseconds(220))
+          try savePNG(
+            try XCTUnwrap(settingsWindow.contentView),
+            name: "settings-\(tabName)-\(modeName)")
+        }
+      }
     }
 
     // 3. Notice HUD info (light) & error with retry button (dark)

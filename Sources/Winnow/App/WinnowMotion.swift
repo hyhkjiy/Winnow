@@ -19,8 +19,8 @@ enum WinnowMotion {
   static let appKitFastExit: TimeInterval = 0.06
   static let appKitModerate: TimeInterval = 0.16
   static let appKitModerateExit: TimeInterval = 0.10
-  static let appKitPanelEnter: TimeInterval = 0.16
-  static let appKitPanelExit: TimeInterval = 0.09
+  static let appKitPanelEnter: TimeInterval = 0.08
+  static let appKitPanelExit: TimeInterval = 0.05
   static let appKitToastEnter: TimeInterval = 0.22
   static let appKitToastExit: TimeInterval = 0.14
 
