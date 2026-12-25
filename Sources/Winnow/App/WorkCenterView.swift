@@ -1459,12 +1459,27 @@ private struct WorkDetailView: View {
     if item.isCLI {
       return "复制恢复命令"
     }
+    if item.source == .antigravity,
+      SettingsStore.shared.antigravityNavigationMode.enablesDirectNavigation
+    {
+      return "直达会话"
+    }
     return "打开 \(item.source.rawValue)"
   }
 
   private var navigationHint: String {
     if let url = item.url, let scheme = url.scheme, !scheme.isEmpty {
       return "支持直达链接定位（\(scheme)://）"
+    }
+    if item.source == .antigravity {
+      switch SettingsStore.shared.antigravityNavigationMode {
+      case .fullWithSearch:
+        return "已启用全等级直达（已开窗口 → 侧栏链接 → 会话搜索兜底），可在设置中切换"
+      case .windowAndSidebar:
+        return "已启用精确匹配（已开窗口 → 侧栏链接），未命中时打开应用并复制标题"
+      case .appOnly:
+        return "未提供会话直达链接，点击将打开 \(item.source.rawValue) 并复制标题"
+      }
     }
     return "未提供会话直达链接，点击将打开 \(item.source.rawValue) 并复制标题"
   }

@@ -10,11 +10,14 @@ final class SettingsStore {
   static let replyClassifierOpenAIModelKey = "work.replyClassifier.openAIModel"
   static let replyClassifierDownloadSourceKey = "work.replyClassifier.downloadSource"
   static let replyClassifierLocalModelPathKey = "work.replyClassifier.localModelPath"
+  static let antigravityNavigationModeKey = "work.antigravityNavigationMode"
   static let defaultOpenAIBaseURL = "http://127.0.0.1:11434/v1"
   static let workSourceColorsDidChangeNotification = Notification.Name(
     "Winnow.workSourceColorsDidChange")
   static let replyClassificationDidChangeNotification = Notification.Name(
     "Winnow.replyClassificationDidChange")
+  static let antigravityNavigationModeDidChangeNotification = Notification.Name(
+    "Winnow.antigravityNavigationModeDidChange")
   static let shortcutsDidChangeNotification = Notification.Name(
     "Winnow.shortcutsDidChange")
 
@@ -77,6 +80,17 @@ final class SettingsStore {
       guard oldValue != replyClassifierLocalModelPath else { return }
       defaults.set(replyClassifierLocalModelPath, forKey: Keys.replyClassifierLocalModelPath)
       notifyReplyClassificationChanged()
+    }
+  }
+
+  var antigravityNavigationMode: AntigravityNavigationMode {
+    didSet {
+      guard oldValue != antigravityNavigationMode else { return }
+      defaults.set(antigravityNavigationMode.rawValue, forKey: Keys.antigravityNavigationMode)
+      if isInitialized {
+        NotificationCenter.default.post(
+          name: Self.antigravityNavigationModeDidChangeNotification, object: self)
+      }
     }
   }
 
@@ -167,6 +181,9 @@ final class SettingsStore {
       .flatMap(LocalModelDownloadSource.init(rawValue:)) ?? .modelScope
     replyClassifierLocalModelPath =
       defaults.string(forKey: Keys.replyClassifierLocalModelPath) ?? ""
+    antigravityNavigationMode =
+      defaults.string(forKey: Keys.antigravityNavigationMode)
+      .flatMap(AntigravityNavigationMode.init(rawValue:)) ?? .fullWithSearch
 
     if let path = defaults.string(forKey: Keys.siteCatalogPath), !path.isEmpty {
       siteCatalogURL = URL(fileURLWithPath: path)
@@ -328,6 +345,7 @@ final class SettingsStore {
     static let replyClassifierOpenAIModel = SettingsStore.replyClassifierOpenAIModelKey
     static let replyClassifierDownloadSource = SettingsStore.replyClassifierDownloadSourceKey
     static let replyClassifierLocalModelPath = SettingsStore.replyClassifierLocalModelPathKey
+    static let antigravityNavigationMode = SettingsStore.antigravityNavigationModeKey
     static let launcherShortcut = "shortcut.launcher"
     static let workCenterShortcut = "shortcut.workCenter"
     static let nextWorkShortcut = "shortcut.nextWork"

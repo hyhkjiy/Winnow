@@ -127,6 +127,48 @@ final class WorkItemOpenerTests: XCTestCase {
     XCTAssertNil(unsafeCLI.resumeCommand)
   }
 
+  func testAntigravityNavigatorResultsAndFallback() async {
+    let app = URL(fileURLWithPath: "/Applications/Antigravity.app")
+    let agItem = WorkItem(
+      source: .antigravity, id: "ag-123", project: "winnow", title: "Direct AG",
+      status: .waiting, updated: Date())
+
+    for successResult: AntigravityNavigationResult in [
+      .windowRaised, .sidebarSelected, .searchSelected,
+    ] {
+      let opener = WorkItemOpener(
+        applicationURL: { _ in app },
+        openLink: { _, _ in XCTFail() },
+        openApplication: { _ in XCTFail("直达成功不应再打开应用") },
+        openAntigravity: { _ in successResult },
+        copyText: { _ in XCTFail("直达成功不应修改剪贴板") })
+      let result = await opener.open(agItem)
+      XCTAssertEqual(result, .antigravityFocused)
+    }
+
+    let confirmOpener = WorkItemOpener(
+      applicationURL: { _ in app },
+      openLink: { _, _ in XCTFail() },
+      openApplication: { _ in XCTFail("搜索弹窗已打开不应重复打开应用") },
+      openAntigravity: { _ in .searchNeedsConfirmation(query: "Direct AG", matchCount: 2) },
+      copyText: { _ in XCTFail("搜索弹窗已打开不应修改剪贴板") })
+    let confirmResult = await confirmOpener.open(agItem)
+    XCTAssertEqual(confirmResult, .antigravitySearchOpened(query: "Direct AG", matchCount: 2))
+
+    var openedApps: [URL] = []
+    var copied: [String] = []
+    let fallbackOpener = WorkItemOpener(
+      applicationURL: { _ in app },
+      openLink: { _, _ in XCTFail() },
+      openApplication: { openedApps.append($0) },
+      openAntigravity: { _ in .fallback(reason: nil) },
+      copyText: { copied.append($0) })
+    let fallbackResult = await fallbackOpener.open(agItem)
+    XCTAssertEqual(fallbackResult, .applicationOpened)
+    XCTAssertEqual(openedApps, [app])
+    XCTAssertEqual(copied, ["Direct AG"])
+  }
+
   private func item(title: String = "a", url: URL? = nil) -> WorkItem {
     WorkItem(
       source: .codex, id: "a", project: "p", title: title, status: .waiting,

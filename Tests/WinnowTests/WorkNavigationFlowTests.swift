@@ -190,6 +190,36 @@ final class WorkNavigationFlowTests: XCTestCase {
     XCTAssertTrue(harness.shown.isEmpty)
     XCTAssertTrue(harness.feedback.isEmpty)
   }
+
+  func testAntigravityFocusedAndSearchConfirmationFeedback() async {
+    let agItem = WorkItem(
+      source: .antigravity, id: "ag-1", project: "winnow", title: "AG Task",
+      status: .waiting, updated: Date(timeIntervalSince1970: 10))
+    XCTAssertFalse(agItem.canNavigateDirectly)
+    XCTAssertTrue(agItem.canNavigateDirectly(antigravityMode: .fullWithSearch))
+    XCTAssertTrue(agItem.canNavigateDirectly(antigravityMode: .windowAndSidebar))
+    XCTAssertFalse(agItem.canNavigateDirectly(antigravityMode: .appOnly))
+
+    let harness = Harness()
+    harness.result = .antigravityFocused
+    harness.flow.open(agItem)
+    await harness.settle()
+    XCTAssertTrue(harness.feedback.isEmpty)
+
+    harness.result = .antigravitySearchOpened(query: "AG Task", matchCount: 2)
+    harness.flow.open(agItem)
+    await harness.settle()
+    XCTAssertEqual(harness.feedback.count, 1)
+    XCTAssertTrue(harness.feedback.last?.title.contains("2 条同名") == true)
+    XCTAssertTrue(harness.feedback.last?.message.contains("AG Task") == true)
+    XCTAssertFalse(harness.feedback.last?.canRetry ?? true)
+
+    harness.result = .antigravitySearchOpened(query: "AG Task", matchCount: 0)
+    harness.flow.open(agItem)
+    await harness.settle()
+    XCTAssertEqual(harness.feedback.count, 2)
+    XCTAssertTrue(harness.feedback.last?.message.contains("未确认唯一匹配项") == true)
+  }
 }
 
 @MainActor

@@ -6,6 +6,7 @@ struct WorkItemOpener {
   let openLink: (URL, URL) async throws -> Void
   let openApplication: (URL) async throws -> Void
   let openTerminal: (WorkHookTerminalHint) async -> WorkTerminalFocusResult
+  let openAntigravity: (WorkItem) async -> AntigravityNavigationResult
   let copyText: (String) -> Void
 
   init(
@@ -15,12 +16,16 @@ struct WorkItemOpener {
     openTerminal: @escaping (WorkHookTerminalHint) async -> WorkTerminalFocusResult = { _ in
       .failed("未配置终端定位")
     },
+    openAntigravity: @escaping (WorkItem) async -> AntigravityNavigationResult = { _ in
+      .fallback(reason: nil)
+    },
     copyText: @escaping (String) -> Void = { _ in }
   ) {
     self.applicationURL = applicationURL
     self.openLink = openLink
     self.openApplication = openApplication
     self.openTerminal = openTerminal
+    self.openAntigravity = openAntigravity
     self.copyText = copyText
   }
 
@@ -36,6 +41,10 @@ struct WorkItemOpener {
       },
       openTerminal: { hint in
         await WorkTerminalNavigator.focus(hint)
+      },
+      openAntigravity: { item in
+        let mode = SettingsStore.shared.antigravityNavigationMode
+        return await AntigravityNavigator.navigate(to: item, mode: mode)
       },
       copyText: { text in
         let pasteboard = NSPasteboard.general
@@ -93,6 +102,17 @@ struct WorkItemOpener {
         return .resumeCommandCopied(command)
       }
       return .failed("该 CLI 会话暂无活动终端绑定，请手动在终端中恢复。")
+    }
+
+    if item.source == .antigravity {
+      switch await openAntigravity(item) {
+      case .windowRaised, .sidebarSelected, .searchSelected:
+        return .antigravityFocused
+      case .searchNeedsConfirmation(let query, let count):
+        return .antigravitySearchOpened(query: query, matchCount: count)
+      case .fallback:
+        break
+      }
     }
 
     guard let app = applicationURL(item.source.bundleID) else {

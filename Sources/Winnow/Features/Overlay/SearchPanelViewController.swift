@@ -1334,7 +1334,13 @@ final class SearchPanelViewController: NSViewController,
       details.append(
         work.url != nil
           ? (work.source == .bosun ? "直达任务" : "直达会话")
-          : (work.terminalHint != nil ? "直达终端" : (work.isCLI ? "复制恢复命令" : "仅打开应用")))
+          : (work.terminalHint != nil
+            ? "直达终端"
+            : (work.isCLI
+              ? "复制恢复命令"
+              : (work.source == .antigravity
+                ? antigravityRowBadge(for: SettingsStore.shared.antigravityNavigationMode)
+                : "仅打开应用"))))
     } else {
       cell.setSourceBadge(nil, hex: nil)
     }
@@ -1944,6 +1950,23 @@ final class SearchPanelViewController: NSViewController,
         self?.updateShortcutHint()
       }
       .store(in: &cancellables)
+
+    NotificationCenter.default.publisher(
+      for: SettingsStore.antigravityNavigationModeDidChangeNotification
+    )
+    .sink { [weak self] _ in
+      self?.reloadSourceBadges()
+      self?.updateShortcutHint()
+    }
+    .store(in: &cancellables)
+  }
+
+  private func antigravityRowBadge(for mode: AntigravityNavigationMode) -> String {
+    switch mode {
+    case .fullWithSearch: "直达会话"
+    case .windowAndSidebar: "精确直达"
+    case .appOnly: "仅打开应用"
+    }
   }
 
   private func reloadSourceBadges() {
@@ -2171,7 +2194,12 @@ final class SearchPanelViewController: NSViewController,
         ? (work.source == .bosun ? "前往任务" : "前往会话")
         : (work.terminalHint != nil
           ? "前往终端"
-          : (work.isCLI ? "复制恢复命令" : "打开 \(work.source.rawValue) 并复制标题"))
+          : (work.isCLI
+            ? "复制恢复命令"
+            : (work.source == .antigravity
+              && SettingsStore.shared.antigravityNavigationMode.enablesDirectNavigation
+              ? "前往会话"
+              : "打开 \(work.source.rawValue) 并复制标题")))
       shortcutLabel.stringValue =
         session.isInWorkCenterView
         ? "↵ \(action)    ⇥/⇧⇥ 切筛选    ⇧↵ 独立窗口    \(modeSwitchLabel) 切换模式"

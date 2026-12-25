@@ -29,6 +29,10 @@ final class WorkNavigation: NSObject {
       await WorkWindowReturn.live(environment: environment).restore($0)
     },
     openItem: { await WorkItemOpener.live.open($0) },
+    canNavigateDirectly: { [environment] item in
+      item.canNavigateDirectly(
+        antigravityMode: environment.settingsStore.antigravityNavigationMode)
+    },
     showCenter: { [weak self] section, key in self?.showCenter(section, selecting: key) },
     hide: { [weak self] in
       guard let self else { return }

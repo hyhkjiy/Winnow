@@ -6,6 +6,8 @@ enum WorkOpenResult: Equatable {
   case terminalFocused(String)
   case terminalAppFallback(String)
   case resumeCommandCopied(String)
+  case antigravityFocused
+  case antigravitySearchOpened(query: String, matchCount: Int)
   case failed(String)
 }
 
@@ -42,6 +44,7 @@ final class WorkNavigationFlow {
   private let captureOrigin: () -> WorkNavigationOrigin?
   private let restoreOrigin: (WorkNavigationOrigin) async -> WorkWindowReturnResult
   private let openItem: (WorkItem) async -> WorkOpenResult
+  private let canNavigateDirectly: (WorkItem) -> Bool
   private let showCenter: (WorkCenterSection, String?) -> Void
   private let hide: () -> Void
   private let present: (WorkNavigationFeedback) -> Void
@@ -50,6 +53,7 @@ final class WorkNavigationFlow {
     captureOrigin: @escaping () -> WorkNavigationOrigin?,
     restoreOrigin: @escaping (WorkNavigationOrigin) async -> WorkWindowReturnResult,
     openItem: @escaping (WorkItem) async -> WorkOpenResult,
+    canNavigateDirectly: @escaping (WorkItem) -> Bool = { $0.canNavigateDirectly },
     showCenter: @escaping (WorkCenterSection, String?) -> Void,
     hide: @escaping () -> Void,
     present: @escaping (WorkNavigationFeedback) -> Void
@@ -57,6 +61,7 @@ final class WorkNavigationFlow {
     self.captureOrigin = captureOrigin
     self.restoreOrigin = restoreOrigin
     self.openItem = openItem
+    self.canNavigateDirectly = canNavigateDirectly
     self.showCenter = showCenter
     self.hide = hide
     self.present = present
@@ -88,7 +93,7 @@ final class WorkNavigationFlow {
       isActive = true
     }
     skip(item)
-    if !item.canNavigateDirectly {
+    if !canNavigateDirectly(item) {
       showCenter(.attention, item.key)
       present(
         WorkNavigationFeedback(
@@ -111,8 +116,28 @@ final class WorkNavigationFlow {
       defer { isBusy = false }
       let result = await openItem(item)
       switch result {
-      case .linkDispatched, .terminalFocused:
+      case .linkDispatched, .terminalFocused, .antigravityFocused:
         break
+      case .antigravitySearchOpened(let query, let matchCount):
+        if matchCount >= 2 {
+          present(
+            WorkNavigationFeedback(
+              title: "已在 Antigravity 搜索（\(matchCount) 条同名）",
+              message: "已填入「\(query)」，请在搜索弹窗确认目标会话并回车。",
+              item: item))
+        } else if matchCount == 0 {
+          present(
+            WorkNavigationFeedback(
+              title: "已在 Antigravity 打开会话搜索",
+              message: "已填入「\(query)」，未确认唯一匹配项，请在弹窗中选择目标会话。",
+              item: item))
+        } else {
+          present(
+            WorkNavigationFeedback(
+              title: "已在 Antigravity 打开会话搜索",
+              message: "已填入「\(query)」，请在弹窗中按回车确认进入。",
+              item: item))
+        }
       case .terminalAppFallback(let appName):
         if let clue = WorkItemOpener.clipboardClue(for: item) {
           present(

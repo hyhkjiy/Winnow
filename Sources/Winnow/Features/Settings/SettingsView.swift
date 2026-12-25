@@ -415,10 +415,31 @@ struct SettingsView: View {
           badge: model.antigravityDetected ? "自动监听中（无需配置）" : "未检测到数据",
           badgeColor: model.antigravityDetected ? .green : .secondary
         )
+        Picker("会话直达方式", selection: $settings.antigravityNavigationMode) {
+          ForEach(AntigravityNavigationMode.allCases) { mode in
+            Text(mode.displayName).tag(mode)
+          }
+        }
+        if settings.antigravityNavigationMode.enablesDirectNavigation
+          && !model.permissions.isAccessibilityGranted
+        {
+          HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange)
+            Text("直达会话需要辅助功能权限，未授权时会自动退回仅打开应用。")
+              .font(.callout)
+              .foregroundStyle(.secondary)
+            Spacer()
+            Button("去授权") {
+              model.requestAccessibility()
+            }
+            .controlSize(.small)
+          }
+        }
       } header: {
         Text("Antigravity")
       } footer: {
-        Text("Winnow 自动监听 Antigravity 本地数据库变更，无需安装插件或修改配置。")
+        Text("Winnow 自动监听 Antigravity 本地数据库变更，无需安装插件或修改配置。\(settings.antigravityNavigationMode.detail)")
       }
 
       Section {

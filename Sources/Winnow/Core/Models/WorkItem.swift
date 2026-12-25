@@ -94,6 +94,10 @@ struct WorkItem: Equatable, Sendable {
 
   var canNavigateDirectly: Bool { url != nil || terminalHint != nil }
 
+  func canNavigateDirectly(antigravityMode: AntigravityNavigationMode) -> Bool {
+    canNavigateDirectly || (source == .antigravity && antigravityMode.enablesDirectNavigation)
+  }
+
   var resumeCommand: String? {
     guard isCLI else { return nil }
     let trimmed = nativeID.trimmingCharacters(in: .whitespacesAndNewlines)
