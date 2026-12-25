@@ -23,8 +23,14 @@ final class SettingsWindowControllerTests: XCTestCase {
       siteLibrary: library
     )
 
-    XCTAssertEqual(controller.window?.title, "Winnow 设置")
-    XCTAssertTrue(controller.window?.contentViewController is NSHostingController<SettingsView>)
+    let window = try XCTUnwrap(controller.window)
+    XCTAssertEqual(window.title, "Winnow 设置")
+    XCTAssertTrue(window.contentViewController is NSHostingController<SettingsView>)
+    XCTAssertTrue(window.styleMask.contains(.titled))
+    XCTAssertTrue(window.styleMask.contains(.closable))
+    XCTAssertTrue(window.styleMask.contains(.resizable))
+    XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, NSSize(width: 640, height: 640))
+    XCTAssertEqual(window.contentMinSize, NSSize(width: 640, height: 560))
   }
 
   func testRefreshIfStaleCoalescesAndRefreshDynamicStateIfVisibleSkipsHiddenWindow() throws {

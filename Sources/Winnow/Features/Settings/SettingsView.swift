@@ -5,6 +5,7 @@ struct SettingsView: View {
   @Bindable var model: SettingsViewModel
   @State private var pendingSourceColors: [WorkSource: Color] = [:]
   @State private var colorCommitTasks: [WorkSource: Task<Void, Never>] = [:]
+  @State private var isConfirmingDeleteLocalModel = false
 
   var body: some View {
     TabView {
@@ -17,7 +18,7 @@ struct SettingsView: View {
       integrationsTab
         .tabItem { Label("工作动态", systemImage: "bolt.horizontal") }
     }
-    .frame(width: 640, height: 560)
+    .frame(minWidth: 640, minHeight: 560)
   }
 
   private var generalTab: some View {
@@ -111,16 +112,16 @@ struct SettingsView: View {
       }
 
       Section {
-        LabeledContent("状态") {
-          Text(model.siteLibrary.chromeBookmarkStatusText)
-            .foregroundStyle(chromeStatusColor)
-            .lineLimit(2)
-        }
         LabeledContent("位置") {
           Text(model.siteLibrary.chromeBookmarkDirectoryURL?.path ?? "尚未选择")
             .lineLimit(1)
             .truncationMode(.middle)
             .textSelection(.enabled)
+        }
+        LabeledContent("状态") {
+          Text(model.siteLibrary.chromeBookmarkStatusText)
+            .foregroundStyle(chromeStatusColor)
+            .lineLimit(2)
         }
         HStack {
           Button(
@@ -338,9 +339,11 @@ struct SettingsView: View {
                   model.resetLocalModelToDefault()
                 }
               } else {
+                Spacer()
                 Button("删除已下载模型", role: .destructive) {
-                  model.deleteLocalModel()
+                  isConfirmingDeleteLocalModel = true
                 }
+                .foregroundStyle(.red)
               }
             }
           }
@@ -440,6 +443,18 @@ struct SettingsView: View {
     }
     .onDisappear {
       flushPendingSourceColors()
+    }
+    .confirmationDialog(
+      "确定删除已下载的本地模型？",
+      isPresented: $isConfirmingDeleteLocalModel,
+      titleVisibility: .visible
+    ) {
+      Button("删除已下载模型", role: .destructive) {
+        model.deleteLocalModel()
+      }
+      Button("取消", role: .cancel) {}
+    } message: {
+      Text("删除后如需再次使用本地 GGUF 推断，需要重新下载约 469 MB 的模型文件。")
     }
   }
 
@@ -614,25 +629,6 @@ private struct ShortcutRow: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         Spacer(minLength: 12)
-        ShortcutRecorderView(
-          shortcut: shortcut,
-          isRecording: isRecording,
-          onStartRecording: onStartRecording,
-          onCapture: onCapture,
-          onCancel: onCancelRecording
-        )
-        .frame(height: 26)
-        if shortcut != nil {
-          Button {
-            onClear()
-          } label: {
-            Image(systemName: "xmark.circle.fill")
-              .foregroundStyle(.secondary)
-          }
-          .buttonStyle(.plain)
-          .help("清除快捷键")
-          .accessibilityLabel("清除\(action.title)快捷键")
-        }
         if isCustomized {
           Button("恢复") {
             onReset()
@@ -641,6 +637,28 @@ private struct ShortcutRow: View {
           .foregroundStyle(.secondary)
           .help("恢复默认快捷键")
         }
+        ShortcutRecorderView(
+          shortcut: shortcut,
+          isRecording: isRecording,
+          onStartRecording: onStartRecording,
+          onCapture: onCapture,
+          onCancel: onCancelRecording
+        )
+        .frame(height: 26)
+        Button {
+          onClear()
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+            .foregroundStyle(.secondary)
+            .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.plain)
+        .frame(width: 20, height: 20)
+        .opacity(shortcut != nil ? 1 : 0)
+        .disabled(shortcut == nil)
+        .accessibilityHidden(shortcut == nil)
+        .help("清除快捷键")
+        .accessibilityLabel("清除\(action.title)快捷键")
       }
       if let transientError {
         Text(transientError)

@@ -21,19 +21,22 @@ final class SettingsWindowController: NSWindowController {
     self.model = model
 
     let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 640, height: 560),
-      styleMask: [.titled, .closable],
+      contentRect: NSRect(x: 0, y: 0, width: 640, height: 640),
+      styleMask: [.titled, .closable, .resizable],
       backing: .buffered,
       defer: false
     )
     window.title = "Winnow 设置"
     window.isReleasedWhenClosed = false
-    window.contentMinSize = NSSize(width: 640, height: 560)
 
     super.init(window: window)
-    window.contentViewController = NSHostingController(
+    let host = NSHostingController(
       rootView: SettingsView(settings: settings, model: model)
     )
+    host.sizingOptions = []
+    window.contentViewController = host
+    window.contentMinSize = NSSize(width: 640, height: 560)
+    window.setContentSize(NSSize(width: 640, height: 640))
     windowCloseObserver = NotificationCenter.default.addObserver(
       forName: NSWindow.willCloseNotification,
       object: window,
