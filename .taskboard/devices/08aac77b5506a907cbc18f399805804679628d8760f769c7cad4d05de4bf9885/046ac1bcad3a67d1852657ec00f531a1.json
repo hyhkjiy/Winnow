@@ -8,7 +8,7 @@
     {
       "client": "Codex",
       "configuration": "已配置",
-      "connected": "2026-12-26T04:06:48.305082+00:00"
+      "connected": "2026-12-26T04:15:22.033319+00:00"
     },
     {
       "client": "Claude Code",
@@ -23,12 +23,12 @@
     {
       "client": "Antigravity",
       "configuration": "已配置",
-      "connected": "2026-12-26T04:11:07.365630+00:00"
+      "connected": "2026-12-26T04:16:26.161679+00:00"
     },
     {
       "client": "OpenCode",
       "configuration": "已配置",
-      "connected": "2026-12-26T04:11:05.453842+00:00"
+      "connected": "2026-12-26T04:16:37.484414+00:00"
     }
   ],
   "task_agents": [],
@@ -89,10 +89,20 @@
   "execution_ceiling": "task_worktree",
   "max_concurrent": 2,
   "active_load": {
-    "active_count": 0
+    "active_count": 2,
+    "active_tasks": [
+      {
+        "task_id": "T-261226-jx0-fxe7",
+        "started_at": "2026-12-26T04:15:21.209584+00:00"
+      },
+      {
+        "task_id": "T-261226-jx0-fxe7",
+        "started_at": "2026-12-26T04:16:31.297999+00:00"
+      }
+    ]
   },
-  "last_seen_at": "2026-12-26T04:11:11.920809+00:00",
+  "last_seen_at": "2026-12-26T04:16:40.487384+00:00",
   "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
   "short_code": "jx0",
-  "updated": "2026-12-26T04:11:11.992055+00:00"
+  "updated": "2026-12-26T04:16:40.557897+00:00"
 }
