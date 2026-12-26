@@ -23,12 +23,12 @@
     {
       "client": "Antigravity",
       "configuration": "已配置",
-      "connected": "2026-12-26T04:21:33.053494+00:00"
+      "connected": "2026-12-26T04:45:22.564273+00:00"
     },
     {
       "client": "OpenCode",
       "configuration": "已配置",
-      "connected": "2026-12-26T04:20:35.498085+00:00"
+      "connected": "2026-12-26T04:45:20.954251+00:00"
     }
   ],
   "task_agents": [],
@@ -41,17 +41,17 @@
       "controlled_chat": true,
       "version": "0.180.0-alpha.5.1",
       "detail": "已配置 API 凭据",
-      "checked_at": "2026-12-26T04:11:11.915449+00:00"
+      "checked_at": "2026-12-26T04:45:42.387486+00:00"
     },
     {
       "kind": "antigravity",
       "instance_id": "antigravity-91916-1796871967365769000-1",
-      "status": "ready",
+      "status": "unauthenticated",
       "supports_dispatch": true,
       "controlled_chat": true,
       "version": "1.6.4",
-      "detail": "Antigravity 登录态正常",
-      "checked_at": "2026-12-26T04:11:11.915449+00:00"
+      "detail": "Antigravity 尚未登录或凭据无效，请运行 `agy login` 完成登录",
+      "checked_at": "2026-12-26T04:45:42.387486+00:00"
     },
     {
       "kind": "opencode",
@@ -61,7 +61,7 @@
       "controlled_chat": true,
       "version": "2.5.1",
       "detail": "已检测到本机 OpenCode 登录凭据",
-      "checked_at": "2026-12-26T04:11:11.915449+00:00"
+      "checked_at": "2026-12-26T04:45:42.387486+00:00"
     },
     {
       "kind": "claude",
@@ -71,7 +71,7 @@
       "controlled_chat": true,
       "version": "2.1.331",
       "detail": "Claude Code 尚未登录，请运行 `claude auth login` 完成登录",
-      "checked_at": "2026-12-26T04:11:11.915449+00:00"
+      "checked_at": "2026-12-26T04:45:42.387486+00:00"
     }
   ],
   "capabilities": [
@@ -91,8 +91,8 @@
   "active_load": {
     "active_count": 0
   },
-  "last_seen_at": "2026-12-26T04:22:02.601744+00:00",
+  "last_seen_at": "2026-12-26T04:45:42.392700+00:00",
   "public_key": "907aac981d481614945f3d768ae2cb2d39d467ff79be30b70d37fb2d70c81a9f",
   "short_code": "jx0",
-  "updated": "2026-12-26T04:22:02.670346+00:00"
+  "updated": "2026-12-26T04:45:42.464629+00:00"
 }
