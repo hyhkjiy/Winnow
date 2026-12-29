@@ -35,10 +35,10 @@ enum SiteLibraryError: Error, LocalizedError {
       return "站点目录和备份都无法读取。为避免覆盖现有数据，本次操作已取消。"
     case .chromeDirectoryUnreadable(let detail):
       return
-        "无法读取所选 Chrome 数据目录。请选择包含 Local State 的 Google Chrome 文件夹。"
+        "无法读取所选浏览器数据目录。请选择包含 Local State 的浏览器数据文件夹。"
         + (detail.isEmpty ? "" : "\n\(detail)")
     case .chromeBookmarkImportFailed(let detail):
-      return "Chrome 书签导入失败，未写入网站目录。" + (detail.isEmpty ? "" : "\n\(detail)")
+      return "浏览器书签导入失败，未写入网站目录。" + (detail.isEmpty ? "" : "\n\(detail)")
     }
   }
 }
@@ -113,31 +113,76 @@ final class SiteLibrary {
   private(set) var sites: [SiteItem] = []
   private(set) var usage: [String: SiteUsage] = [:]
   private(set) var statusMessage = ""
-  private(set) var chromeBookmarkDirectoryURL: URL?
-  private(set) var chromeBookmarkAccessState: ChromeBookmarkAccessState = .notGranted
+  private(set) var bookmarkDirectoryURLs: [ChromiumBookmarkBrowser: URL] = [:]
+  private(set) var enabledBookmarkBrowsers: Set<ChromiumBookmarkBrowser> = []
+  private(set) var bookmarkAccessStates: [ChromiumBookmarkBrowser: ChromeBookmarkAccessState] = [:]
+  private(set) var bookmarkSiteCounts: [ChromiumBookmarkBrowser: Int] = [:]
   private(set) var catalogURL: URL
   private var store: JSONSiteStore
   private var usageFailed = false
-  private var chromeBookmarkSites: [SiteItem] = []
+  private var liveBookmarkSitesByBrowser: [ChromiumBookmarkBrowser: [SiteItem]] = [:]
   private let settings: SettingsStore
   /// 上次加载时各来源文件的签名（路径、修改时间、大小）。
   private var loadedSourceSignature: [String]?
 
+  var chromeBookmarkDirectoryURL: URL? {
+    bookmarkDirectoryURL(for: .chrome)
+  }
+
+  var chromeBookmarkAccessState: ChromeBookmarkAccessState {
+    bookmarkAccessState(for: .chrome)
+  }
+
   init(settings: SettingsStore = .shared) {
     self.settings = settings
-    chromeBookmarkDirectoryURL = settings.chromeBookmarkDirectoryURL
     let catalogURL = settings.siteCatalogURL
     self.catalogURL = catalogURL
     store = JSONSiteStore(
       catalogURL: catalogURL,
       usageURL: SiteStoragePaths.defaultUsageURL)
+    for browser in ChromiumBookmarkBrowser.allCases {
+      if let url = settings.bookmarkDirectoryURL(for: browser) {
+        bookmarkDirectoryURLs[browser] = url
+      }
+      if settings.isBookmarkBrowserEnabled(browser) {
+        enabledBookmarkBrowsers.insert(browser)
+      }
+      bookmarkAccessStates[browser] = .notGranted
+      bookmarkSiteCounts[browser] = 0
+    }
+  }
+
+  func bookmarkDirectoryURL(for browser: ChromiumBookmarkBrowser) -> URL? {
+    bookmarkDirectoryURLs[browser]
+  }
+
+  func isBookmarkBrowserEnabled(_ browser: ChromiumBookmarkBrowser) -> Bool {
+    enabledBookmarkBrowsers.contains(browser)
+  }
+
+  func bookmarkAccessState(for browser: ChromiumBookmarkBrowser) -> ChromeBookmarkAccessState {
+    bookmarkAccessStates[browser] ?? .notGranted
+  }
+
+  func bookmarkCount(for browser: ChromiumBookmarkBrowser) -> Int {
+    bookmarkSiteCounts[browser] ?? 0
+  }
+
+  func setBookmarkBrowserEnabled(_ enabled: Bool, for browser: ChromiumBookmarkBrowser) {
+    settings.setBookmarkBrowserEnabled(enabled, for: browser)
+    if enabled {
+      enabledBookmarkBrowsers.insert(browser)
+    } else {
+      enabledBookmarkBrowsers.remove(browser)
+    }
+    load()
   }
 
   func load() {
-    load(liveChromeScan: nil)
+    load(preloadedScans: [:])
   }
 
-  private func load(liveChromeScan: ChromeBookmarkScan?) {
+  private func load(preloadedScans: [ChromiumBookmarkBrowser: ChromeBookmarkScan]) {
     loadedSourceSignature = sourceSignature()
     let catalogResult = store.loadCatalog()
     let usageResult = store.loadUsage()
@@ -147,28 +192,40 @@ final class SiteLibrary {
     statusMessage = [catalogResult.warning, usageResult.warning]
       .compactMap { $0 }
       .joined(separator: " ")
-    if let liveChromeScan {
-      applyLiveChromeBookmarkScan(liveChromeScan)
-    } else {
-      mergeLiveChromeBookmarks()
-    }
+    mergeLiveBookmarks(preloadedScans: preloadedScans)
     publish()
   }
 
-  /// Chrome keeps account bookmarks in `AccountBookmarks`, which never reaches the
-  /// persisted catalog unless the user imports manually. After the user grants access
-  /// to Chrome's data directory, reading the files again on every load keeps bookmark
-  /// search current without writing Chrome data or overwriting user edits.
-  private func mergeLiveChromeBookmarks() {
-    chromeBookmarkSites = []
-    guard let chromeBookmarkDirectoryURL else {
-      chromeBookmarkAccessState = .notGranted
-      return
+  /// Chromium browsers keep account bookmarks in `AccountBookmarks`, which never reaches
+  /// the persisted catalog unless the user imports manually. After the user grants access
+  /// to a browser's data directory and enables it, reading the files again on every load
+  /// keeps bookmark search current without writing browser data or overwriting user edits.
+  private func mergeLiveBookmarks(
+    preloadedScans: [ChromiumBookmarkBrowser: ChromeBookmarkScan]
+  ) {
+    for browser in ChromiumBookmarkBrowser.allCases {
+      guard isBookmarkBrowserEnabled(browser) else {
+        liveBookmarkSitesByBrowser[browser] = []
+        bookmarkSiteCounts[browser] = 0
+        if bookmarkDirectoryURL(for: browser) == nil {
+          bookmarkAccessStates[browser] = .notGranted
+        }
+        continue
+      }
+      guard let directory = bookmarkDirectoryURL(for: browser) else {
+        liveBookmarkSitesByBrowser[browser] = []
+        bookmarkSiteCounts[browser] = 0
+        bookmarkAccessStates[browser] = .notGranted
+        continue
+      }
+      let scan =
+        preloadedScans[browser]
+        ?? ChromeBookmarkSource(
+          chromeDirectory: directory,
+          browserName: browser.displayName
+        ).scan(includeBackups: false)
+      applyLiveBookmarkScan(scan, for: browser)
     }
-    let scan = ChromeBookmarkSource(
-      chromeDirectory: chromeBookmarkDirectoryURL
-    ).scan(includeBackups: false)
-    applyLiveChromeBookmarkScan(scan)
   }
 
   /// 每次唤出面板都会调用；来源文件都没变化时跳过重新解析，
@@ -189,16 +246,21 @@ final class SiteLibrary {
       return "\(url.path)|\(modified)|\(size)"
     }
     var stamps = [stamp(store.catalogURL), stamp(store.usageURL)]
-    guard let chromeBookmarkDirectoryURL else { return stamps }
-    stamps.append(stamp(chromeBookmarkDirectoryURL.appendingPathComponent("Local State")))
-    let profiles =
-      (try? fileManager.contentsOfDirectory(
-        at: chromeBookmarkDirectoryURL, includingPropertiesForKeys: nil,
-        options: [.skipsHiddenFiles])) ?? []
-    for profile in profiles.sorted(by: { $0.path < $1.path }) {
-      for name in ["Bookmarks", "AccountBookmarks"] {
-        let file = profile.appendingPathComponent(name)
-        if fileManager.fileExists(atPath: file.path) { stamps.append(stamp(file)) }
+    for browser in ChromiumBookmarkBrowser.allCases {
+      let enabled = isBookmarkBrowserEnabled(browser)
+      let directory = bookmarkDirectoryURL(for: browser)
+      stamps.append("browser|\(browser.rawValue)|\(enabled)|\(directory?.path ?? "")")
+      guard enabled, let directory else { continue }
+      stamps.append(stamp(directory.appendingPathComponent("Local State")))
+      let profiles =
+        (try? fileManager.contentsOfDirectory(
+          at: directory, includingPropertiesForKeys: nil,
+          options: [.skipsHiddenFiles])) ?? []
+      for profile in profiles.sorted(by: { $0.path < $1.path }) {
+        for name in ["Bookmarks", "AccountBookmarks"] {
+          let file = profile.appendingPathComponent(name)
+          if fileManager.fileExists(atPath: file.path) { stamps.append(stamp(file)) }
+        }
       }
     }
     return stamps
@@ -235,39 +297,52 @@ final class SiteLibrary {
     }
   }
 
-  func scanChromeBookmarks(
+  func scanBookmarks(
+    for browser: ChromiumBookmarkBrowser,
     includeBackups: Bool,
     previewBackups: Bool = false
   ) -> ChromeBookmarkScan {
-    guard let chromeBookmarkDirectoryURL else {
-      chromeBookmarkAccessState = .notGranted
+    guard let directory = bookmarkDirectoryURL(for: browser) else {
+      bookmarkAccessStates[browser] = .notGranted
       return ChromeBookmarkScan(
         profiles: [],
         sites: [],
-        errors: ["尚未授权 Chrome 数据目录。"])
+        errors: ["尚未授权 \(browser.displayName) 数据目录。"])
     }
     let scan = ChromeBookmarkSource(
-      chromeDirectory: chromeBookmarkDirectoryURL
+      chromeDirectory: directory,
+      browserName: browser.displayName
     ).scan(includeBackups: includeBackups, previewBackups: previewBackups)
-    if !includeBackups {
-      chromeBookmarkSites = scan.sites
+    if !includeBackups && isBookmarkBrowserEnabled(browser) {
+      liveBookmarkSitesByBrowser[browser] = scan.sites
+      bookmarkSiteCounts[browser] = scan.sites.count
     }
     if scan.errors.isEmpty {
-      chromeBookmarkAccessState = .available
+      bookmarkAccessStates[browser] = .available
     } else {
-      chromeBookmarkAccessState = .failed(scan.errors.joined(separator: "；"))
+      bookmarkAccessStates[browser] = .failed(scan.errors.joined(separator: "；"))
     }
     return scan
   }
 
-  func setChromeBookmarkDirectory(_ url: URL) throws {
+  func scanChromeBookmarks(
+    includeBackups: Bool,
+    previewBackups: Bool = false
+  ) -> ChromeBookmarkScan {
+    scanBookmarks(for: .chrome, includeBackups: includeBackups, previewBackups: previewBackups)
+  }
+
+  func setBookmarkDirectory(_ url: URL, for browser: ChromiumBookmarkBrowser) throws {
     let directory = url.resolvingSymlinksInPath().standardizedFileURL
     guard ChromeBookmarkSource.isChromeDataDirectory(directory) else {
       throw SiteLibraryError.chromeDirectoryUnreadable(
-        "所选路径不是 Chrome 数据目录，或缺少 Local State。")
+        "所选路径不是 \(browser.displayName) 数据目录，或缺少 Local State。")
     }
 
-    let scan = ChromeBookmarkSource(chromeDirectory: directory).scan(includeBackups: false)
+    let scan = ChromeBookmarkSource(
+      chromeDirectory: directory,
+      browserName: browser.displayName
+    ).scan(includeBackups: false)
     guard !scan.profiles.isEmpty else {
       throw SiteLibraryError.chromeDirectoryUnreadable(scan.errors.joined(separator: "；"))
     }
@@ -275,12 +350,21 @@ final class SiteLibrary {
       throw SiteLibraryError.chromeDirectoryUnreadable(scan.errors.joined(separator: "；"))
     }
 
-    settings.chromeBookmarkDirectoryURL = directory
-    chromeBookmarkDirectoryURL = directory
-    load(liveChromeScan: scan)
+    settings.setBookmarkDirectoryURL(directory, for: browser)
+    settings.setBookmarkBrowserEnabled(true, for: browser)
+    bookmarkDirectoryURLs[browser] = directory
+    enabledBookmarkBrowsers.insert(browser)
+    load(preloadedScans: [browser: scan])
   }
 
-  func importChromeBookmarks(_ scan: ChromeBookmarkScan) throws -> ChromeImportSummary {
+  func setChromeBookmarkDirectory(_ url: URL) throws {
+    try setBookmarkDirectory(url, for: .chrome)
+  }
+
+  func importBookmarks(
+    _ scan: ChromeBookmarkScan,
+    from browser: ChromiumBookmarkBrowser = .chrome
+  ) throws -> ChromeImportSummary {
     guard !(scan.sites.isEmpty && !scan.errors.isEmpty) else {
       throw SiteLibraryError.chromeBookmarkImportFailed(
         scan.errors.joined(separator: "；"))
@@ -291,15 +375,28 @@ final class SiteLibrary {
       imported: scan.sites, into: catalogResult.catalog.sites)
     let catalog = SiteCatalog(sites: merged.sites)
     try store.saveCatalog(catalog)
-    sites = merged.sites
+    var visibleSites = merged.sites
+    for enabledBrowser in ChromiumBookmarkBrowser.allCases
+    where isBookmarkBrowserEnabled(enabledBrowser) {
+      let liveSites = liveBookmarkSitesByBrowser[enabledBrowser] ?? []
+      if !liveSites.isEmpty {
+        visibleSites = SiteCatalogMerger.merge(imported: liveSites, into: visibleSites).sites
+      }
+    }
+    sites = visibleSites
+    loadedSourceSignature = sourceSignature()
     statusMessage =
-      "已导入 \(scan.sites.count) 个 Chrome 书签：新增 \(merged.added)，补充 \(merged.updated)。"
+      "已导入 \(scan.sites.count) 个 \(browser.displayName) 书签：新增 \(merged.added)，补充 \(merged.updated)。"
     publish()
     return ChromeImportSummary(
       added: merged.added,
       updated: merged.updated,
       usedBackups: scan.profiles.filter(\.usedBackup).count,
       errors: scan.errors)
+  }
+
+  func importChromeBookmarks(_ scan: ChromeBookmarkScan) throws -> ChromeImportSummary {
+    try importBookmarks(scan, from: .chrome)
   }
 
   func recordOpen(_ site: SiteItem) {
@@ -324,25 +421,39 @@ final class SiteLibrary {
     onSitesChanged?(sites, usage)
   }
 
-  private func applyLiveChromeBookmarkScan(_ scan: ChromeBookmarkScan) {
-    chromeBookmarkSites = scan.sites
+  private func applyLiveBookmarkScan(
+    _ scan: ChromeBookmarkScan,
+    for browser: ChromiumBookmarkBrowser
+  ) {
+    liveBookmarkSitesByBrowser[browser] = scan.sites
+    bookmarkSiteCounts[browser] = scan.sites.count
     if scan.errors.isEmpty {
-      chromeBookmarkAccessState = .available
+      bookmarkAccessStates[browser] = .available
     } else {
-      chromeBookmarkAccessState = .failed(scan.errors.joined(separator: "；"))
+      bookmarkAccessStates[browser] = .failed(scan.errors.joined(separator: "；"))
     }
     guard !scan.sites.isEmpty else { return }
     sites = SiteCatalogMerger.merge(imported: scan.sites, into: sites).sites
   }
 
-  var chromeBookmarkStatusText: String {
-    switch chromeBookmarkAccessState {
-    case .notGranted:
-      return "尚未授权 Chrome 数据目录。"
-    case .available:
-      return "已授权，当前读取到 \(chromeBookmarkSites.count) 个书签。"
-    case .failed(let detail):
-      return "无法读取 Chrome 书签：\(detail)"
+  func bookmarkStatusText(for browser: ChromiumBookmarkBrowser) -> String {
+    guard bookmarkDirectoryURL(for: browser) != nil else {
+      return "尚未授权 \(browser.displayName) 数据目录。"
     }
+    guard isBookmarkBrowserEnabled(browser) else {
+      return "已停用（已授权，开启后生效）。"
+    }
+    switch bookmarkAccessState(for: browser) {
+    case .notGranted:
+      return "尚未授权 \(browser.displayName) 数据目录。"
+    case .available:
+      return "已授权，当前读取到 \(bookmarkCount(for: browser)) 个书签。"
+    case .failed(let detail):
+      return "无法读取 \(browser.displayName) 书签：\(detail)"
+    }
+  }
+
+  var chromeBookmarkStatusText: String {
+    bookmarkStatusText(for: .chrome)
   }
 }

@@ -305,6 +305,56 @@ final class ChromeBookmarkSourceTests: XCTestCase {
     XCTAssertFalse(scan.errors.isEmpty)
   }
 
+  func testEgoLiteDirectoryNameMatchingAndScanning() throws {
+    let chromeURL = URL(fileURLWithPath: "/Users/example/Library/Application Support/Google/Chrome")
+    let egoURL = URL(
+      fileURLWithPath: "/Users/example/Library/Application Support/Citro Labs/ego lite")
+    let wrongURL = URL(fileURLWithPath: "/Users/example/Library/Application Support/Citro Labs")
+
+    XCTAssertTrue(ChromiumBookmarkBrowser.egoLite.matchesDirectoryName(egoURL))
+    XCTAssertFalse(ChromiumBookmarkBrowser.egoLite.matchesDirectoryName(chromeURL))
+    XCTAssertFalse(ChromiumBookmarkBrowser.egoLite.matchesDirectoryName(wrongURL))
+    XCTAssertTrue(ChromeBookmarkSource.hasDirectoryName(egoURL, for: .egoLite))
+    XCTAssertFalse(ChromeBookmarkSource.hasDirectoryName(egoURL, for: .chrome))
+
+    let egoRoot = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+      .appendingPathComponent("ego lite", isDirectory: true)
+      .resolvingSymlinksInPath()
+      .standardizedFileURL
+    defer { try? FileManager.default.removeItem(at: egoRoot.deletingLastPathComponent()) }
+    let profile1 = egoRoot.appendingPathComponent("Profile 1", isDirectory: true)
+    let egoAuth = egoRoot.appendingPathComponent("Ego Auth", isDirectory: true)
+    try FileManager.default.createDirectory(at: profile1, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: egoAuth, withIntermediateDirectories: true)
+    try write(
+      [
+        "profile": [
+          "info_cache": [
+            "Profile 1": ["name": "James"],
+            "Ego Auth": ["name": "Your ego"],
+          ]
+        ]
+      ],
+      name: "Local State",
+      base: egoRoot
+    )
+    try write(
+      bookmarks([bookmark("https://erp.tourmind.cn:8088/superset/welcome/", title: "Superset BI")]),
+      name: "Bookmarks",
+      base: profile1
+    )
+
+    let egoSource = ChromeBookmarkSource(chromeDirectory: egoRoot, browserName: "ego lite")
+    let scan = egoSource.scan(includeBackups: false)
+    XCTAssertTrue(scan.errors.isEmpty)
+    XCTAssertEqual(scan.sites.map(\.title), ["Superset BI"])
+
+    try write([:], name: "Local State", base: egoRoot)
+    let invalidScan = egoSource.scan(includeBackups: false)
+    XCTAssertTrue(invalidScan.errors.contains { $0.contains("ego lite") })
+  }
+
   private func bookmark(_ url: String, title: String) -> [String: Any] {
     ["type": "url", "name": title, "url": url]
   }

@@ -112,43 +112,60 @@ struct SettingsView: View {
       }
 
       Section {
-        LabeledContent("位置") {
-          Text(model.siteLibrary.chromeBookmarkDirectoryURL?.path ?? "尚未选择")
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .textSelection(.enabled)
-        }
-        LabeledContent("状态") {
-          Text(model.siteLibrary.chromeBookmarkStatusText)
-            .foregroundStyle(chromeStatusColor)
-            .lineLimit(2)
-        }
-        HStack {
-          Button(
-            model.siteLibrary.chromeBookmarkDirectoryURL == nil
-              ? "授权 Chrome 数据目录…"
-              : "更改 Chrome 授权…"
-          ) {
-            model.changeChromeDirectory()
-          }
-          Button {
-            model.importChromeBookmarks()
-          } label: {
-            if model.isImporting {
-              HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("正在导入…")
+        ForEach(ChromiumBookmarkBrowser.allCases) { browser in
+          VStack(alignment: .leading, spacing: 6) {
+            Toggle(
+              browser.displayName,
+              isOn: Binding(
+                get: { model.siteLibrary.isBookmarkBrowserEnabled(browser) },
+                set: { model.setBookmarkBrowserEnabled($0, for: browser) }
+              )
+            )
+            .fontWeight(.medium)
+
+            if let path = model.siteLibrary.bookmarkDirectoryURL(for: browser)?.path {
+              Text(path)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            }
+
+            Text(model.siteLibrary.bookmarkStatusText(for: browser))
+              .font(.caption)
+              .foregroundStyle(bookmarkStatusColor(for: browser))
+              .lineLimit(2)
+
+            HStack {
+              Button(
+                model.siteLibrary.bookmarkDirectoryURL(for: browser) == nil
+                  ? "授权目录…"
+                  : "更改目录…"
+              ) {
+                model.changeBookmarkDirectory(for: browser)
               }
-            } else {
-              Text("导入 Chrome 书签…")
+              Button {
+                model.importBookmarks(for: browser)
+              } label: {
+                if model.isImporting(browser) {
+                  HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("正在导入…")
+                  }
+                } else {
+                  Text("导入书签…")
+                }
+              }
+              .disabled(model.isImporting(browser))
             }
           }
-          .disabled(model.isImporting)
+          .padding(.vertical, 2)
         }
       } header: {
-        Text("Chrome 书签")
+        Text("浏览器书签")
       } footer: {
-        Text("Chrome 将书签保存在受保护目录中。授权后 Winnow 只读取书签文件，不会修改 Chrome 数据。")
+        Text("可同时启用 Google Chrome 和 ego lite 书签。开启后 Winnow 只读取已授权目录中的书签文件，不会修改浏览器数据。")
       }
     }
     .formStyle(.grouped)
@@ -609,8 +626,11 @@ struct SettingsView: View {
     !model.siteLibrary.statusMessage.isEmpty
   }
 
-  private var chromeStatusColor: Color {
-    switch model.siteLibrary.chromeBookmarkAccessState {
+  private func bookmarkStatusColor(for browser: ChromiumBookmarkBrowser) -> Color {
+    guard model.siteLibrary.isBookmarkBrowserEnabled(browser) else {
+      return .secondary
+    }
+    switch model.siteLibrary.bookmarkAccessState(for: browser) {
     case .available:
       return .secondary
     case .notGranted, .failed:

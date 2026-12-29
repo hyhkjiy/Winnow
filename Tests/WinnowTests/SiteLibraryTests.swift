@@ -220,6 +220,92 @@ final class SiteLibraryTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: settings.siteCatalogURL.path))
   }
 
+  @MainActor
+  func testMultipleBookmarkBrowsersMergeDeduplicateAndToggleIndependently() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let chromeDirectory = try makeChromeDirectory(
+      in: root, name: "Chrome", title: "Chrome Only", url: "https://chrome.example")
+    let egoDirectory = try makeChromeDirectory(
+      in: root, name: "ego lite", title: "Superset BI", url: "https://superset.example")
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    let library = SiteLibrary(settings: settings)
+
+    try library.setBookmarkDirectory(chromeDirectory, for: .chrome)
+    try library.setBookmarkDirectory(egoDirectory, for: .egoLite)
+
+    XCTAssertTrue(library.isBookmarkBrowserEnabled(.chrome))
+    XCTAssertTrue(library.isBookmarkBrowserEnabled(.egoLite))
+    XCTAssertTrue(library.sites.contains { $0.title == "Chrome Only" })
+    XCTAssertTrue(library.sites.contains { $0.title == "Superset BI" })
+
+    // Importing ego lite must not drop live Chrome bookmarks from library.sites.
+    let egoScan = library.scanBookmarks(for: .egoLite, includeBackups: false)
+    _ = try library.importBookmarks(egoScan, from: .egoLite)
+    XCTAssertTrue(library.sites.contains { $0.title == "Chrome Only" })
+    XCTAssertTrue(library.sites.contains { $0.title == "Superset BI" })
+
+    // Disabling Chrome drops Chrome live bookmarks while preserving directory and ego lite.
+    library.setBookmarkBrowserEnabled(false, for: .chrome)
+    XCTAssertEqual(library.bookmarkDirectoryURL(for: .chrome), chromeDirectory)
+    XCTAssertFalse(library.isBookmarkBrowserEnabled(.chrome))
+    XCTAssertFalse(library.sites.contains { $0.title == "Chrome Only" })
+    XCTAssertTrue(library.sites.contains { $0.title == "Superset BI" })
+
+    // Re-enabling Chrome restores live bookmarks without re-authorizing.
+    library.setBookmarkBrowserEnabled(true, for: .chrome)
+    XCTAssertTrue(library.sites.contains { $0.title == "Chrome Only" })
+  }
+
+  @MainActor
+  func testReloadPicksUpEgoLiteChangesAndSkipsDisabledBrowser() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let egoDirectory = try makeChromeDirectory(
+      in: root, name: "ego lite", title: "Initial", url: "https://initial.example")
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+    let settings = SettingsStore(defaults: defaults)
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    let library = SiteLibrary(settings: settings)
+    var publishCount = 0
+    library.onSitesChanged = { _, _ in publishCount += 1 }
+
+    try library.setBookmarkDirectory(egoDirectory, for: .egoLite)
+    XCTAssertEqual(publishCount, 1)
+
+    library.reload()
+    XCTAssertEqual(publishCount, 1)
+
+    let bookmarksURL = egoDirectory
+      .appendingPathComponent("Default", isDirectory: true)
+      .appendingPathComponent("AccountBookmarks")
+    try JSONSerialization.data(
+      withJSONObject: [
+        "roots": [
+          "bookmark_bar": [
+            "type": "folder",
+            "name": "Bookmarks Bar",
+            "children": [
+              ["type": "url", "name": "Updated", "url": "https://updated.example"]
+            ],
+          ]
+        ]
+      ]
+    ).write(to: bookmarksURL)
+
+    library.reload()
+    XCTAssertEqual(publishCount, 2)
+    XCTAssertTrue(library.sites.contains { $0.title == "Updated" })
+
+    library.setBookmarkBrowserEnabled(false, for: .egoLite)
+    XCTAssertEqual(publishCount, 3)
+    XCTAssertFalse(library.sites.contains { $0.title == "Updated" })
+    library.reload()
+    XCTAssertEqual(publishCount, 3, "Disabled browser should not trigger reload")
+  }
+
   private func makeChromeDirectory(
     in root: URL,
     name: String = "Chrome",

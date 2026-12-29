@@ -59,7 +59,34 @@ final class SettingsStoreTests: XCTestCase {
       XCTAssertFalse(settings.requiresCloseConfirmation)
       XCTAssertEqual(settings.siteCatalogURL.path, "/tmp/legacy-sites.json")
       XCTAssertEqual(settings.chromeBookmarkDirectoryURL?.path, "/tmp/Chrome")
+      XCTAssertTrue(settings.isBookmarkBrowserEnabled(.chrome))
+      XCTAssertFalse(settings.isBookmarkBrowserEnabled(.egoLite))
       XCTAssertEqual(settings.searchHintPresentationCount, 2)
+    }
+  }
+
+  func testMultipleBookmarkBrowsersPersistIndependently() throws {
+    try withDefaults { defaults in
+      let settings = SettingsStore(defaults: defaults)
+      let chromeURL = URL(fileURLWithPath: "/tmp/Chrome", isDirectory: true)
+      let egoURL = URL(fileURLWithPath: "/tmp/ego lite", isDirectory: true)
+
+      settings.setBookmarkDirectoryURL(chromeURL, for: .chrome)
+      settings.setBookmarkDirectoryURL(egoURL, for: .egoLite)
+      settings.setBookmarkBrowserEnabled(true, for: .chrome)
+      settings.setBookmarkBrowserEnabled(false, for: .egoLite)
+
+      let restored = SettingsStore(defaults: defaults)
+      XCTAssertEqual(restored.bookmarkDirectoryURL(for: .chrome), chromeURL)
+      XCTAssertEqual(restored.bookmarkDirectoryURL(for: .egoLite), egoURL)
+      XCTAssertTrue(restored.isBookmarkBrowserEnabled(.chrome))
+      XCTAssertFalse(restored.isBookmarkBrowserEnabled(.egoLite))
+
+      // Disabling preserves directory URL.
+      restored.setBookmarkBrowserEnabled(false, for: .chrome)
+      let afterDisable = SettingsStore(defaults: defaults)
+      XCTAssertEqual(afterDisable.bookmarkDirectoryURL(for: .chrome), chromeURL)
+      XCTAssertFalse(afterDisable.isBookmarkBrowserEnabled(.chrome))
     }
   }
 

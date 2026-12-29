@@ -86,14 +86,12 @@ final class SettingsStore {
     }
   }
 
+  private(set) var bookmarkDirectoryURLs: [ChromiumBookmarkBrowser: URL]
+  private(set) var bookmarkBrowserEnabledOverrides: [ChromiumBookmarkBrowser: Bool]
+
   var chromeBookmarkDirectoryURL: URL? {
-    didSet {
-      if let chromeBookmarkDirectoryURL {
-        defaults.set(chromeBookmarkDirectoryURL.path, forKey: Keys.chromeBookmarkDirectoryPath)
-      } else {
-        defaults.removeObject(forKey: Keys.chromeBookmarkDirectoryPath)
-      }
-    }
+    get { bookmarkDirectoryURL(for: .chrome) }
+    set { setBookmarkDirectoryURL(newValue, for: .chrome) }
   }
 
   var launcherShortcut: KeyShortcut? {
@@ -174,10 +172,27 @@ final class SettingsStore {
       siteCatalogURL = SiteStoragePaths.defaultCatalogURL
     }
 
-    if let path = defaults.string(forKey: Keys.chromeBookmarkDirectoryPath), !path.isEmpty {
-      chromeBookmarkDirectoryURL = URL(fileURLWithPath: path, isDirectory: true)
+    var loadedBookmarkDirectories: [ChromiumBookmarkBrowser: URL] = [:]
+    for browser in ChromiumBookmarkBrowser.allCases {
+      if let path = defaults.string(forKey: Keys.bookmarkDirectoryPath(for: browser)),
+        !path.isEmpty
+      {
+        loadedBookmarkDirectories[browser] = URL(fileURLWithPath: path, isDirectory: true)
+      }
+    }
+    bookmarkDirectoryURLs = loadedBookmarkDirectories
+
+    if let rawEnabled = defaults.dictionary(forKey: Keys.bookmarkBrowserEnabled) as? [String: Bool]
+    {
+      var loadedEnabled: [ChromiumBookmarkBrowser: Bool] = [:]
+      for (key, value) in rawEnabled {
+        if let browser = ChromiumBookmarkBrowser(rawValue: key) {
+          loadedEnabled[browser] = value
+        }
+      }
+      bookmarkBrowserEnabledOverrides = loadedEnabled
     } else {
-      chromeBookmarkDirectoryURL = nil
+      bookmarkBrowserEnabledOverrides = [:]
     }
 
     searchHintPresentationCount = defaults.integer(forKey: Keys.searchHintPresentationCount)
@@ -214,6 +229,34 @@ final class SettingsStore {
       from: defaults, forKey: Keys.modeSwitchShortcut,
       defaultValue: HotKeyAction.modeSwitch.defaultShortcut)
     isInitialized = true
+  }
+
+  func bookmarkDirectoryURL(for browser: ChromiumBookmarkBrowser) -> URL? {
+    bookmarkDirectoryURLs[browser]
+  }
+
+  func setBookmarkDirectoryURL(_ url: URL?, for browser: ChromiumBookmarkBrowser) {
+    let key = Keys.bookmarkDirectoryPath(for: browser)
+    if let url {
+      bookmarkDirectoryURLs[browser] = url
+      defaults.set(url.path, forKey: key)
+    } else {
+      bookmarkDirectoryURLs.removeValue(forKey: browser)
+      defaults.removeObject(forKey: key)
+    }
+  }
+
+  func isBookmarkBrowserEnabled(_ browser: ChromiumBookmarkBrowser) -> Bool {
+    bookmarkBrowserEnabledOverrides[browser] ?? (bookmarkDirectoryURLs[browser] != nil)
+  }
+
+  func setBookmarkBrowserEnabled(_ enabled: Bool, for browser: ChromiumBookmarkBrowser) {
+    bookmarkBrowserEnabledOverrides[browser] = enabled
+    var serialized: [String: Bool] = [:]
+    for (key, value) in bookmarkBrowserEnabledOverrides {
+      serialized[key.rawValue] = value
+    }
+    defaults.set(serialized, forKey: Keys.bookmarkBrowserEnabled)
   }
 
   func shortcut(for action: HotKeyAction) -> KeyShortcut? {
@@ -320,6 +363,15 @@ final class SettingsStore {
     static let requiresCloseConfirmation = "requiresCloseConfirmation"
     static let siteCatalogPath = "siteCatalogPath"
     static let chromeBookmarkDirectoryPath = "chromeBookmarkDirectoryPath"
+    static let egoLiteBookmarkDirectoryPath = "egoLiteBookmarkDirectoryPath"
+    static let bookmarkBrowserEnabled = "bookmarkBrowserEnabled"
+
+    static func bookmarkDirectoryPath(for browser: ChromiumBookmarkBrowser) -> String {
+      switch browser {
+      case .chrome: chromeBookmarkDirectoryPath
+      case .egoLite: egoLiteBookmarkDirectoryPath
+      }
+    }
     static let searchHintPresentationCount = "searchHintPresentationCount"
     static let workSourceBadgeColors = "work.sourceBadgeColors"
     static let useReplyClassification = SettingsStore.useReplyClassificationKey

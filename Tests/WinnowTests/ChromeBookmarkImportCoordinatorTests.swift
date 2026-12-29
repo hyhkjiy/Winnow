@@ -138,6 +138,51 @@ final class ChromeBookmarkImportCoordinatorTests: XCTestCase {
     XCTAssertNil(settings.chromeBookmarkDirectoryURL)
   }
 
+  func testImportFromEgoLitePersistsCatalogIndependentlyOfChrome() throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let egoDirectory = root.appendingPathComponent("ego lite", isDirectory: true)
+    let profileDirectory = egoDirectory.appendingPathComponent("Profile 1", isDirectory: true)
+    try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+    try JSONSerialization.data(
+      withJSONObject: ["profile": ["info_cache": ["Profile 1": ["name": "James"]]]]
+    ).write(to: egoDirectory.appendingPathComponent("Local State"))
+    try writeBookmarks(
+      title: "Superset BI",
+      url: "https://erp.tourmind.cn:8088/superset/welcome/",
+      to: profileDirectory.appendingPathComponent("Bookmarks")
+    )
+    let resolvedEgo = egoDirectory.resolvingSymlinksInPath().standardizedFileURL
+
+    let settings = SettingsStore(defaults: try makeDefaults())
+    settings.siteCatalogURL = root.appendingPathComponent("sites.json")
+    let library = SiteLibrary(settings: settings)
+    let coordinator = ChromeBookmarkImportCoordinator(siteLibrary: library)
+    var reported: ChromeBookmarkImportOutcome?
+
+    coordinator.run(
+      for: .egoLite,
+      using: ChromeBookmarkImportPrompts(
+        selectDirectory: { _ in resolvedEgo },
+        confirmBackupUse: { _, _ in false },
+        report: { reported = $0 }
+      )
+    )
+
+    guard case .imported(let summary) = reported else {
+      return XCTFail("Expected a successful import, got \(String(describing: reported))")
+    }
+    XCTAssertEqual(summary.added, 1)
+    XCTAssertNil(library.bookmarkDirectoryURL(for: .chrome))
+    XCTAssertEqual(library.bookmarkDirectoryURL(for: .egoLite), resolvedEgo)
+    XCTAssertTrue(library.isBookmarkBrowserEnabled(.egoLite))
+    let catalog = try JSONDecoder().decode(
+      SiteCatalog.self,
+      from: Data(contentsOf: settings.siteCatalogURL)
+    )
+    XCTAssertEqual(catalog.sites.first?.title, "Superset BI")
+  }
+
   private func makeRoot() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

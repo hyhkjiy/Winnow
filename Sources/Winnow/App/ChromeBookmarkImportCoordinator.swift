@@ -19,20 +19,24 @@ final class ChromeBookmarkImportCoordinator {
     self.siteLibrary = siteLibrary
   }
 
-  func run(using prompts: ChromeBookmarkImportPrompts) {
-    if siteLibrary.chromeBookmarkDirectoryURL == nil {
+  func run(
+    for browser: ChromiumBookmarkBrowser = .chrome,
+    using prompts: ChromeBookmarkImportPrompts
+  ) {
+    if siteLibrary.bookmarkDirectoryURL(for: browser) == nil {
       guard let directory = prompts.selectDirectory(nil) else {
         return
       }
       do {
-        try siteLibrary.setChromeBookmarkDirectory(directory)
+        try siteLibrary.setBookmarkDirectory(directory, for: browser)
       } catch {
         prompts.report(.failed(error.localizedDescription))
         return
       }
     }
 
-    var scan = siteLibrary.scanChromeBookmarks(
+    var scan = siteLibrary.scanBookmarks(
+      for: browser,
       includeBackups: false,
       previewBackups: true
     )
@@ -45,7 +49,8 @@ final class ChromeBookmarkImportCoordinator {
         "\($0.profileName)：Bookmarks.bak 有 \($0.backupCount) 条"
       }
       if prompts.confirmBackupUse(backupCount, details) {
-        scan = siteLibrary.scanChromeBookmarks(
+        scan = siteLibrary.scanBookmarks(
+          for: browser,
           includeBackups: true,
           previewBackups: true
         )
@@ -55,14 +60,14 @@ final class ChromeBookmarkImportCoordinator {
     guard !scan.profiles.isEmpty else {
       let detail =
         scan.errors.isEmpty
-        ? "未找到 Chrome profile。请确认 Chrome 已安装并至少启动过一次。"
+        ? "未找到 \(browser.displayName) profile。请确认 \(browser.displayName) 已安装并至少启动过一次。"
         : scan.errors.joined(separator: "；")
       prompts.report(.failed(detail))
       return
     }
 
     do {
-      let summary = try siteLibrary.importChromeBookmarks(scan)
+      let summary = try siteLibrary.importBookmarks(scan, from: browser)
       prompts.report(.imported(summary))
     } catch {
       prompts.report(.failed(error.localizedDescription))

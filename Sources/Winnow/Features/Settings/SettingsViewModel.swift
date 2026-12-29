@@ -27,7 +27,13 @@ final class SettingsViewModel {
   private let replyClassifierAvailabilityProvider: () -> ReplyClassifierAvailability
   private let apiKeyStore: any ReplyClassifierAPIKeyStoring
   private let localModelManager: LocalModelManager
-  private(set) var isImporting = false
+  private(set) var importingBrowsers: Set<ChromiumBookmarkBrowser> = []
+
+  var isImporting: Bool { !importingBrowsers.isEmpty }
+
+  func isImporting(_ browser: ChromiumBookmarkBrowser) -> Bool {
+    importingBrowsers.contains(browser)
+  }
   private(set) var hookStatuses: [HookIntegration: HookIntegrationStatus] = [:]
   private(set) var antigravityDetected = false
   private(set) var replyClassifierAvailability: ReplyClassifierAvailability = .unavailable
@@ -338,40 +344,68 @@ final class SettingsViewModel {
     siteLibrary.reload()
   }
 
-  func changeChromeDirectory() {
-    guard let directory = pickChromeDirectory() else {
+  func setBookmarkBrowserEnabled(_ enabled: Bool, for browser: ChromiumBookmarkBrowser) {
+    if !enabled {
+      siteLibrary.setBookmarkBrowserEnabled(false, for: browser)
+      return
+    }
+    if siteLibrary.bookmarkDirectoryURL(for: browser) != nil {
+      siteLibrary.setBookmarkBrowserEnabled(true, for: browser)
+      return
+    }
+    guard let directory = pickBookmarkDirectory(for: browser) else {
       return
     }
     do {
-      try siteLibrary.setChromeBookmarkDirectory(directory)
+      try siteLibrary.setBookmarkDirectory(directory, for: browser)
     } catch {
-      presentError(title: "无法读取 Chrome 数据目录", error: error)
+      presentError(title: "无法读取 \(browser.displayName) 数据目录", error: error)
     }
   }
 
-  func importChromeBookmarks() {
-    guard !isImporting else {
+  func changeBookmarkDirectory(for browser: ChromiumBookmarkBrowser) {
+    guard let directory = pickBookmarkDirectory(for: browser) else {
       return
     }
-    isImporting = true
+    do {
+      try siteLibrary.setBookmarkDirectory(directory, for: browser)
+    } catch {
+      presentError(title: "无法读取 \(browser.displayName) 数据目录", error: error)
+    }
+  }
+
+  func changeChromeDirectory() {
+    changeBookmarkDirectory(for: .chrome)
+  }
+
+  func importBookmarks(for browser: ChromiumBookmarkBrowser) {
+    guard !importingBrowsers.contains(browser) else {
+      return
+    }
+    importingBrowsers.insert(browser)
     Task { @MainActor [weak self] in
       guard let self else { return }
-      defer { isImporting = false }
+      defer { importingBrowsers.remove(browser) }
       await Task.yield()
       importCoordinator.run(
+        for: browser,
         using: ChromeBookmarkImportPrompts(
           selectDirectory: { [weak self] _ in
-            self?.pickChromeDirectory()
+            self?.pickBookmarkDirectory(for: browser)
           },
           confirmBackupUse: { [weak self] backupCount, details in
             self?.confirmBackupUse(backupCount: backupCount, details: details) ?? false
           },
           report: { [weak self] outcome in
-            self?.report(outcome)
+            self?.report(outcome, for: browser)
           }
         )
       )
     }
+  }
+
+  func importChromeBookmarks() {
+    importBookmarks(for: .chrome)
   }
 
   func setLaunchAtLogin(_ enabled: Bool) {
@@ -555,21 +589,37 @@ final class SettingsViewModel {
     }
   }
 
-  private func pickChromeDirectory() -> URL? {
+  private func pickBookmarkDirectory(for browser: ChromiumBookmarkBrowser) -> URL? {
     let panel = NSOpenPanel()
-    panel.title = "授权 Chrome 数据目录"
-    panel.message = "选择 Google Chrome 的数据文件夹。macOS 只会授予 Winnow 读取该目录的权限。"
+    panel.title = "授权 \(browser.displayName) 数据目录"
+    panel.message =
+      "选择 \(browser.displayName) 的数据文件夹（名为“\(browser.expectedDirectoryName)”）。macOS 只会授予 Winnow 读取该目录的权限。"
     panel.prompt = "授权"
-    panel.directoryURL =
-      siteLibrary.chromeBookmarkDirectoryURL ?? ChromeBookmarkSource.defaultChromeDirectory
+    let fm = FileManager.default
+    let defaultDir = browser.defaultDirectory
+    let parentDir = defaultDir.deletingLastPathComponent()
+    let appSupportDir = fm.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support", isDirectory: true)
+    if let existing = siteLibrary.bookmarkDirectoryURL(for: browser) {
+      panel.directoryURL = existing
+    } else if fm.fileExists(atPath: defaultDir.path) {
+      panel.directoryURL = defaultDir
+    } else if fm.fileExists(atPath: parentDir.path) {
+      panel.directoryURL = parentDir
+    } else {
+      panel.directoryURL = appSupportDir
+    }
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
     panel.canCreateDirectories = false
     panel.allowsMultipleSelection = false
     panel.resolvesAliases = true
-    let delegate = ChromeDirectoryPanelDelegate()
+    let delegate = BookmarkDirectoryPanelDelegate(browser: browser)
     panel.delegate = delegate
-    guard panel.runModal() == .OK, let url = panel.url else {
+    let response = withExtendedLifetime(delegate) {
+      panel.runModal()
+    }
+    guard response == .OK, let url = panel.url else {
       return nil
     }
     return url
@@ -586,12 +636,15 @@ final class SettingsViewModel {
     return alert.runModal() == .alertFirstButtonReturn
   }
 
-  private func report(_ outcome: ChromeBookmarkImportOutcome) {
+  private func report(
+    _ outcome: ChromeBookmarkImportOutcome,
+    for browser: ChromiumBookmarkBrowser
+  ) {
     switch outcome {
     case .imported(let summary):
       let alert = NSAlert()
       alert.alertStyle = summary.errors.isEmpty ? .informational : .warning
-      alert.messageText = "Chrome 书签已导入"
+      alert.messageText = "\(browser.displayName) 书签已导入"
       alert.informativeText = [
         "新增 \(summary.added) 个，补充 \(summary.updated) 个。",
         summary.usedBackups > 0 ? "使用了 \(summary.usedBackups) 个 profile 的备份。" : "",
@@ -601,7 +654,7 @@ final class SettingsViewModel {
       NSApplication.shared.activate(ignoringOtherApps: true)
       alert.runModal()
     case .failed(let message):
-      presentMessage(title: "无法导入 Chrome 书签", message: message)
+      presentMessage(title: "无法导入 \(browser.displayName) 书签", message: message)
     }
   }
 
@@ -635,18 +688,24 @@ final class SettingsViewModel {
 }
 
 @MainActor
-private final class ChromeDirectoryPanelDelegate: NSObject, NSOpenSavePanelDelegate {
+private final class BookmarkDirectoryPanelDelegate: NSObject, NSOpenSavePanelDelegate {
+  private let browser: ChromiumBookmarkBrowser
+
+  init(browser: ChromiumBookmarkBrowser) {
+    self.browser = browser
+  }
+
   func panel(_ sender: Any, validate url: URL) throws {
-    guard ChromeBookmarkSource.hasChromeDirectoryName(url) else {
-      throw ChromeDirectoryPickerError.invalidDirectory
+    guard browser.matchesDirectoryName(url) else {
+      throw BookmarkDirectoryPickerError(browser: browser)
     }
   }
 }
 
-private enum ChromeDirectoryPickerError: LocalizedError {
-  case invalidDirectory
+private struct BookmarkDirectoryPickerError: LocalizedError {
+  let browser: ChromiumBookmarkBrowser
 
   var errorDescription: String? {
-    "请选择名为 Chrome 的 Google Chrome 数据文件夹。"
+    "请选择名为 \(browser.expectedDirectoryName) 的 \(browser.displayName) 数据文件夹。"
   }
 }

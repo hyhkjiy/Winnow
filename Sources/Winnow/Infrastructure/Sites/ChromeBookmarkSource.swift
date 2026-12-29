@@ -21,10 +21,52 @@ struct ChromeBookmarkScan: Equatable {
   let errors: [String]
 }
 
+enum ChromiumBookmarkBrowser: String, CaseIterable, Identifiable, Hashable, Codable, Sendable {
+  case chrome
+  case egoLite
+
+  var id: String { rawValue }
+
+  var displayName: String {
+    switch self {
+    case .chrome: "Google Chrome"
+    case .egoLite: "ego lite"
+    }
+  }
+
+  var expectedDirectoryName: String {
+    switch self {
+    case .chrome: "Chrome"
+    case .egoLite: "ego lite"
+    }
+  }
+
+  var bundleIdentifier: String {
+    switch self {
+    case .chrome: "com.google.Chrome"
+    case .egoLite: "com.citrolabs.ego.lite"
+    }
+  }
+
+  var defaultDirectory: URL {
+    let appSupport = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Application Support", isDirectory: true)
+    switch self {
+    case .chrome:
+      return appSupport.appendingPathComponent("Google/Chrome", isDirectory: true)
+    case .egoLite:
+      return appSupport.appendingPathComponent("Citro Labs/ego lite", isDirectory: true)
+    }
+  }
+
+  func matchesDirectoryName(_ url: URL) -> Bool {
+    url.standardizedFileURL.lastPathComponent == expectedDirectoryName
+  }
+}
+
 final class ChromeBookmarkSource {
   static var defaultChromeDirectory: URL {
-    FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent("Library/Application Support/Google/Chrome", isDirectory: true)
+    ChromiumBookmarkBrowser.chrome.defaultDirectory
   }
 
   static func isChromeDataDirectory(_ url: URL) -> Bool {
@@ -42,13 +84,22 @@ final class ChromeBookmarkSource {
   }
 
   static func hasChromeDirectoryName(_ url: URL) -> Bool {
-    url.standardizedFileURL.lastPathComponent == "Chrome"
+    ChromiumBookmarkBrowser.chrome.matchesDirectoryName(url)
+  }
+
+  static func hasDirectoryName(_ url: URL, for browser: ChromiumBookmarkBrowser) -> Bool {
+    browser.matchesDirectoryName(url)
   }
 
   private let chromeDirectory: URL
+  private let browserName: String
 
-  init(chromeDirectory: URL = ChromeBookmarkSource.defaultChromeDirectory) {
+  init(
+    chromeDirectory: URL = ChromeBookmarkSource.defaultChromeDirectory,
+    browserName: String = "Chrome"
+  ) {
     self.chromeDirectory = chromeDirectory.standardizedFileURL
+    self.browserName = browserName
   }
 
   func discoverProfiles() throws -> [ChromeProfile] {
@@ -59,7 +110,7 @@ final class ChromeBookmarkSource {
     guard let state = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       let profile = state["profile"] as? [String: Any],
       let cache = profile["info_cache"] as? [String: Any]
-    else { throw ScanError.invalidProfiles }
+    else { throw ScanError.invalidProfiles(browserName) }
     return try cache.keys.sorted().compactMap { directoryName in
       guard !directoryName.isEmpty, directoryName != ".", directoryName != "..",
         !directoryName.contains("/")
@@ -125,7 +176,7 @@ final class ChromeBookmarkSource {
   private func stableChromeDirectory() throws -> URL {
     let resolved = chromeDirectory.resolvingSymlinksInPath().standardizedFileURL
     guard resolved == chromeDirectory else {
-      throw ScanError.dataDirectoryChanged
+      throw ScanError.dataDirectoryChanged(browserName)
     }
     return resolved
   }
@@ -133,7 +184,7 @@ final class ChromeBookmarkSource {
   private func containedURL(_ url: URL, in root: URL) throws -> URL {
     let resolved = url.resolvingSymlinksInPath().standardizedFileURL
     guard Self.isContained(resolved, in: root) else {
-      throw ScanError.unsafeDataPath
+      throw ScanError.unsafeDataPath(browserName)
     }
     return resolved
   }
@@ -151,7 +202,7 @@ final class ChromeBookmarkSource {
   private func parse(_ data: Data, source: SiteSource) throws -> [SiteItem] {
     guard let document = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       let roots = document["roots"] as? [String: Any]
-    else { throw ScanError.invalidBookmarks }
+    else { throw ScanError.invalidBookmarks(browserName) }
     var sites: [SiteItem] = []
     var seen: Set<String> = []
     func visit(_ node: [String: Any], path: [String]) {
@@ -189,14 +240,17 @@ final class ChromeBookmarkSource {
   }
 
   private enum ScanError: LocalizedError {
-    case invalidProfiles, invalidBookmarks, unsafeDataPath, dataDirectoryChanged
+    case invalidProfiles(String)
+    case invalidBookmarks(String)
+    case unsafeDataPath(String)
+    case dataDirectoryChanged(String)
 
     var errorDescription: String? {
       switch self {
-      case .invalidProfiles: return "Chrome Local State 缺少 profile.info_cache"
-      case .invalidBookmarks: return "Chrome 书签文件缺少 roots"
-      case .unsafeDataPath: return "Chrome 数据路径超出所选目录"
-      case .dataDirectoryChanged: return "Chrome 数据目录在校验后发生变化，请重新授权"
+      case .invalidProfiles(let name): return "\(name) Local State 缺少 profile.info_cache"
+      case .invalidBookmarks(let name): return "\(name) 书签文件缺少 roots"
+      case .unsafeDataPath(let name): return "\(name) 数据路径超出所选目录"
+      case .dataDirectoryChanged(let name): return "\(name) 数据目录在校验后发生变化，请重新授权"
       }
     }
   }
