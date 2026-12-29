@@ -162,6 +162,50 @@ final class AntigravityWorkSourceTests: XCTestCase {
     XCTAssertEqual(unreadHistory.first?.hasUnreadResult, true)
   }
 
+  func testNotFullyIdleTreatsIdleConversationAsRunningWithoutUnread() throws {
+    try createDatabase()
+    try execute("ALTER TABLE conversation_summaries ADD COLUMN killed INTEGER DEFAULT 0;")
+    try execute("ALTER TABLE conversation_summaries ADD COLUMN not_fully_idle DEFAULT 0;")
+    let now = Date(timeIntervalSince1970: 1_797_300_000)
+    let iso = ISO8601DateFormatter()
+    let recentISO = iso.string(from: now.addingTimeInterval(-600))
+    let recentSec = Int64(now.addingTimeInterval(-600).timeIntervalSince1970)
+    try execute(
+      """
+      INSERT INTO conversation_summaries VALUES
+      ('nfi-int', 'Waiting Background Task', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_IDLE', '', 0, 1),
+      ('nfi-text', 'Waiting Text Bool', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_IDLE', '', 0, 'true'),
+      ('nfi-killed', 'Killed With Background', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_IDLE', '', 1, 1),
+      ('nfi-unspec', 'Unspecified With Background', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_UNSPECIFIED', '', 0, 1),
+      ('idle-unread', 'Truly Idle Unread', '[]', '\(recentISO)', '', 0, 'CASCADE_RUN_STATUS_IDLE', '', 0, 0);
+      """)
+    let annotations = home.appendingPathComponent(".gemini/antigravity/annotations", isDirectory: true)
+    try FileManager.default.createDirectory(at: annotations, withIntermediateDirectories: true)
+    for id in ["nfi-int", "nfi-text", "nfi-killed", "nfi-unspec", "idle-unread"] {
+      try "title:\"\(id)\"\nlast_user_view_time:{seconds:\(recentSec - 100) nanos:0}"
+        .write(to: annotations.appendingPathComponent("\(id).pbtxt"), atomically: true, encoding: .utf8)
+    }
+
+    let items = try AntigravityWorkSource.load(home: home, includeReplies: false, now: now)
+    let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+    XCTAssertEqual(byID["nfi-int"]?.status, .running)
+    XCTAssertEqual(byID["nfi-int"]?.hasUnreadResult, false)
+    XCTAssertEqual(byID["nfi-text"]?.status, .running)
+    XCTAssertEqual(byID["nfi-text"]?.hasUnreadResult, false)
+    XCTAssertEqual(byID["nfi-killed"]?.status, .ended)
+    XCTAssertEqual(byID["nfi-killed"]?.hasUnreadResult, false)
+    XCTAssertEqual(byID["nfi-unspec"]?.status, .running)
+    XCTAssertEqual(byID["nfi-unspec"]?.hasUnreadResult, false)
+    XCTAssertEqual(byID["idle-unread"]?.status, .unread)
+    XCTAssertEqual(byID["idle-unread"]?.hasUnreadResult, true)
+
+    let historyQuery = try XCTUnwrap(WorkHistoryQuery("s Waiting Background Task", scope: .all))
+    let historyItems = try AntigravityWorkSource.load(
+      home: home, includeReplies: false, history: historyQuery, now: now)
+    XCTAssertEqual(historyItems.first?.status, .running)
+    XCTAssertEqual(historyItems.first?.hasUnreadResult, false)
+  }
+
   func testTableWithoutStatusColumnDefaultsToUnknownWithoutSchemaError() throws {
     try FileManager.default.createDirectory(
       at: databaseURL.deletingLastPathComponent(), withIntermediateDirectories: true)

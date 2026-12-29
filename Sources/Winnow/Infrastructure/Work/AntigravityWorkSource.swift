@@ -60,10 +60,12 @@ enum AntigravityWorkSource {
       : ""
     let statusColumn = columns.contains("status") ? "s.status" : "'' AS status"
     let killedColumn = columns.contains("killed") ? "s.killed" : "0 AS killed"
+    let notFullyIdleColumn =
+      columns.contains("not_fully_idle") ? "s.not_fully_idle" : "0 AS not_fully_idle"
     let sourceColumn = columns.contains("source") ? "s.source" : "'' AS source"
     let previewColumn = columns.contains("preview") ? "s.preview" : "'' AS preview"
     let select = """
-      SELECT conversation_id, title, workspace_uris, last_modified_time, \(statusColumn), \(killedColumn), \(sourceColumn), \(previewColumn)
+      SELECT conversation_id, title, workspace_uris, last_modified_time, \(statusColumn), \(killedColumn), \(notFullyIdleColumn), \(sourceColumn), \(previewColumn)
       FROM conversation_summaries s
       WHERE COALESCE(parent_conversation_id, '') = '' AND nesting_depth = 0
         AND TRIM(COALESCE(conversation_id, '')) != ''
@@ -115,8 +117,8 @@ enum AntigravityWorkSource {
         resolvedTitle = "Antigravity 会话"
       }
       let status = resolveStatus(
-        rawStatus: row["status"], killed: row["killed"], updated: updated, home: home, id: id,
-        now: now)
+        rawStatus: row["status"], killed: row["killed"], notFullyIdle: row["not_fully_idle"],
+        updated: updated, home: home, id: id, now: now)
       var item = WorkItem(
         source: .antigravity, id: id,
         project: projectName(row["workspace_uris"]),
@@ -142,11 +144,14 @@ enum AntigravityWorkSource {
   }
 
   private static func resolveStatus(
-    rawStatus: String?, killed: String?, updated: Date, home: URL, id: String, now: Date
+    rawStatus: String?, killed: String?, notFullyIdle: String?, updated: Date, home: URL,
+    id: String, now: Date
   ) -> WorkStatus {
-    let killedValue = killed?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if killedValue == "1" || killedValue == "true" {
+    if isTruthyFlag(killed) {
       return .ended
+    }
+    if isTruthyFlag(notFullyIdle) {
+      return .running
     }
     switch rawStatus?.trimmingCharacters(in: .whitespacesAndNewlines) {
     case "CASCADE_RUN_STATUS_RUNNING", "CASCADE_RUN_STATUS_BUSY", "CASCADE_RUN_STATUS_CANCELING":
@@ -162,6 +167,11 @@ enum AntigravityWorkSource {
     default:
       return .unknown
     }
+  }
+
+  private static func isTruthyFlag(_ raw: String?) -> Bool {
+    let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return value == "1" || value == "true"
   }
 
   private static func lastUserViewTime(home: URL, conversationID: String) -> Date? {
