@@ -90,11 +90,11 @@ struct KeyShortcut: Codable, Hashable, Sendable {
       && Modifiers(eventModifierFlags: event.modifierFlags) == modifiers
   }
 
-  static let defaultLauncher = KeyShortcut(keyCode: UInt32(kVK_Space), modifiers: .control)
+  static let defaultLauncher = KeyShortcut(keyCode: UInt32(kVK_Tab), modifiers: .option)
   static let defaultWorkCenter = KeyShortcut(
-    keyCode: UInt32(kVK_Space), modifiers: [.control, .option])
+    keyCode: UInt32(kVK_ANSI_Grave), modifiers: .option)
   static let defaultNextWork = KeyShortcut(
-    keyCode: UInt32(kVK_Space), modifiers: [.control, .shift])
+    keyCode: UInt32(kVK_Tab), modifiers: [.option, .shift])
   static let defaultModeSwitch = KeyShortcut(keyCode: UInt32(kVK_Tab), modifiers: .control)
 
   static let modifierOnlyKeyCodes: Set<UInt32> = [

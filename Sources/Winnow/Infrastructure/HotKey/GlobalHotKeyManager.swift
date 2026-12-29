@@ -32,7 +32,10 @@ final class GlobalHotKeyManager: GlobalHotKeyRegistering {
   }
 
   func registerNext() -> RegistrationResult {
-    register(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | shiftKey))
+    register(
+      keyCode: KeyShortcut.defaultNextWork.keyCode,
+      modifiers: KeyShortcut.defaultNextWork.carbonModifiers
+    )
   }
 
   deinit {
@@ -41,8 +44,8 @@ final class GlobalHotKeyManager: GlobalHotKeyRegistering {
 
   func registerDefault() -> RegistrationResult {
     register(
-      keyCode: UInt32(kVK_Space),
-      modifiers: UInt32(controlKey)
+      keyCode: KeyShortcut.defaultLauncher.keyCode,
+      modifiers: KeyShortcut.defaultLauncher.carbonModifiers
     )
   }
 

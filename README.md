@@ -4,7 +4,7 @@ Winnow helps you find what needs your attention across projects and get back
 to the right place on macOS. Its goal is to cut unnecessary checks and repeat
 switches by 90% without missing more important requests.
 
-Press **Ctrl+Space** to find a window, browser tab, bookmark, website, session,
+Press **Option+Tab** to find a window, browser tab, bookmark, website, session,
 or task. Open **工作中心** from the launcher or the **工作动态** menu to review
 requests in a separate, resizable window. The menu bar shows how many requests
 need your intervention. Window and browser search work with all work sources
@@ -108,7 +108,7 @@ When a stable request identity is available, use **已查看** to record a perso
 on this Mac. The Work Center lets you restore it early. A new request in the
 same conversation can appear while an earlier request is deferred.
 
-Enable **Ctrl+Shift+Space** in **工作动态** to step through actionable requests.
+Enable **Option+Shift+Tab** in **工作动态** to step through actionable requests.
 If only the application can be opened, use the target details to locate the
 item. Sending a link leaves the actual destination unconfirmed. Use **返回原窗口**
 midway or advance past the last item to attempt to return to your starting

@@ -11,6 +11,9 @@ final class HotKeyCoordinatorTests: XCTestCase {
     )
     XCTAssertEqual(shortcut.displayString, "⌃⌥Space")
     XCTAssertEqual(shortcut.carbonModifiers, UInt32(controlKey | optionKey))
+    XCTAssertEqual(KeyShortcut.defaultLauncher.displayString, "⌥Tab")
+    XCTAssertEqual(KeyShortcut.defaultWorkCenter.displayString, "⌥`")
+    XCTAssertEqual(KeyShortcut.defaultNextWork.displayString, "⌥⇧Tab")
 
     let matchingEvent = try XCTUnwrap(
       NSEvent.keyEvent(
@@ -175,7 +178,7 @@ final class HotKeyCoordinatorTests: XCTestCase {
       .init(keyCode: KeyShortcut.defaultWorkCenter.keyCode, modifiers: KeyShortcut.defaultWorkCenter.carbonModifiers))
 
     // Valid update & resetAll
-    let customMode = KeyShortcut(keyCode: UInt32(kVK_Tab), modifiers: .option)
+    let customMode = KeyShortcut(keyCode: UInt32(kVK_ANSI_M), modifiers: .option)
     XCTAssertEqual(coordinator.update(.modeSwitch, to: customMode), .active)
     XCTAssertEqual(settings.modeSwitchShortcut, customMode)
 
